@@ -6,6 +6,14 @@
 - GitHub: https://github.com/Olegbolya/EGE, основная ветка `main`.
 - Доступ на push: `gh` CLI, аккаунт `Olegbolya` (HTTPS, токен в системном keyring).
 - Автор коммитов: `Oleg <ivanovoleg771@outlook.com>`.
+- ⚠️ Глобальный `credential.helper=manager` (Git Credential Manager) у агента **зависает** на `git push` (ждёт GUI). В локальном `.git/config` рабочей копии прописано:
+  ```
+  [credential]
+      helper =
+      helper = !gh auth git-credential
+  ```
+  В PowerShell 5.1 `git config credential.helper ""` не работает (пустой аргумент теряется) — дописывать в `.git/config` напрямую. При новом клоне — повторить.
+- Файлы из Windows-tar приходят с правами 777/666 — скрипт деплоя сам выставляет 755/644.
 
 ## Продакшн-сервер
 | Параметр | Значение |
