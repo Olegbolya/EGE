@@ -62,7 +62,7 @@ try {
              "cd $opt && docker compose up -d --build; " +
              "ok=0; for i in `$(seq 1 30); do if curl -sf http://127.0.0.1:8089/api/health >/dev/null; then ok=1; break; fi; sleep 1; done; " +
              "if [ `$ok -ne 1 ]; then echo 'API failed healthcheck'; docker compose logs --tail 60 api; exit 1; fi; " +
-             "docker compose exec -T api pytest -q"
+             "docker compose exec -T api python -m pytest -q"
     Run "ssh $remote ""$shApi"""
 
     Remove-Item $siteTgz, $apiTgz -ErrorAction SilentlyContinue
