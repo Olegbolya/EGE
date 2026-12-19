@@ -33,7 +33,7 @@ try {
     $sh = "set -e; mkdir -p ~/backups; sudo tar -czf ~/backups/ege-$ts.tgz -C $web .; sudo chown `$USER ~/backups/ege-$ts.tgz; " +
           "ls -1t ~/backups/ege-*.tgz | tail -n +11 | xargs -r rm; " +
           "sudo rm -rf $web.new; sudo mkdir $web.new; sudo tar -xzf /tmp/ege-site.tgz -C $web.new; " +
-          "echo $rev | sudo tee $web.new/version.txt >/dev/null; sudo chown -R root:root $web.new; sudo chmod -R a+rX $web.new; " +
+          "echo $rev | sudo tee $web.new/version.txt >/dev/null; sudo chown -R root:root $web.new; sudo find $web.new -type d -exec chmod 755 {} +; sudo find $web.new -type f -exec chmod 644 {} +; " +
           "sudo rm -rf $web.old; sudo mv $web $web.old; sudo mv $web.new $web; rm /tmp/ege-site.tgz"
     Run "ssh $remote ""$sh"""
     Remove-Item $tgz
