@@ -467,6 +467,11 @@ LECTURES: dict[str, dict[str, Any]] = {
 }
 
 
+from app.lectures_extra import EXTRA_LECTURES
+
+LECTURES.update(EXTRA_LECTURES)
+
+
 def get_lecture(topic_id: str) -> dict[str, Any] | None:
     return LECTURES.get(topic_id)
 

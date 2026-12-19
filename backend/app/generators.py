@@ -699,6 +699,11 @@ def generate_task(topic_id: str, difficulty: int, seed: int | None = None) -> di
         return _gen_inf1(difficulty, rng)
     if topic_id == "inf-2":
         return _gen_inf2(difficulty, rng)
+    from app.generators_extra import EXTRA_GENERATORS
+
+    extra = EXTRA_GENERATORS.get(topic_id)
+    if extra is not None:
+        return extra(difficulty, rng)
     raise ValueError(f"Unknown topic_id: {topic_id}")
 
 

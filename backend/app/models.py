@@ -265,6 +265,27 @@ class Lead(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
+class MockExam(Base):
+    __tablename__ = "mock_exams"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    subject: Mapped[str] = mapped_column(String(10), index=True, nullable=False)  # math | inf
+    exam_type: Mapped[str] = mapped_column(String(10), index=True, nullable=False)  # ege | oge
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="in_progress")  # in_progress | finished
+    task_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list)
+    time_limit_sec: Mapped[int] = mapped_column(Integer, nullable=False, default=1800)
+    correct_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    primary_score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    scaled_score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    grade_oge: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    weak_topic_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    details: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class AnalyticsEvent(Base):
     __tablename__ = "analytics_events"
 

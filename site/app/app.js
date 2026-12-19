@@ -26,8 +26,16 @@ const ICONS = {
   arrowR: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`,
   volume: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
   stop: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>`,
-  sparkles: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>`
+  sparkles: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>`,
+  timer: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="m19 5-1.5 1.5"/></svg>`
 };
+
+const EXAM_TRACKS = [
+  { exam_type: 'ege', subject: 'math', title: 'ЕГЭ · Математика', mascot: 'pifagor', mascotName: 'Кот Пифагор' },
+  { exam_type: 'ege', subject: 'inf', title: 'ЕГЭ · Информатика', mascot: 'bayt', mascotName: 'Бобёр Байт' },
+  { exam_type: 'oge', subject: 'math', title: 'ОГЭ · Математика', mascot: 'pifagor', mascotName: 'Кот Пифагор' },
+  { exam_type: 'oge', subject: 'inf', title: 'ОГЭ · Информатика', mascot: 'bayt', mascotName: 'Бобёр Байт' }
+];
 
 const BILLING_PLANS = [
   {
@@ -134,12 +142,22 @@ const state = {
   pyCode: DEFAULT_PYTHON_SNIPPETS[0].code,
   pyOutput: '',
   pyError: false,
+  // Lectures filter
+  lectureFilters: { exam_type: '', subject: '' },
   // Control work / test
   activeTest: null,
   testAnswers: {},
   testResult: null,
+  // Mock exams
+  examHistory: [],
+  activeExam: null,
+  examAnswers: {},
+  examCurrentIdx: 0,
+  examElapsedSec: 0,
+  examSubmitting: false,
+  examResult: null,
   // Bank
-  bankFilters: { subject: '', topic_id: '', difficulty: '' },
+  bankFilters: { exam_type: '', subject: '', topic_id: '', difficulty: '' },
   bankTasks: [],
   bankHints: {},
   bankAttempts: {},
@@ -261,6 +279,59 @@ function subjLabel(s) {
 function isInf(s) {
   const k = String(s || '').toLowerCase();
   return k === 'inf' || k === 'informatics' || k === 'cs' || k === 'bayt';
+}
+
+function examTypeLabel(et) {
+  const k = String(et || '').toLowerCase();
+  if (k === 'oge') return 'ОГЭ';
+  if (k === 'ege') return 'ЕГЭ';
+  return 'ЕГЭ/ОГЭ';
+}
+
+function fmtTimer(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+let examTimerId = null;
+
+function stopExamTimer() {
+  if (examTimerId !== null) {
+    clearInterval(examTimerId);
+    examTimerId = null;
+  }
+}
+
+function updateExamTimerDOM() {
+  if (!state.activeExam) return;
+  const limit = Number(state.activeExam.time_limit_sec) || 1800;
+  const remaining = Math.max(0, limit - state.examElapsedSec);
+  const valEl = document.getElementById('exam-timer-val');
+  if (valEl) valEl.textContent = fmtTimer(remaining);
+  const box = document.getElementById('exam-timer-box');
+  if (box) {
+    box.classList.toggle('warn', remaining > 60 && remaining <= 300);
+    box.classList.toggle('danger', remaining <= 60);
+  }
+}
+
+function startExamTimer() {
+  stopExamTimer();
+  examTimerId = setInterval(() => {
+    if (!state.activeExam || state.examResult || state.tab !== 'exams') {
+      stopExamTimer();
+      return;
+    }
+    const limit = Number(state.activeExam.time_limit_sec) || 1800;
+    state.examElapsedSec = Math.min(limit, state.examElapsedSec + 1);
+    updateExamTimerDOM();
+    if (limit - state.examElapsedSec <= 0) {
+      stopExamTimer();
+      submitActiveExam(true);
+    }
+  }, 1000);
 }
 
 function roleLabel(role) {
@@ -392,12 +463,20 @@ function saveSession(token, user) {
 
 function clearSession() {
   stopSpeech();
+  stopExamTimer();
   state.token = '';
   state.user = null;
   state.dashboard = null;
   state.activeTopic = null;
   state.activeTest = null;
   state.testResult = null;
+  state.activeExam = null;
+  state.examAnswers = {};
+  state.examCurrentIdx = 0;
+  state.examElapsedSec = 0;
+  state.examSubmitting = false;
+  state.examResult = null;
+  state.examHistory = [];
   localStorage.removeItem(TOKEN_KEY);
 }
 
@@ -935,6 +1014,9 @@ async function loadCurrentTabData() {
       ]);
       state.topics = Array.isArray(topicsRes) ? topicsRes : (topicsRes.items || topicsRes.topics || []);
       state.bankTasks = tasksRes;
+    } else if (t === 'exams') {
+      const res = await api('/api/exams/history').catch(() => []);
+      state.examHistory = Array.isArray(res) ? res : (res?.items || res?.history || []);
     } else if (t === 'tutor') {
       await loadTutorHistory();
     } else if (t === 'achievements') {
@@ -978,6 +1060,7 @@ async function loadCurrentTabData() {
 
 async function fetchBankTasks() {
   const qs = new URLSearchParams();
+  if (state.bankFilters.exam_type) qs.set('exam_type', state.bankFilters.exam_type);
   if (state.bankFilters.subject) qs.set('subject', state.bankFilters.subject);
   if (state.bankFilters.topic_id) qs.set('topic_id', state.bankFilters.topic_id);
   if (state.bankFilters.difficulty) qs.set('difficulty', state.bankFilters.difficulty);
@@ -995,6 +1078,9 @@ async function loadTutorHistory() {
 
 async function openTopicLecture(topicId) {
   stopSpeech();
+  stopExamTimer();
+  state.activeExam = null;
+  state.examResult = null;
   state.activeTest = null;
   state.testResult = null;
   state.qaOpen = false;
@@ -1023,12 +1109,16 @@ async function openTopicLecture(topicId) {
 
 async function startTopicTest(topicId) {
   stopSpeech();
+  stopExamTimer();
+  state.activeTopic = null;
+  state.testResult = null;
   try {
     const data = await api(`/api/topics/${encodeURIComponent(topicId)}/test`);
+    const matchedTopic = (state.topics || []).find((t) => String(t.topic_id || t.id) === String(topicId));
     state.activeTest = {
       topicId,
-      topicTitle: data.title || data.topic_title || state.activeTopic?.title || 'Контрольная работа',
-      subject: data.subject || state.activeTopic?.subject || 'math',
+      topicTitle: data.title || data.topic_title || matchedTopic?.title || 'Контрольная работа',
+      subject: data.subject || matchedTopic?.subject || 'math',
       tasks: data.tasks || data.items || (Array.isArray(data) ? data : []),
       passThreshold: data.threshold_pct || data.pass_threshold || 70
     };
@@ -1038,6 +1128,72 @@ async function startTopicTest(topicId) {
     render();
   } catch (err) {
     toast(err.message || 'Не удалось загрузить контрольную', 'error');
+  }
+}
+
+async function startMockExam(subject, examType) {
+  stopSpeech();
+  stopExamTimer();
+  try {
+    const data = await api('/api/exams/start', {
+      method: 'POST',
+      body: { subject, exam_type: examType }
+    });
+    state.activeExam = {
+      exam_id: data.exam_id,
+      subject: data.subject || subject,
+      exam_type: data.exam_type || examType,
+      time_limit_sec: Number(data.time_limit_sec) || 1800,
+      started_at: data.started_at || new Date().toISOString(),
+      tasks: Array.isArray(data.tasks) ? data.tasks : []
+    };
+    state.examAnswers = {};
+    state.examCurrentIdx = 0;
+    state.examElapsedSec = 0;
+    state.examSubmitting = false;
+    state.examResult = null;
+    state.tab = 'exams';
+    render();
+    startExamTimer();
+  } catch (err) {
+    toast(err.message || 'Не удалось запустить пробник', 'error');
+  }
+}
+
+async function submitActiveExam(auto = false) {
+  if (!state.activeExam || state.examSubmitting) return;
+  stopExamTimer();
+  state.examSubmitting = true;
+  render();
+  const exam = state.activeExam;
+  const answers = (exam.tasks || []).map((t) => ({
+    task_id: t.id,
+    answer: String(state.examAnswers[t.id] || '').trim()
+  }));
+  try {
+    const res = await api(`/api/exams/${encodeURIComponent(exam.exam_id)}/submit`, {
+      method: 'POST',
+      body: { answers, elapsed_sec: Math.max(0, Math.round(state.examElapsedSec)) }
+    });
+    state.examResult = res;
+    if (state.dashboard?.stats) {
+      if (res.bonus_awarded) {
+        state.dashboard.stats.bonus_points = (Number(state.dashboard.stats.bonus_points) || 0) + Number(res.bonus_awarded);
+      }
+      state.dashboard.stats.mock_exams_count = (Number(state.dashboard.stats.mock_exams_count) || 0) + 1;
+    }
+    const histRes = await api('/api/exams/history').catch(() => null);
+    if (histRes) {
+      state.examHistory = Array.isArray(histRes) ? histRes : (histRes?.items || histRes?.history || []);
+    }
+    toast(auto ? 'Время вышло! Пробник автоматически отправлен на проверку.' : 'Пробник проверен! Посмотри подробный разбор.', auto ? 'warning' : 'success');
+  } catch (err) {
+    toast(err.message || 'Не удалось проверить пробник', 'error');
+    const limit = Number(exam.time_limit_sec) || 1800;
+    if (!auto && state.examElapsedSec < limit) startExamTimer();
+  } finally {
+    state.examSubmitting = false;
+    render();
   }
 }
 
@@ -1213,6 +1369,7 @@ function getNavItems() {
     { id: 'today', label: 'Сегодня', icon: ICONS.home },
     { id: 'lectures', label: 'Лекции и темы', icon: ICONS.play },
     { id: 'bank', label: 'Банк заданий', icon: ICONS.book },
+    { id: 'exams', label: 'Пробники', icon: ICONS.timer },
     { id: 'tutor', label: 'ИИ-репетитор', icon: ICONS.bot },
     { id: 'progress', label: 'Успеваемость', icon: ICONS.chart },
     { id: 'achievements', label: 'Достижения и бонусы', icon: ICONS.award },
@@ -1224,6 +1381,8 @@ function getNavItems() {
 function getTabTitle() {
   if (state.tab === 'lectures' && state.activeTest) return `Контрольная: ${state.activeTest.topicTitle}`;
   if (state.tab === 'lectures' && state.activeTopic) return state.activeTopic.title || 'Интерактивная лекция';
+  if (state.tab === 'exams' && state.examResult) return `Результат пробника: ${examTypeLabel(state.examResult.exam_type)} · ${subjLabel(state.examResult.subject)}`;
+  if (state.tab === 'exams' && state.activeExam) return `Пробник: ${examTypeLabel(state.activeExam.exam_type)} · ${subjLabel(state.activeExam.subject)}`;
   const item = getNavItems().find((i) => i.id === state.tab);
   return item ? item.label : 'Кабинет';
 }
@@ -1296,6 +1455,7 @@ function renderTodayTab() {
   const infScore = st.predicted_scores?.inf ?? 0;
   const streak = st.streak_days ?? 0;
   const bonus = getBonusBalance();
+  const mockExamsCount = Number(st.mock_exams_count ?? 0);
   const plan = d.today_plan || [];
   const reviews = d.spaced_reviews || [];
   const topics = d.topics_progress || [];
@@ -1336,6 +1496,17 @@ function renderTodayTab() {
       <span class="kpi-val teal">${bonus}</span>
       <span class="kpi-sub">Скидка до 20% на подписку</span>
     </div>
+  </div>
+
+  <div class="today-exam-banner">
+    <div class="teb-left">
+      <span class="teb-ic">${ICONS.timer}</span>
+      <div>
+        <b>${mockExamsCount > 0 ? `Пробные экзамены · сдано: ${mockExamsCount}` : 'Проверь себя на пробном экзамене'}</b>
+        <span>${mockExamsCount > 0 ? '10 задач · таймер 30 минут · подробный разбор и слабые темы' : '10 задач · 30 мин · +60 бонусов за первый пробник'}</span>
+      </div>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" data-tab="exams">К пробникам →</button>
   </div>
 
   <div class="grid-2">
@@ -1410,21 +1581,49 @@ function renderLecturesTab() {
   if (state.activeTest) return renderControlTestView();
   if (state.activeTopic) return renderLecturePlayerView();
 
-  const topics = state.topics || [];
+  const allTopics = state.topics || [];
+  const fExam = String(state.lectureFilters?.exam_type || '').toLowerCase();
+  const fSubj = String(state.lectureFilters?.subject || '').toLowerCase();
+  const topics = allTopics.filter((t) => {
+    const tExam = String(t.exam_type || '').toLowerCase();
+    const tSubj = isInf(t.subject) ? 'inf' : 'math';
+    if (fExam && tExam && tExam !== 'both' && tExam !== fExam) return false;
+    if (fExam && !tExam) return false;
+    if (fSubj && tSubj !== fSubj) return false;
+    return true;
+  });
+
   return `
   <div class="notice notice-info">
     <span>Интерактивные лекции ведут <b>Кот Пифагор</b> (математика) и <b>Бобёр Байт</b> (информатика). В любой момент нажми <b>«✋ Стоп, есть вопрос!»</b> — лекция встанет на паузу.</span>
+  </div>
+  <div class="lec-filters">
+    <div class="lec-filter-groups">
+      <div class="seg-filter" role="group" aria-label="Экзамен">
+        <button type="button" class="${fExam === '' ? 'on' : ''}" data-lec-exam="">Все экзамены</button>
+        <button type="button" class="${fExam === 'ege' ? 'on' : ''}" data-lec-exam="ege">ЕГЭ</button>
+        <button type="button" class="${fExam === 'oge' ? 'on' : ''}" data-lec-exam="oge">ОГЭ</button>
+      </div>
+      <div class="seg-filter" role="group" aria-label="Предмет">
+        <button type="button" class="${fSubj === '' ? 'on' : ''}" data-lec-subject="">Все предметы</button>
+        <button type="button" class="${fSubj === 'math' ? 'on' : ''}" data-lec-subject="math">Математика</button>
+        <button type="button" class="${fSubj === 'inf' ? 'on' : ''}" data-lec-subject="inf">Информатика</button>
+      </div>
+    </div>
+    <span class="lec-count">Найдено тем: <b>${topics.length}</b></span>
   </div>
   <div class="grid-3">
     ${topics.length ? topics.map((t) => {
       const inf = isInf(t.subject);
       const tid = t.topic_id || t.id;
+      const tExam = String(t.exam_type || '').toLowerCase();
+      const examChipClass = tExam === 'oge' ? 'chip-amber' : tExam === 'ege' ? 'chip-teal' : '';
       const pct = Math.min(100, Math.max(0, Number(t.progress_pct ?? t.progress ?? 0)));
       return `
       <article class="topic-card ${inf ? 'inf' : ''}">
         <div class="topic-card-top">
           <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span>
-          <span class="chip">${esc(t.exam_type ? String(t.exam_type).toUpperCase() : 'ЕГЭ/ОГЭ')}</span>
+          <span class="chip ${examChipClass}">${esc(examTypeLabel(t.exam_type))}</span>
         </div>
         <h3>${esc(t.title)}</h3>
         <p class="muted small">${esc(t.description || (inf ? 'Интерактивная лекция с Бобром Байтом и Python-виджетом' : 'Интерактивная лекция с Котом Пифагором и SVG-графиком'))}</p>
@@ -1437,7 +1636,7 @@ function renderLecturesTab() {
           <button type="button" class="btn btn-ghost btn-sm" data-start-test="${esc(tid)}">Контрольная (9)</button>
         </div>
       </article>`;
-    }).join('') : `<div class="empty-state" style="grid-column:1/-1"><b>Темы не найдены</b><p class="small">Проверьте, что бэкенд /api/topics возвращает список тем.</p></div>`}
+    }).join('') : `<div class="empty-state" style="grid-column:1/-1"><b>Темы не найдены</b><p class="small">Попробуй сбросить фильтр экзамена или предмета.</p></div>`}
   </div>`;
 }
 
@@ -1689,10 +1888,239 @@ function renderControlTestView() {
   </div>`;
 }
 
+function renderExamsTab() {
+  if (state.examResult) return renderExamResultView();
+  if (state.activeExam) return renderActiveExamView();
+
+  const history = state.examHistory || [];
+  return `
+  <div class="notice notice-info">
+    <span>Выбери трек пробного экзамена — <b>10 задач с таймером на 30 минут</b>. После сдачи получишь балл ЕГЭ или оценку ОГЭ, список слабых тем и полный разбор.</span>
+  </div>
+
+  <div class="exam-tracks-grid">
+    ${EXAM_TRACKS.map((tr) => {
+      const inf = isInf(tr.subject);
+      return `
+      <article class="exam-track-card ${inf ? 'inf' : ''}">
+        <div class="exam-track-head">
+          <div class="exam-track-meta">
+            <div class="exam-track-chips">
+              <span class="chip ${tr.exam_type === 'oge' ? 'chip-amber' : 'chip-teal'}">${examTypeLabel(tr.exam_type)}</span>
+              <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(tr.subject))}</span>
+            </div>
+            <h3>${esc(tr.title)}</h3>
+            <span class="xs muted">${esc(tr.mascotName)}</span>
+          </div>
+          ${mascotSVG(tr.mascot, 'idle', 60)}
+        </div>
+        <p class="exam-track-info">10 задач · 30 мин · +60 бонусов за первый пробник</p>
+        <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-block" data-exam-start="${tr.exam_type}:${tr.subject}">${ICONS.timer} Начать пробник</button>
+      </article>`;
+    }).join('')}
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h3 class="card-title">История пробников</h3>
+      <span class="chip">${history.length}</span>
+    </div>
+    ${history.length ? `
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Дата</th>
+              <th>Трек</th>
+              <th>Верных</th>
+              <th>Результат</th>
+              <th>Слабые темы</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${history.map((h) => {
+              const isOge = String(h.exam_type || '').toLowerCase() === 'oge';
+              const total = Number(h.total ?? 10);
+              const correct = Number(h.correct_count ?? 0);
+              const pct = total ? Math.round((correct / total) * 100) : 0;
+              const scoreText = isOge
+                ? `Оценка ${esc(h.grade_oge ?? '—')} (${pct}%)`
+                : `${esc(h.scaled_score ?? 0)}/100`;
+              const scoreSub = isOge ? '' : `<div class="xs muted">перв.: ${esc(h.primary_score ?? correct)}</div>`;
+              const weaks = Array.isArray(h.weak_topics) ? h.weak_topics : [];
+              return `
+              <tr>
+                <td class="small" style="white-space:nowrap">${fmtDateTime(h.finished_at)}</td>
+                <td><b>${examTypeLabel(h.exam_type)} · ${esc(subjLabel(h.subject))}</b></td>
+                <td><b>${correct} / ${total}</b></td>
+                <td><span class="chip ${isOge ? 'chip-amber' : 'chip-blue'}">${scoreText}</span>${scoreSub}</td>
+                <td>
+                  ${weaks.length ? `<div class="exam-history-chips">${weaks.map((w) => {
+                    const wt = typeof w === 'string' ? w : (w.title || w.topic_title || 'Тема');
+                    const wid = typeof w === 'object' ? (w.topic_id || w.id) : '';
+                    return wid
+                      ? `<button type="button" class="chip chip-coral" data-open-topic="${esc(wid)}">${esc(wt)}</button>`
+                      : `<span class="chip chip-coral">${esc(wt)}</span>`;
+                  }).join('')}</div>` : `<span class="chip chip-teal">Без пробелов</span>`}
+                </td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : `
+      <div class="empty-state">
+        <b>Пока нет завершённых пробников</b>
+        <p class="small" style="margin-top:6px">Запусти любой трек выше — результат и слабые темы появятся здесь.</p>
+      </div>
+    `}
+  </section>`;
+}
+
+function renderActiveExamView() {
+  const exam = state.activeExam;
+  const tasks = exam.tasks || [];
+  const total = tasks.length || 10;
+  const idx = Math.max(0, Math.min(state.examCurrentIdx, Math.max(0, tasks.length - 1)));
+  const task = tasks[idx];
+  const limit = Number(exam.time_limit_sec) || 1800;
+  const remaining = Math.max(0, limit - state.examElapsedSec);
+  const timerCls = remaining <= 60 ? 'danger' : remaining <= 300 ? 'warn' : '';
+  const answeredCount = tasks.filter((t) => String(state.examAnswers[t.id] || '').trim().length > 0).length;
+
+  return `
+  <div class="exam-active-shell">
+    <div class="exam-topbar">
+      <div class="exam-topbar-left">
+        <div class="exam-timer ${timerCls}" id="exam-timer-box">${ICONS.timer}<span id="exam-timer-val">${fmtTimer(remaining)}</span></div>
+        <span class="chip chip-blue" id="exam-answered-count">Отвечено ${answeredCount} / ${total}</span>
+      </div>
+      <button type="button" class="btn btn-danger btn-sm" data-exam-exit ${state.examSubmitting ? 'disabled' : ''}>Выйти без сохранения</button>
+    </div>
+
+    <div class="exam-nav-strip" role="navigation" aria-label="Номера заданий">
+      ${tasks.map((t, i) => {
+        const isAnswered = String(state.examAnswers[t.id] || '').trim().length > 0;
+        return `<button type="button" class="exam-q-btn ${i === idx ? 'active' : ''} ${isAnswered ? 'answered' : ''}" data-exam-q="${i}" data-exam-task-id="${esc(t.id)}">${i + 1}</button>`;
+      }).join('')}
+    </div>
+
+    ${task ? `
+    <article class="exam-task-card">
+      <div class="test-item-head">
+        <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+          <span class="chip chip-blue">Задание ${idx + 1} из ${total}</span>
+          ${task.kim_number ? `<span class="chip">КИМ №${esc(task.kim_number)}</span>` : ''}
+          ${task.topic_title ? `<span class="chip chip-violet">${esc(task.topic_title)}</span>` : ''}
+        </div>
+        <span class="stars-diff">${diffStars(task.difficulty)}</span>
+      </div>
+      <div class="exam-statement">${fmtMd(task.statement_md || '')}</div>
+      <div class="exam-answer-row">
+        <label for="exam-answer-input">Твой ответ</label>
+        <input id="exam-answer-input" type="text" data-exam-answer="${esc(task.id)}" value="${esc(state.examAnswers[task.id] || '')}" placeholder="Введи ответ" autocomplete="off">
+      </div>
+    </article>
+    ` : `<div class="empty-state"><b>Задания не загружены</b></div>`}
+
+    <div class="exam-actions">
+      <div class="exam-actions-nav">
+        <button type="button" class="btn btn-ghost" data-exam-prev ${idx <= 0 ? 'disabled' : ''}>← Назад</button>
+        <button type="button" class="btn btn-soft" data-exam-next ${idx >= tasks.length - 1 ? 'disabled' : ''}>Далее →</button>
+      </div>
+      <button type="button" class="btn btn-lime btn-lg" data-exam-submit ${state.examSubmitting ? 'disabled' : ''}>${state.examSubmitting ? 'Проверяем…' : 'Завершить и проверить пробник'}</button>
+    </div>
+  </div>`;
+}
+
+function renderExamResultView() {
+  const res = state.examResult;
+  const inf = isInf(res.subject);
+  const isOge = String(res.exam_type || '').toLowerCase() === 'oge';
+  const mascotKind = inf ? 'bayt' : 'pifagor';
+  const total = Number(res.total ?? (res.items?.length || 10));
+  const correct = Number(res.correct_count ?? 0);
+  const pct = total ? Math.round((correct / total) * 100) : 0;
+  const good = isOge ? Number(res.grade_oge || 0) >= 4 : Number(res.scaled_score || 0) >= 60;
+  const weakTopics = Array.isArray(res.weak_topics) ? res.weak_topics : [];
+  const items = Array.isArray(res.items) ? res.items : [];
+
+  return `
+  <div class="player-shell">
+    <div class="player-head">
+      <button type="button" class="btn btn-ghost btn-sm" data-exam-back-list>${ICONS.arrowL} К списку пробников</button>
+      <button type="button" class="btn btn-primary btn-sm" data-exam-start="${esc(res.exam_type)}:${esc(res.subject)}">Пройти ещё раз</button>
+    </div>
+
+    <div class="exam-result-hero">
+      <div class="exam-score-badge">
+        <div class="exam-score-num">${isOge ? `Оценка ${esc(res.grade_oge ?? '—')}` : `${esc(res.scaled_score ?? 0)}<small style="font-size:.5em;opacity:.75">/100</small>`}</div>
+        <div class="exam-score-sub">${isOge ? `${pct}% выполнено` : `Первичный балл: ${esc(res.primary_score ?? correct)}`}</div>
+      </div>
+      ${mascotSVG(mascotKind, good ? 'happy' : 'strict', 78)}
+      <div style="flex:1;min-width:220px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <span class="chip chip-dark">${examTypeLabel(res.exam_type)} · ${esc(subjLabel(res.subject))}</span>
+          <span class="chip chip-dark">Верных: ${correct} / ${total}</span>
+          <span class="chip chip-dark">Время: ${fmtTimer(res.elapsed_sec)}</span>
+          ${res.bonus_awarded ? `<span class="chip chip-lime">+${esc(res.bonus_awarded)} бонусов</span>` : ''}
+        </div>
+        <p style="font-size:.96rem;font-weight:700;color:#F3F5FF;line-height:1.5">${esc(res.mascot_summary || (good ? 'Отличный результат! Продолжай в том же духе.' : 'Хорошая тренировка! Давай разберём слабые темы ниже.'))}</p>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h3 class="card-title">Слабые темы</h3>
+        <span class="chip ${weakTopics.length ? 'chip-amber' : 'chip-teal'}">${weakTopics.length ? `${weakTopics.length} для повторения` : 'Всё отлично'}</span>
+      </div>
+      ${weakTopics.length ? `
+        <div class="exam-weak-list">
+          ${weakTopics.map((w) => `
+            <div class="exam-weak-item">
+              <b>${esc(w.title || w.topic_title || 'Тема')}</b>
+              ${w.topic_id ? `<button type="button" class="btn btn-primary btn-sm" data-open-topic="${esc(w.topic_id)}">Открыть лекцию</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : `<p class="muted small">Слабых тем не выявлено — ты справился со всеми разделами!</p>`}
+    </section>
+
+    <section class="card">
+      <h3 class="card-title" style="margin-bottom:12px">Полный разбор заданий (${items.length})</h3>
+      <div class="test-breakdown">
+        ${items.map((it, i) => `
+          <div class="tb-row ${it.correct ? 'ok' : 'bad'}">
+            <div class="test-item-head">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <b>${i + 1}. ${it.correct ? '✅ Верно' : '❌ Ошибка'}</b>
+                ${it.kim_number ? `<span class="chip">КИМ №${esc(it.kim_number)}</span>` : ''}
+                ${it.topic_title ? `<span class="chip chip-violet">${esc(it.topic_title)}</span>` : ''}
+              </div>
+              <span class="stars-diff">${diffStars(it.difficulty)}</span>
+            </div>
+            ${it.statement_md ? `<div class="small" style="margin:6px 0;white-space:pre-wrap">${fmtMd(it.statement_md)}</div>` : ''}
+            <div class="xs muted" style="margin-top:6px">Твой ответ: <b>${esc(it.user_answer || '—')}</b> · Правильный: <b>${esc(it.expected_answer ?? '—')}</b></div>
+            ${it.solution_md ? `<div class="xs" style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--line2);white-space:pre-wrap"><b>Разбор:</b> ${fmtMd(it.solution_md)}</div>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    </section>
+  </div>`;
+}
+
 function renderBankTab() {
   const tasks = state.bankTasks || [];
   return `
   <div class="filter-bar">
+    <div class="field">
+      <label>Экзамен</label>
+      <select id="bank-filter-exam">
+        <option value="">Все</option>
+        <option value="ege" ${state.bankFilters.exam_type === 'ege' ? 'selected' : ''}>ЕГЭ</option>
+        <option value="oge" ${state.bankFilters.exam_type === 'oge' ? 'selected' : ''}>ОГЭ</option>
+      </select>
+    </div>
     <div class="field">
       <label>Предмет</label>
       <select id="bank-filter-subject">
@@ -1724,11 +2152,13 @@ function renderBankTab() {
     const hints = state.bankHints[task.id] || [];
     const attempt = state.bankAttempts[task.id];
     const nextStep = hints.length + 1;
+    const tExam = String(task.exam_type || '').toLowerCase();
     return `
     <article class="task-card">
       <div class="test-item-head">
         <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
           <span class="chip ${isInf(task.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(task.subject))}</span>
+          ${tExam ? `<span class="chip ${tExam === 'oge' ? 'chip-amber' : 'chip-teal'}">${examTypeLabel(tExam)}</span>` : ''}
           ${task.kim_number ? `<span class="chip">КИМ №${esc(task.kim_number)}</span>` : ''}
           ${task.source ? `<span class="chip xs">${esc(task.source)}</span>` : ''}
         </div>
@@ -1777,10 +2207,7 @@ function renderTutorTab() {
         return `
         <div class="chat-msg ${isUser ? 'user' : 'assistant'} ${!isUser && isRefusal ? 'refusal' : ''}">
           ${!isUser ? mascotSVG(kind, isRefusal ? 'strict' : 'idle', 34) : ''}
-          <div class="chat-bub">
-            ${fmtMd(m.content || m.text || m.reply || '')}
-            ${m.created_at ? `<span class="chat-meta">${fmtDateTime(m.created_at)}${m.tier ? ` · ${esc(m.tier)}` : ''}</span>` : ''}
-          </div>
+          <div class="chat-bub">${fmtMd(m.content || m.text || m.reply || '')}${m.created_at ? `<span class="chat-meta">${fmtDateTime(m.created_at)}${m.tier ? ` · ${esc(m.tier)}` : ''}</span>` : ''}</div>
         </div>`;
       }).join('') : `
         <div class="chat-msg assistant">
@@ -2278,6 +2705,7 @@ function render() {
       case 'today': view = renderTodayTab(); break;
       case 'lectures': view = renderLecturesTab(); break;
       case 'bank': view = renderBankTab(); break;
+      case 'exams': view = renderExamsTab(); break;
       case 'tutor': view = renderTutorTab(); break;
       case 'progress': view = renderProgressTab(); break;
       case 'achievements': view = renderAchievementsTab(); break;
@@ -2447,11 +2875,87 @@ document.addEventListener('click', async (e) => {
   const tabBtn = target.closest('[data-tab]');
   if (tabBtn) {
     stopSpeech();
+    stopExamTimer();
     state.menuOpen = false;
     state.tab = tabBtn.getAttribute('data-tab');
     state.activeTopic = null;
     state.activeTest = null;
     state.testResult = null;
+    state.activeExam = null;
+    state.examResult = null;
+    state.examSubmitting = false;
+    await loadCurrentTabData();
+    return;
+  }
+
+  // Lecture filters
+  const lecExamBtn = target.closest('[data-lec-exam]');
+  if (lecExamBtn) {
+    state.lectureFilters.exam_type = lecExamBtn.getAttribute('data-lec-exam') || '';
+    render();
+    return;
+  }
+  const lecSubjBtn = target.closest('[data-lec-subject]');
+  if (lecSubjBtn) {
+    state.lectureFilters.subject = lecSubjBtn.getAttribute('data-lec-subject') || '';
+    render();
+    return;
+  }
+
+  // Mock exams controls
+  const examStartBtn = target.closest('[data-exam-start]');
+  if (examStartBtn) {
+    if (examStartBtn.disabled) return;
+    const raw = examStartBtn.getAttribute('data-exam-start') || '';
+    const [et, subj] = raw.split(':');
+    if (et && subj) {
+      examStartBtn.disabled = true;
+      try {
+        await startMockExam(subj, et);
+      } finally {
+        if (examStartBtn.isConnected) examStartBtn.disabled = false;
+      }
+    }
+    return;
+  }
+  const examQBtn = target.closest('[data-exam-q]');
+  if (examQBtn && state.activeExam) {
+    state.examCurrentIdx = Number(examQBtn.getAttribute('data-exam-q')) || 0;
+    render();
+    return;
+  }
+  if (target.closest('[data-exam-prev]') && state.activeExam) {
+    state.examCurrentIdx = Math.max(0, state.examCurrentIdx - 1);
+    render();
+    return;
+  }
+  if (target.closest('[data-exam-next]') && state.activeExam) {
+    const maxIdx = Math.max(0, (state.activeExam.tasks?.length || 1) - 1);
+    state.examCurrentIdx = Math.min(maxIdx, state.examCurrentIdx + 1);
+    render();
+    return;
+  }
+  if (target.closest('[data-exam-submit]') && state.activeExam) {
+    await submitActiveExam(false);
+    return;
+  }
+  if (target.closest('[data-exam-exit]')) {
+    stopExamTimer();
+    state.activeExam = null;
+    state.examAnswers = {};
+    state.examCurrentIdx = 0;
+    state.examElapsedSec = 0;
+    state.examSubmitting = false;
+    state.examResult = null;
+    toast('Вы вышли из пробника без сохранения', 'info');
+    render();
+    return;
+  }
+  if (target.closest('[data-exam-back-list]')) {
+    stopExamTimer();
+    state.activeExam = null;
+    state.examResult = null;
+    state.examSubmitting = false;
     await loadCurrentTabData();
     return;
   }
@@ -2603,6 +3107,7 @@ document.addEventListener('click', async (e) => {
   // Task bank filter & hints
   if (target.closest('[data-apply-bank-filter]')) {
     state.bankFilters = {
+      exam_type: document.getElementById('bank-filter-exam')?.value || '',
       subject: document.getElementById('bank-filter-subject')?.value || '',
       topic_id: document.getElementById('bank-filter-topic')?.value || '',
       difficulty: document.getElementById('bank-filter-diff')?.value || ''
@@ -2759,6 +3264,24 @@ document.addEventListener('input', (e) => {
   }
   if (t.matches('[data-test-task]')) {
     state.testAnswers[t.getAttribute('data-test-task')] = t.value;
+    return;
+  }
+  if (t.matches('[data-exam-answer]')) {
+    const tid = t.getAttribute('data-exam-answer');
+    state.examAnswers[tid] = t.value;
+    const isAnswered = String(t.value || '').trim().length > 0;
+    const navBtns = document.querySelectorAll('[data-exam-q]');
+    navBtns.forEach((btn) => {
+      if (btn.getAttribute('data-exam-task-id') === String(tid)) {
+        btn.classList.toggle('answered', isAnswered);
+      }
+    });
+    if (state.activeExam) {
+      const tasks = state.activeExam.tasks || [];
+      const count = tasks.filter((x) => String(state.examAnswers[x.id] || '').trim().length > 0).length;
+      const counter = document.getElementById('exam-answered-count');
+      if (counter) counter.textContent = `Отвечено ${count} / ${tasks.length || 10}`;
+    }
     return;
   }
   if (t.id === 'billing-bonus-range' || t.id === 'billing-bonus-input') {

@@ -17,9 +17,13 @@ os.environ["LLM_FALLBACK_MODEL"] = ""
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.database import Base, engine  # noqa: E402
+from app.database import Base, SessionLocal, engine  # noqa: E402
+from app.generators import generate_batch_for_topic  # noqa: E402
+from app.lectures import get_lecture  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models import Task  # noqa: E402
 from app.security import anonymize_text  # noqa: E402
+from app.seed import TOPICS_SEED  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -170,7 +174,7 @@ def test_student_learning_flow(client: TestClient):
     assert "predicted_scores" in dash.json()["stats"]
 
     topics = client.get("/api/topics", headers=headers).json()
-    assert len(topics) == 4
+    assert len(topics) == 16
 
     detail = client.get("/api/topics/math-2", headers=headers).json()
     assert len(detail["lecture"]["segments"]) == 3
@@ -263,11 +267,11 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
 
     ov = client.get("/api/admin/overview", headers=adm_h)
     assert ov.status_code == 200
-    assert ov.json()["tasks_total"] >= 48
+    assert ov.json()["tasks_total"] >= 192
 
     gen = client.post("/api/admin/tasks/generate", headers=adm_h, json={"subject": "math", "count_per_topic": 3})
     assert gen.status_code == 200
-    assert gen.json()["created_count"] >= 6
+    assert gen.json()["created_count"] >= 24
 
     created_id = gen.json()["tasks"][0]["id"]
     patched = client.patch(
@@ -282,3 +286,150 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
     leads = client.get("/api/admin/leads", headers=adm_h)
     assert leads.status_code == 200
     assert len(leads.json()) >= 1
+
+
+def test_all_16_topics_generators_and_lectures():
+    assert len(TOPICS_SEED) == 16
+    tracks = {(t["subject"], t["exam_type"]) for t in TOPICS_SEED}
+    assert tracks == {("math", "ege"), ("inf", "ege"), ("math", "oge"), ("inf", "oge")}
+    for track in tracks:
+        assert any(t["is_free_trial"] for t in TOPICS_SEED if (t["subject"], t["exam_type"]) == track)
+
+    for idx, t in enumerate(TOPICS_SEED, start=1):
+        tid = t["id"]
+        batch = generate_batch_for_topic(tid, counts={1: 5, 2: 4, 3: 3}, seed_prefix=500 + idx)
+        assert len(batch) == 12, f"{tid}: got {len(batch)}"
+        assert len({item["statement_md"] for item in batch}) == 12, f"{tid}: duplicate statements"
+        for item in batch:
+            assert item["topic_id"] == tid
+            assert item["subject"] == t["subject"]
+            assert item["exam_type"] == t["exam_type"]
+            assert len(item["hints"]) == 3, f"{tid}: expected 3 hints"
+            assert item["answer"] != ""
+            assert item["source"] == "generated"
+            assert item["license"] == "own"
+            assert item["is_active"] is True
+
+        lec = get_lecture(tid)
+        assert lec is not None, f"Missing lecture for {tid}"
+        segs = lec["segments"]
+        assert 2 <= len(segs) <= 3, f"{tid}: unexpected segment count {len(segs)}"
+        for seg in segs:
+            for field in ("id", "title", "speech", "formula_or_code", "kind", "widget", "alt_simpler", "alt_example", "faq", "check"):
+                assert field in seg, f"{tid}/{seg.get('id')} missing {field}"
+
+
+def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
+    # Register a clean student for exact bonus & achievement assertions
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Пробник Тест",
+            "email": "mocktest@example.ru",
+            "password": "password1",
+            "consent_pdn": True,
+        },
+    )
+    assert reg.status_code == 200
+    headers = _auth(reg.json()["token"])
+    start_bonus = reg.json()["user"]["bonus_points"]
+
+    # 1. Start EGE Math mock exam
+    s_math = client.post("/api/exams/start", headers=headers, json={"subject": "math", "exam_type": "ege"})
+    assert s_math.status_code == 200
+    m_data = s_math.json()
+    assert m_data["time_limit_sec"] == 1800
+    assert len(m_data["tasks"]) == 10
+    assert [t["difficulty"] for t in m_data["tasks"]] == [1, 1, 1, 1, 2, 2, 2, 2, 3, 3]
+    for t in m_data["tasks"]:
+        assert "answer" not in t
+        assert "solution_md" not in t
+
+    # Another user cannot submit someone else's exam
+    other_token = client.post("/api/auth/demo-login", json={"role": "student"}).json()["token"]
+    forbid = client.post(
+        f"/api/exams/{m_data['exam_id']}/submit",
+        headers=_auth(other_token),
+        json={"answers": []},
+    )
+    assert forbid.status_code == 403
+
+    # Look up real answers from DB to submit 6 correct, 4 wrong
+    with SessionLocal() as db:
+        ans_by_id = {t["id"]: db.get(Task, t["id"]).answer for t in m_data["tasks"]}
+
+    answers_payload = [
+        {"task_id": t["id"], "answer": ans_by_id[t["id"]] if i < 6 else "WRONG_ANS"}
+        for i, t in enumerate(m_data["tasks"])
+    ]
+    sub_math = client.post(
+        f"/api/exams/{m_data['exam_id']}/submit",
+        headers=headers,
+        json={"answers": answers_payload, "elapsed_sec": 740},
+    )
+    assert sub_math.status_code == 200
+    mr = sub_math.json()
+    assert mr["correct_count"] == 6
+    assert mr["primary_score"] == 6
+    assert mr["total"] == 10
+    assert mr["scaled_score"] == 68
+    assert mr["grade_oge"] is None
+    assert mr["bonus_awarded"] == 60
+    assert mr["elapsed_sec"] == 740
+    assert len(mr["weak_topics"]) >= 1
+    assert len(mr["items"]) == 10
+    assert all("solution_md" in it and "expected_answer" in it for it in mr["items"])
+
+    # Protection against duplicate submit on same exam_id
+    sub_dup = client.post(
+        f"/api/exams/{m_data['exam_id']}/submit",
+        headers=headers,
+        json={"answers": answers_payload, "elapsed_sec": 100},
+    )
+    assert sub_dup.status_code == 200
+    assert sub_dup.json()["bonus_awarded"] == 0
+
+    gam = client.get("/api/gamification", headers=headers).json()
+    assert gam["bonus_points"] == start_bonus + 60
+    ach_map = {a["code"]: a["unlocked"] for a in gam["achievements"]}
+    assert ach_map.get("first_mock_exam") is True
+
+    # 2. Start & submit OGE Inf mock exam (8 correct -> grade 5, scaled 80%)
+    s_inf = client.post("/api/exams/start", headers=headers, json={"subject": "inf", "exam_type": "oge"})
+    assert s_inf.status_code == 200
+    i_data = s_inf.json()
+    assert len(i_data["tasks"]) == 10
+    for t in i_data["tasks"]:
+        assert "answer" not in t
+        assert "solution_md" not in t
+
+    with SessionLocal() as db:
+        inf_ans = {t["id"]: db.get(Task, t["id"]).answer for t in i_data["tasks"]}
+
+    inf_payload = [
+        {"task_id": t["id"], "answer": inf_ans[t["id"]] if idx < 8 else "WRONG"}
+        for idx, t in enumerate(i_data["tasks"])
+    ]
+    sub_inf = client.post(
+        f"/api/exams/{i_data['exam_id']}/submit",
+        headers=headers,
+        json={"answers": inf_payload},
+    )
+    assert sub_inf.status_code == 200
+    ir = sub_inf.json()
+    assert ir["correct_count"] == 8
+    assert ir["scaled_score"] == 80
+    assert ir["grade_oge"] == 5
+
+    # History returns both finished exams, newest first
+    hist = client.get("/api/exams/history", headers=headers)
+    assert hist.status_code == 200
+    h_list = hist.json()
+    assert len(h_list) == 2
+    assert h_list[0]["exam_id"] == i_data["exam_id"]
+    assert h_list[1]["exam_id"] == m_data["exam_id"]
+
+    # Dashboard includes mock_exams_count
+    dash = client.get("/api/dashboard", headers=headers).json()
+    assert dash["stats"]["mock_exams_count"] == 2
+
