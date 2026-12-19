@@ -186,6 +186,35 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+function fmtMd(str) {
+  return esc(str)
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code style="background:rgba(49,92,255,.12);padding:1px 5px;border-radius:5px">$1</code>');
+}
+
+const ACH_ICON_MAP = {
+  rocket: '🚀',
+  book: '📘',
+  check: '✅',
+  brain: '🧠',
+  trophy: '🏆',
+  flame: '🔥',
+  fire: '🔥',
+  target: '🎯',
+  star: '⭐',
+  zap: '⚡',
+  sparkles: '✨',
+  code: '💻',
+  graduation: '🎓'
+};
+
+function achIcon(iconName, on) {
+  const key = String(iconName || '').trim().toLowerCase();
+  if (ACH_ICON_MAP[key]) return ACH_ICON_MAP[key];
+  if (iconName && String(iconName).length <= 3 && !/^[a-z]+$/i.test(String(iconName))) return String(iconName);
+  return on ? '🏆' : '🔒';
+}
+
 function fmtMoney(n) {
   return `${Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')} ₽`;
 }
@@ -1619,9 +1648,9 @@ function renderControlTestView() {
           ${items.map((it, i) => `
             <div class="tb-row ${it.correct ? 'ok' : 'bad'}">
               <b>${i + 1}. ${it.correct ? '✅ Верно' : '❌ Ошибка'}</b>
-              ${it.statement_md ? `<div class="small" style="margin:4px 0">${esc(it.statement_md)}</div>` : ''}
+              ${it.statement_md ? `<div class="small" style="margin:4px 0">${fmtMd(it.statement_md)}</div>` : ''}
               <div class="xs muted">Твой ответ: <b>${esc(it.user_answer ?? '—')}</b> · Правильный: <b>${esc(it.expected_answer ?? '—')}</b></div>
-              ${it.solution_md ? `<div class="xs" style="margin-top:4px;white-space:pre-line">${esc(it.solution_md)}</div>` : ''}
+              ${it.solution_md ? `<div class="xs" style="margin-top:4px;white-space:pre-line">${fmtMd(it.solution_md)}</div>` : ''}
             </div>
           `).join('')}
         </div>
@@ -1643,7 +1672,7 @@ function renderControlTestView() {
             <span class="chip chip-blue">Задача ${idx + 1}</span>
             <span class="stars-diff">${diffStars(task.difficulty)}</span>
           </div>
-          <p style="font-size:.95rem;margin-bottom:10px;white-space:pre-wrap">${esc(task.statement_md || task.prompt || task.question)}</p>
+          <p style="font-size:.95rem;margin-bottom:10px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.question)}</p>
           <input type="text" class="field-input" data-test-task="${esc(task.id)}" value="${esc(state.testAnswers[task.id] || '')}" placeholder="Введи ответ" style="width:100%;max-width:340px;background:var(--bg);border:1.5px solid var(--line2);border-radius:11px;padding:10px 13px">
         </div>
       `).join('')}
@@ -1697,7 +1726,7 @@ function renderBankTab() {
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
       </div>
-      <p style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap">${esc(task.statement_md || task.prompt || task.title)}</p>
+      <p style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.title)}</p>
       <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
         <input name="answer" type="text" required placeholder="Введи ответ">
         <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
@@ -1705,8 +1734,8 @@ function renderBankTab() {
           ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки открыты'}
         </button>
       </form>
-      ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${esc(h)}</div>`).join('')}
-      ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${esc(attempt.msg)}</div>` : ''}
+      ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
+      ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${fmtMd(attempt.msg)}</div>` : ''}
     </article>`;
   }).join('') : `<div class="empty-state"><b>Задач по выбранным фильтрам нет</b></div>`}`;
 }
@@ -1741,7 +1770,7 @@ function renderTutorTab() {
         <div class="chat-msg ${isUser ? 'user' : 'assistant'} ${!isUser && isRefusal ? 'refusal' : ''}">
           ${!isUser ? mascotSVG(kind, isRefusal ? 'strict' : 'idle', 34) : ''}
           <div class="chat-bub">
-            ${esc(m.content || m.text || m.reply || '')}
+            ${fmtMd(m.content || m.text || m.reply || '')}
             ${m.created_at ? `<span class="chat-meta">${fmtDateTime(m.created_at)}${m.tier ? ` · ${esc(m.tier)}` : ''}</span>` : ''}
           </div>
         </div>`;
@@ -1764,7 +1793,7 @@ function renderTutorTab() {
 
     <form id="tutor-form" class="tutor-input">
       <textarea name="message" rows="1" required placeholder="Напиши вопрос ${esc(mascot.shortName)}… (Enter — отправить)"></textarea>
-      <button type="submit" class="btn btn-lime" ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
+      <button type="submit" class="btn btn-lime" data-tutor-send ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
     </form>
   </section>`;
 }
@@ -1869,7 +1898,7 @@ function renderAchievementsTab() {
           const on = Boolean(a.unlocked ?? a.earned ?? a.achieved ?? a.on);
           return `
           <div class="ach-card ${on ? 'on' : 'off'}">
-            <div class="ach-ic">${esc(a.icon || (on ? '🏆' : '🔒'))}</div>
+            <div class="ach-ic">${achIcon(a.icon, on)}</div>
             <b style="font-size:.86rem">${esc(a.title || a.name)}</b>
             <span class="xs muted">${esc(a.description || '')}</span>
             <span class="chip ${on ? 'chip-lime' : ''}">${on ? 'Открыто' : 'Закрыто'}</span>
@@ -2604,6 +2633,14 @@ document.addEventListener('click', async (e) => {
   const tutorQuick = target.closest('[data-tutor-quick]');
   if (tutorQuick) {
     await sendTutorMessage(tutorQuick.getAttribute('data-tutor-quick'));
+    return;
+  }
+  if (target.closest('[data-tutor-send]')) {
+    e.preventDefault();
+    const ta = document.querySelector('#tutor-form textarea');
+    const val = ta?.value || '';
+    if (ta) ta.value = '';
+    await sendTutorMessage(val);
     return;
   }
 
