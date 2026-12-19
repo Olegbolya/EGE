@@ -2032,8 +2032,10 @@ on(root,'click','.ex-chip',function(e,b){send(b.textContent)});
 on(root,'click','.chat-tabs button',function(e,b){
  var sub=b.getAttribute('data-sub');if(sub===st.subject)return;
  st.subject=sub;st.pending=null;
- $$('.chat-tabs button',root).forEach(function(x){x.classList.toggle('on',x===b)});
+ $$('.chat-tabs button',root).forEach(function(x){x.classList.remove('on')});
+ b.classList.add('on');
  var nm=$('[data-mascot-name]',root);if(nm)nm.textContent=sub==='math'?'Кот Пифагор':'Бобёр Байт';
+ msgs.innerHTML='';
  renderExamples();addDivider(sub==='math'?'Режим: Кот Пифагор · Математика':'Режим: Бобёр Байт · Информатика');
  addMsg('ai','<p>'+CHAT[sub].greet+'</p>');
 });

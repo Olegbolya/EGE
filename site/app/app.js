@@ -187,9 +187,17 @@ function esc(str) {
 }
 
 function fmtMd(str) {
-  return esc(str)
+  const escaped = esc(str);
+  const blocks = [];
+  const withPlaceholders = escaped.replace(/```(?:[a-zA-Z0-9_+-]+)?\s*\n?([\s\S]*?)```/g, (_, code) => {
+    const idx = blocks.length;
+    blocks.push(`<pre style="background:#0B1230;color:#E9ECFF;padding:10px 12px;border-radius:10px;overflow-x:auto;font-family:var(--fm);font-size:.82rem;line-height:1.5;margin:8px 0"><code>${code.trim()}</code></pre>`);
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+  const formatted = withPlaceholders
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/`([^`]+)`/g, '<code style="background:rgba(49,92,255,.12);padding:1px 5px;border-radius:5px">$1</code>');
+  return formatted.replace(/@@CODEBLOCK_(\d+)@@/g, (_, i) => blocks[Number(i)] || '');
 }
 
 const ACH_ICON_MAP = {
@@ -1793,7 +1801,7 @@ function renderTutorTab() {
 
     <form id="tutor-form" class="tutor-input">
       <textarea name="message" rows="1" required placeholder="Напиши вопрос ${esc(mascot.shortName)}… (Enter — отправить)"></textarea>
-      <button type="submit" class="btn btn-lime" data-tutor-send ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
+      <button type="button" class="btn btn-lime" data-tutor-send ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
     </form>
   </section>`;
 }

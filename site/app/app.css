@@ -41,6 +41,7 @@ html,body{width:100%;min-height:100%}
 body{font-family:var(--fb);background:var(--bg);color:var(--txt);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 a{color:var(--blue);text-decoration:none}
 button{font-family:inherit;font-size:inherit;color:inherit;cursor:pointer;border:none;background:none}
+button svg,a svg{pointer-events:none}
 input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
 code,pre{font-family:var(--fm)}
 ::selection{background:var(--lime);color:var(--ink)}
