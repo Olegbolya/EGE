@@ -1,0 +1,48 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ege}
+      POSTGRES_USER: ${POSTGRES_USER:-ege}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ege_change_me}
+    volumes:
+      - ege_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ege} -d ${POSTGRES_DB:-ege}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - ege_net
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ege_media:/app/media
+    ports:
+      - "127.0.0.1:8089:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ege_net
+
+volumes:
+  ege_pgdata:
+    name: ege_pgdata
+  ege_media:
+    name: ege_media
+
+networks:
+  ege_net:
+    name: ege_net

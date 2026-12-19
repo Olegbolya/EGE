@@ -1,0 +1,3029 @@
+import { MASCOTS, mascotSVG, normalizeMascot, mascotQuote } from './mascots.js';
+
+// =========================================================================
+// Constants & Icons
+// =========================================================================
+const TOKEN_KEY = 'bezshpor_token';
+
+const ICONS = {
+  zap: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>`,
+  home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none"/></svg>`,
+  book: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
+  bot: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="3"/><path d="M12 8V4M8 4h8"/><circle cx="9" cy="14" r="1.2" fill="currentColor"/><circle cx="15" cy="14" r="1.2" fill="currentColor"/></svg>`,
+  chart: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>`,
+  award: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M8.5 13 7 22l5-3 5 3-1.5-9"/></svg>`,
+  wallet: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M16 14h2"/></svg>`,
+  user: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>`,
+  users: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+  shield: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+  menu: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>`,
+  x: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  logout: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>`,
+  send: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
+  copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  arrowL: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>`,
+  arrowR: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`,
+  volume: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+  stop: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>`,
+  sparkles: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>`
+};
+
+const BILLING_PLANS = [
+  {
+    id: 'math_1m',
+    code: 'math_1m',
+    title: 'Математика · 1 мес',
+    subtitle: 'Кот Пифагор · ЕГЭ/ОГЭ',
+    basePrice: 890,
+    oneTime: false,
+    features: ['Интерактивные лекции и FAQ-кэш', 'Банк заданий и контрольные', '300 сообщений маскоту/мес', '30 проверок ч.2 · 25 мин голоса'],
+    pro: false
+  },
+  {
+    id: 'inf_1m',
+    code: 'inf_1m',
+    title: 'Информатика · 1 мес',
+    subtitle: 'Бобёр Байт · ЕГЭ/ОГЭ',
+    basePrice: 890,
+    oneTime: false,
+    features: ['Интерактивные лекции и FAQ-кэш', 'Python-тренажёр и контрольные', '300 сообщений маскоту/мес', '30 проверок ч.2 · 25 мин голоса'],
+    pro: false
+  },
+  {
+    id: 'bundle_1m',
+    code: 'bundle_1m',
+    title: 'PRO · 2 предмета',
+    subtitle: 'Математика + Информатика',
+    basePrice: 1490,
+    oneTime: false,
+    features: ['Оба предмета: ЕГЭ и ОГЭ', 'Кот Пифагор и Бобёр Байт', '550 сообщений маскотам/мес', '55 проверок ч.2 · 45 мин голоса'],
+    pro: true
+  },
+  {
+    id: 'bundle_3m',
+    code: 'bundle_3m',
+    title: 'PRO · 3 мес (−10%)',
+    subtitle: 'Математика + Информатика',
+    basePrice: 4020,
+    oneTime: false,
+    features: ['90 дней доступа к двум предметам', 'Квоты обновляются каждый месяц', 'Экономия 10% от помесячной цены'],
+    pro: true
+  },
+  {
+    id: 'bundle_12m',
+    code: 'bundle_12m',
+    title: 'PRO · 12 мес (−20%)',
+    subtitle: 'Весь учебный год до экзамена',
+    basePrice: 14300,
+    oneTime: false,
+    features: ['365 дней доступа к двум предметам', 'Квоты обновляются каждый месяц', 'Максимальная выгода −20%'],
+    pro: true
+  },
+  {
+    id: 'booster',
+    code: 'booster',
+    title: 'Бустер',
+    subtitle: 'Разовый микро-пакет',
+    basePrice: 190,
+    oneTime: true,
+    features: ['+30 проверок 2-й части', '+30 минут живого голоса', 'Добавляется к текущей подписке'],
+    pro: false
+  }
+];
+
+const DEFAULT_PYTHON_SNIPPETS = [
+  {
+    label: 'range() цикл',
+    code: 'total = 0\nfor i in range(1, 6):\n    total = total + i\n    print(i, "-> сумма", total)'
+  },
+  {
+    label: 'Перевод в 2-ичную',
+    code: 'n = 25\nprint("10 -> 2:", bin(n))\nprint("обратно:", int("11001", 2))\nprint("единиц:", bin(n).count("1"))'
+  },
+  {
+    label: '// и %',
+    code: 'for x in range(10, 16):\n    print(x, "// 4 =", x // 4, "ост =", x % 4)'
+  }
+];
+
+// =========================================================================
+// State
+// =========================================================================
+const state = {
+  token: localStorage.getItem(TOKEN_KEY) || '',
+  user: null,
+  tab: 'today',
+  authMode: 'login',
+  menuOpen: false,
+  loading: false,
+  // Data caches
+  dashboard: null,
+  topics: [],
+  activeTopic: null,
+  activeSegmentIdx: 0,
+  speaking: false,
+  mascotState: 'idle',
+  qaOpen: false,
+  qaAnswer: null,
+  qaLoading: false,
+  segCheckResult: null,
+  // Math widget
+  quad: { a: 1, b: -5, c: 6 },
+  // CS widget
+  pyCode: DEFAULT_PYTHON_SNIPPETS[0].code,
+  pyOutput: '',
+  pyError: false,
+  // Control work / test
+  activeTest: null,
+  testAnswers: {},
+  testResult: null,
+  // Bank
+  bankFilters: { subject: '', topic_id: '', difficulty: '' },
+  bankTasks: [],
+  bankHints: {},
+  bankAttempts: {},
+  // Tutor
+  tutorSubject: 'math',
+  tutorHistory: [],
+  tutorQuota: null,
+  tutorSending: false,
+  // Achievements / bonuses / referrals
+  achievements: null,
+  bonuses: null,
+  referrals: null,
+  // Billing
+  billingPlanId: 'bundle_1m',
+  billingMethod: 'sbp',
+  billingBonusUse: 0,
+  billingTargetChildId: null,
+  activeSub: null,
+  orders: [],
+  // Parent
+  children: [],
+  // Admin
+  adminOverview: null,
+  adminTasks: [],
+  adminLeads: [],
+  // Assistant widget
+  assistantOpen: false,
+  assistantMsgs: [
+    { role: 'bot', text: 'Привет! Я помощник по сайту «без Шпор». Подскажу про тарифы 890/1 490 ₽, лекции с маскотами, оплату по СБП или отмену подписки.' }
+  ],
+  assistantBusy: false,
+  assistantHandoffOpen: false
+};
+
+// =========================================================================
+// Utilities
+// =========================================================================
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtMoney(n) {
+  return `${Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')} ₽`;
+}
+
+function fmtDate(val) {
+  if (!val) return '—';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function fmtDateTime(val) {
+  if (!val) return '—';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function initials(name) {
+  return String(name || 'БШ')
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0] || '')
+    .join('')
+    .slice(0, 2)
+    .toUpperCase() || 'БШ';
+}
+
+function subjLabel(s) {
+  const k = String(s || '').toLowerCase();
+  if (k === 'inf' || k === 'informatics' || k === 'cs') return 'Информатика';
+  if (k === 'math' || k === 'mathematics') return 'Математика';
+  return s || 'Предмет';
+}
+
+function isInf(s) {
+  const k = String(s || '').toLowerCase();
+  return k === 'inf' || k === 'informatics' || k === 'cs' || k === 'bayt';
+}
+
+function roleLabel(role) {
+  const r = String(role || 'student').toLowerCase();
+  if (r === 'parent') return 'Родитель';
+  if (r === 'admin' || r === 'methodist') return 'Методист';
+  return 'Ученик';
+}
+
+function diffStars(d) {
+  const n = Math.max(1, Math.min(3, Number(d) || 1));
+  return '★'.repeat(n);
+}
+
+function getBonusBalance() {
+  const b = state.bonuses?.bonus_points
+    ?? state.dashboard?.stats?.bonus_points
+    ?? state.dashboard?.bonus_points
+    ?? state.user?.bonus_points
+    ?? 0;
+  return Number(b) || 0;
+}
+
+function toast(msg, kind = 'info') {
+  const root = document.getElementById('toast-root');
+  if (!root) return;
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.innerHTML = `<span>${esc(msg)}</span><button type="button" aria-label="Закрыть" style="opacity:.6;font-weight:800">×</button>`;
+  el.querySelector('button').addEventListener('click', () => el.remove());
+  root.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+function copyText(text, label = 'Скопировано') {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => toast(label, 'success'),
+      () => fallbackCopy(text, label)
+    );
+  } else {
+    fallbackCopy(text, label);
+  }
+}
+
+function fallbackCopy(text, label) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    toast(label, 'success');
+  } catch {
+    toast('Не удалось скопировать — выделите текст вручную', 'warning');
+  }
+  ta.remove();
+}
+
+function extractRefParam() {
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    return sp.get('ref') || '';
+  } catch {
+    return '';
+  }
+}
+
+// =========================================================================
+// Safe API client
+// =========================================================================
+async function api(path, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  if (state.token && !headers.Authorization) {
+    headers.Authorization = `Bearer ${state.token}`;
+  }
+  if (options.body && typeof options.body !== 'string' && !(options.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    options = Object.assign({}, options, { body: JSON.stringify(options.body) });
+  }
+  let res;
+  try {
+    res = await fetch(path, Object.assign({}, options, { headers }));
+  } catch {
+    throw new Error('Нет связи с сервером /api. Проверьте подключение.');
+  }
+
+  let data = null;
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('application/json')) {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+  } else {
+    try {
+      const txt = await res.text();
+      data = txt ? { message: txt } : null;
+    } catch {
+      data = null;
+    }
+  }
+
+  if (res.status === 401 && !options.ignoreAuth) {
+    clearSession();
+    render();
+    throw new Error(data?.detail || data?.message || 'Сессия истекла — войдите снова.');
+  }
+
+  if (!res.ok) {
+    const detail = data?.detail;
+    let msg = data?.error || data?.message || `Ошибка ${res.status}`;
+    if (typeof detail === 'string') msg = detail;
+    else if (Array.isArray(detail)) msg = detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
+    const err = new Error(msg);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+function saveSession(token, user) {
+  state.token = token;
+  if (user) state.user = user;
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+function clearSession() {
+  stopSpeech();
+  state.token = '';
+  state.user = null;
+  state.dashboard = null;
+  state.activeTopic = null;
+  state.activeTest = null;
+  state.testResult = null;
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+// =========================================================================
+// Speech Synthesis (Lecture Player Voice)
+// =========================================================================
+function stopSpeech() {
+  try {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  } catch {
+    // ignore
+  }
+  state.speaking = false;
+  if (state.mascotState === 'speaking') state.mascotState = 'idle';
+  updateMascotDOM();
+}
+
+function speakText(text) {
+  const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return;
+  if (!('speechSynthesis' in window)) {
+    toast('Озвучка speechSynthesis не поддерживается вашим браузером', 'warning');
+    return;
+  }
+  stopSpeech();
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = 'ru-RU';
+  utter.rate = 1.02;
+  try {
+    const voices = window.speechSynthesis.getVoices() || [];
+    const ru = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ru'));
+    if (ru) utter.voice = ru;
+  } catch {
+    // ignore
+  }
+  utter.onstart = () => {
+    state.speaking = true;
+    state.mascotState = 'speaking';
+    updateMascotDOM();
+  };
+  utter.onend = () => {
+    state.speaking = false;
+    state.mascotState = 'idle';
+    updateMascotDOM();
+  };
+  utter.onerror = () => {
+    state.speaking = false;
+    state.mascotState = 'idle';
+    updateMascotDOM();
+  };
+  state.speaking = true;
+  state.mascotState = 'speaking';
+  updateMascotDOM();
+  window.speechSynthesis.speak(utter);
+}
+
+function updateMascotDOM() {
+  const wrap = document.getElementById('stage-mascot-slot');
+  const eq = document.getElementById('stage-eq');
+  const speakBtn = document.getElementById('btn-speak-toggle');
+  if (wrap && state.activeTopic) {
+    const kind = isInf(state.activeTopic.subject) ? 'bayt' : 'pifagor';
+    wrap.innerHTML = mascotSVG(kind, state.mascotState, 76);
+  }
+  if (eq) eq.classList.toggle('on', state.speaking);
+  if (speakBtn) {
+    speakBtn.innerHTML = state.speaking
+      ? `${ICONS.stop} Стоп`
+      : `${ICONS.volume} 🔊 Озвучить`;
+  }
+}
+
+// =========================================================================
+// Safe Built-in Mini-Python Interpreter (NO eval / NO new Function)
+// Supports assignments, print(...), for i in range(...):, bin(), int(x, base),
+// arithmetic (+ - * / // % **), string methods .count()/.replace(), comparisons
+// =========================================================================
+function tokenizeExpr(expr) {
+  const tokens = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '"' || ch === "'") {
+      const q = ch;
+      let s = '';
+      i++;
+      while (i < expr.length && expr[i] !== q) {
+        if (expr[i] === '\\' && i + 1 < expr.length) { s += expr[i + 1]; i += 2; }
+        else { s += expr[i++]; }
+      }
+      i++;
+      tokens.push({ t: 'str', v: s });
+      continue;
+    }
+    if (/\d/.test(ch) || (ch === '.' && /\d/.test(expr[i + 1] || ''))) {
+      let num = '';
+      while (i < expr.length && /[\d.]/.test(expr[i])) num += expr[i++];
+      tokens.push({ t: 'num', v: Number(num) });
+      continue;
+    }
+    const two = expr.slice(i, i + 2);
+    if (['//', '**', '==', '!=', '<=', '>='].includes(two)) {
+      tokens.push({ t: 'op', v: two });
+      i += 2;
+      continue;
+    }
+    if ('+-*/%()[].,<>='.includes(ch)) {
+      tokens.push({ t: ch === '.' ? 'dot' : 'op', v: ch });
+      i++;
+      continue;
+    }
+    if (/[a-zA-Z_а-яА-Я]/.test(ch)) {
+      let id = '';
+      while (i < expr.length && /[a-zA-Z0-9_а-яА-Я]/.test(expr[i])) id += expr[i++];
+      tokens.push({ t: 'id', v: id });
+      continue;
+    }
+    throw new Error(`Неподдерживаемый символ: "${ch}"`);
+  }
+  return tokens;
+}
+
+function splitTopArgs(str) {
+  const args = [];
+  let cur = '';
+  let depth = 0;
+  let quote = null;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (quote) {
+      cur += ch;
+      if (ch === quote && str[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+    if (ch === '(' || ch === '[') { depth++; cur += ch; continue; }
+    if (ch === ')' || ch === ']') { depth--; cur += ch; continue; }
+    if (ch === ',' && depth === 0) { args.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) args.push(cur.trim());
+  return args;
+}
+
+function evalMiniExpr(raw, env) {
+  const tokens = tokenizeExpr(raw);
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const take = () => tokens[pos++];
+
+  function callBuiltin(name, args) {
+    if (name === 'bin') {
+      const n = Math.trunc(Number(args[0] ?? 0));
+      return n < 0 ? '-0b' + (-n).toString(2) : '0b' + n.toString(2);
+    }
+    if (name === 'hex') return '0x' + Math.trunc(Number(args[0] ?? 0)).toString(16);
+    if (name === 'oct') return '0o' + Math.trunc(Number(args[0] ?? 0)).toString(8);
+    if (name === 'int') {
+      const base = args.length > 1 ? Number(args[1]) : 10;
+      const parsed = parseInt(String(args[0] ?? '0'), base);
+      return Number.isNaN(parsed) ? 0 : parsed;
+    }
+    if (name === 'str') return String(args[0] ?? '');
+    if (name === 'abs') return Math.abs(Number(args[0] ?? 0));
+    if (name === 'len') return args[0] != null ? String(args[0]).length : 0;
+    if (name === 'range') {
+      const a = args.map(Number);
+      let start = 0, stop = 0, step = 1;
+      if (a.length === 1) stop = a[0];
+      else if (a.length === 2) { start = a[0]; stop = a[1]; }
+      else if (a.length >= 3) { start = a[0]; stop = a[1]; step = a[2] || 1; }
+      const out = [];
+      for (let k = start; step > 0 ? k < stop : k > stop; k += step) {
+        out.push(k);
+        if (out.length > 200) throw new Error('range() ограничен 200 элементами в мини-песочнице');
+      }
+      return out;
+    }
+    throw new Error(`Функция ${name}() не поддерживается в мини-песочнице`);
+  }
+
+  function parseCmp() {
+    let left = parseAdd();
+    while (peek() && peek().t === 'op' && ['==', '!=', '<', '>', '<=', '>='].includes(peek().v)) {
+      const op = take().v;
+      const right = parseAdd();
+      if (op === '==') left = left === right;
+      else if (op === '!=') left = left !== right;
+      else if (op === '<') left = left < right;
+      else if (op === '>') left = left > right;
+      else if (op === '<=') left = left <= right;
+      else if (op === '>=') left = left >= right;
+    }
+    return left;
+  }
+
+  function parseAdd() {
+    let left = parseMul();
+    while (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
+      const op = take().v;
+      const right = parseMul();
+      if (op === '+') left = (typeof left === 'string' || typeof right === 'string') ? String(left) + String(right) : Number(left) + Number(right);
+      else left = Number(left) - Number(right);
+    }
+    return left;
+  }
+
+  function parseMul() {
+    let left = parsePow();
+    while (peek() && peek().t === 'op' && ['*', '/', '//', '%'].includes(peek().v)) {
+      const op = take().v;
+      const right = parsePow();
+      if (op === '*') left = typeof left === 'string' ? left.repeat(Math.max(0, Number(right))) : Number(left) * Number(right);
+      else if (op === '/') left = Number(left) / Number(right);
+      else if (op === '//') left = Math.floor(Number(left) / Number(right));
+      else if (op === '%') left = ((Number(left) % Number(right)) + Number(right)) % Number(right);
+    }
+    return left;
+  }
+
+  function parsePow() {
+    let base = parseUnary();
+    if (peek() && peek().t === 'op' && peek().v === '**') {
+      take();
+      const exp = parsePow();
+      base = Math.pow(Number(base), Number(exp));
+    }
+    return base;
+  }
+
+  function parseUnary() {
+    if (peek() && peek().t === 'op' && peek().v === '-') { take(); return -Number(parseUnary()); }
+    if (peek() && peek().t === 'op' && peek().v === '+') { take(); return +Number(parseUnary()); }
+    return parsePostfix();
+  }
+
+  function parsePostfix() {
+    let val = parsePrimary();
+    while (peek() && peek().t === 'dot') {
+      take();
+      const method = take();
+      if (!method || method.t !== 'id') throw new Error('Ожидалось имя метода после точки');
+      if (peek() && peek().t === 'op' && peek().v === '(') {
+        take();
+        const mArgs = [];
+        if (!(peek() && peek().t === 'op' && peek().v === ')')) {
+          mArgs.push(parseCmp());
+          while (peek() && peek().t === 'op' && peek().v === ',') {
+            take();
+            mArgs.push(parseCmp());
+          }
+        }
+        if (!(peek() && peek().t === 'op' && peek().v === ')')) throw new Error('Не закрыта скобка )');
+        take();
+        const s = String(val);
+        if (method.v === 'count') val = s.split(String(mArgs[0] ?? '')).length - 1;
+        else if (method.v === 'upper') val = s.toUpperCase();
+        else if (method.v === 'lower') val = s.toLowerCase();
+        else throw new Error(`Метод .${method.v}() не поддерживается`);
+      }
+    }
+    return val;
+  }
+
+  function parsePrimary() {
+    const tok = take();
+    if (!tok) throw new Error('Неожиданный конец выражения');
+    if (tok.t === 'num' || tok.t === 'str') return tok.v;
+    if (tok.t === 'id') {
+      if (tok.v === 'True') return true;
+      if (tok.v === 'False') return false;
+      if (peek() && peek().t === 'op' && peek().v === '(') {
+        take();
+        const args = [];
+        if (!(peek() && peek().t === 'op' && peek().v === ')')) {
+          args.push(parseCmp());
+          while (peek() && peek().t === 'op' && peek().v === ',') {
+            take();
+            args.push(parseCmp());
+          }
+        }
+        if (!(peek() && peek().t === 'op' && peek().v === ')')) throw new Error('Не закрыта скобка )');
+        take();
+        return callBuiltin(tok.v, args);
+      }
+      if (Object.prototype.hasOwnProperty.call(env, tok.v)) return env[tok.v];
+      throw new Error(`Переменная "${tok.v}" не определена`);
+    }
+    if (tok.t === 'op' && tok.v === '(') {
+      const inner = parseCmp();
+      if (!(peek() && peek().t === 'op' && peek().v === ')')) throw new Error('Не закрыта скобка )');
+      take();
+      return inner;
+    }
+    throw new Error(`Неожиданный токен: ${tok.v}`);
+  }
+
+  return parseCmp();
+}
+
+function runMiniPython(source) {
+  const lines = String(source || '').replace(/\r\n/g, '\n').split('\n');
+  const env = {};
+  const output = [];
+  let steps = 0;
+
+  function execBlock(startIdx, minIndent) {
+    let i = startIdx;
+    while (i < lines.length) {
+      const raw = lines[i];
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.startsWith('#')) { i++; continue; }
+      const indent = raw.match(/^ */)[0].length;
+      if (indent < minIndent) return i;
+
+      steps++;
+      if (steps > 400) throw new Error('Превышен лимит шагов мини-песочницы (400)');
+
+      const forMatch = trimmed.match(/^for\s+([a-zA-Z_]\w*)\s+in\s+range\((.*)\)\s*:$/);
+      if (forMatch) {
+        const varName = forMatch[1];
+        const rArgs = splitTopArgs(forMatch[2]).map((a) => Number(evalMiniExpr(a, env)));
+        let start = 0, stop = 0, step = 1;
+        if (rArgs.length === 1) stop = rArgs[0];
+        else if (rArgs.length === 2) { start = rArgs[0]; stop = rArgs[1]; }
+        else if (rArgs.length >= 3) { start = rArgs[0]; stop = rArgs[1]; step = rArgs[2]; }
+        if (step === 0) throw new Error('Шаг range() не может быть равен 0');
+
+        const bodyStart = i + 1;
+        let bodyEnd = bodyStart;
+        const bodyIndent = (lines[bodyStart] || '').match(/^ */)[0].length;
+        if (bodyStart >= lines.length || bodyIndent <= indent) {
+          throw new Error('Ожидался блок с отступом после for');
+        }
+        while (bodyEnd < lines.length) {
+          const bt = lines[bodyEnd].trim();
+          if (bt && !bt.startsWith('#') && lines[bodyEnd].match(/^ */)[0].length <= indent) break;
+          bodyEnd++;
+        }
+
+        let iters = 0;
+        for (let k = start; step > 0 ? k < stop : k > stop; k += step) {
+          iters++;
+          if (iters > 100) throw new Error('Слишком много итераций (макс. 100)');
+          env[varName] = k;
+          execSlice(bodyStart, bodyEnd, bodyIndent);
+        }
+        i = bodyEnd;
+        continue;
+      }
+
+      const ifMatch = trimmed.match(/^if\s+(.+)\s*:$/);
+      if (ifMatch) {
+        const cond = Boolean(evalMiniExpr(ifMatch[1], env));
+        const bodyStart = i + 1;
+        let bodyEnd = bodyStart;
+        const bodyIndent = (lines[bodyStart] || '').match(/^ */)[0].length;
+        while (bodyEnd < lines.length) {
+          const bt = lines[bodyEnd].trim();
+          if (bt && !bt.startsWith('#') && lines[bodyEnd].match(/^ */)[0].length <= indent) break;
+          bodyEnd++;
+        }
+        if (cond && bodyIndent > indent) execSlice(bodyStart, bodyEnd, bodyIndent);
+        i = bodyEnd;
+        continue;
+      }
+
+      const printMatch = trimmed.match(/^print\((.*)\)$/);
+      if (printMatch) {
+        const args = printMatch[1].trim() ? splitTopArgs(printMatch[1]) : [];
+        const rendered = args.map((a) => {
+          const v = evalMiniExpr(a, env);
+          if (v === true) return 'True';
+          if (v === false) return 'False';
+          return String(v);
+        }).join(' ');
+        output.push(rendered);
+        i++;
+        continue;
+      }
+
+      const augMatch = trimmed.match(/^([a-zA-Z_]\w*)\s*(\+=|-=|\*=)\s*(.+)$/);
+      if (augMatch) {
+        const [, name, op, rhs] = augMatch;
+        const val = Number(evalMiniExpr(rhs, env));
+        const prev = Number(env[name] ?? 0);
+        if (op === '+=') env[name] = prev + val;
+        else if (op === '-=') env[name] = prev - val;
+        else if (op === '*=') env[name] = prev * val;
+        i++;
+        continue;
+      }
+
+      const assignMatch = trimmed.match(/^([a-zA-Z_]\w*)\s*=\s*(.+)$/);
+      if (assignMatch && !trimmed.startsWith('==')) {
+        env[assignMatch[1]] = evalMiniExpr(assignMatch[2], env);
+        i++;
+        continue;
+      }
+
+      throw new Error(`Строка ${i + 1}: не поддерживается "${trimmed}"`);
+    }
+    return i;
+  }
+
+  function execSlice(startIdx, endIdx, minIndent) {
+    const saved = lines.length;
+    const orig = lines.slice(0);
+    lines.length = endIdx;
+    try {
+      execBlock(startIdx, minIndent);
+    } finally {
+      lines.length = saved;
+      for (let j = 0; j < orig.length; j++) lines[j] = orig[j];
+    }
+  }
+
+  execBlock(0, 0);
+  return output.length ? output.join('\n') : '(код выполнен без вывода print)';
+}
+
+// =========================================================================
+// SVG Quadratic Graph Widget (for Math lectures)
+// =========================================================================
+function renderQuadraticSVG(a, b, c) {
+  const W = 400, H = 260;
+  const xMin = -6, xMax = 6, yMin = -6, yMax = 10;
+  const sx = (x) => ((x - xMin) / (xMax - xMin)) * W;
+  const sy = (y) => H - ((y - yMin) / (yMax - yMin)) * H;
+
+  const gridLines = [];
+  for (let x = -5; x <= 5; x++) {
+    gridLines.push(`<line x1="${sx(x).toFixed(1)}" y1="0" x2="${sx(x).toFixed(1)}" y2="${H}" stroke="rgba(255,255,255,.07)" stroke-width="1"/>`);
+  }
+  for (let y = -5; y <= 9; y += 2) {
+    gridLines.push(`<line x1="0" y1="${sy(y).toFixed(1)}" x2="${W}" y2="${sy(y).toFixed(1)}" stroke="rgba(255,255,255,.07)" stroke-width="1"/>`);
+  }
+
+  const pts = [];
+  for (let x = xMin; x <= xMax; x += 0.1) {
+    const y = a * x * x + b * x + c;
+    if (y >= yMin - 4 && y <= yMax + 4) {
+      pts.push(`${sx(x).toFixed(1)},${sy(y).toFixed(1)}`);
+    }
+  }
+
+  const disc = b * b - 4 * a * c;
+  let rootsHtml = '';
+  let infoText = '';
+  if (Math.abs(a) < 1e-6) {
+    if (Math.abs(b) > 1e-6) {
+      const rx = -c / b;
+      rootsHtml = `<circle cx="${sx(rx).toFixed(1)}" cy="${sy(0).toFixed(1)}" r="5" fill="#FF5C5C" stroke="#fff" stroke-width="1.5"/>`;
+      infoText = `Линейная функция · корень x = ${rx.toFixed(2)}`;
+    } else {
+      infoText = `Константа y = ${c}`;
+    }
+  } else {
+    const vx = -b / (2 * a);
+    const vy = a * vx * vx + b * vx + c;
+    if (vy >= yMin - 1 && vy <= yMax + 1) {
+      rootsHtml += `<circle cx="${sx(vx).toFixed(1)}" cy="${sy(vy).toFixed(1)}" r="5" fill="#FFB45C" stroke="#0B1230" stroke-width="1.5"/>`;
+      rootsHtml += `<line x1="${sx(vx).toFixed(1)}" y1="0" x2="${sx(vx).toFixed(1)}" y2="${H}" stroke="#FFB45C" stroke-dasharray="4 4" stroke-width="1.2" opacity=".65"/>`;
+    }
+    if (disc > 0) {
+      const r1 = (-b - Math.sqrt(disc)) / (2 * a);
+      const r2 = (-b + Math.sqrt(disc)) / (2 * a);
+      [r1, r2].forEach((r) => {
+        if (r >= xMin && r <= xMax) {
+          rootsHtml += `<circle cx="${sx(r).toFixed(1)}" cy="${sy(0).toFixed(1)}" r="5" fill="#C5F467" stroke="#0B1230" stroke-width="1.5"/>`;
+        }
+      });
+      infoText = `D = ${disc.toFixed(1)} · корни: ${r1.toFixed(2)} и ${r2.toFixed(2)} · вершина (${vx.toFixed(1)}; ${vy.toFixed(1)})`;
+    } else if (Math.abs(disc) < 1e-6) {
+      rootsHtml += `<circle cx="${sx(vx).toFixed(1)}" cy="${sy(0).toFixed(1)}" r="5.5" fill="#C5F467" stroke="#0B1230" stroke-width="1.5"/>`;
+      infoText = `D = 0 · один корень x = ${vx.toFixed(2)} · вершина (${vx.toFixed(1)}; 0)`;
+    } else {
+      infoText = `D = ${disc.toFixed(1)} < 0 · действительных корней нет · вершина (${vx.toFixed(1)}; ${vy.toFixed(1)})`;
+    }
+  }
+
+  return {
+    svg: `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="График квадратичной функции">
+      ${gridLines.join('')}
+      <line x1="0" y1="${sy(0).toFixed(1)}" x2="${W}" y2="${sy(0).toFixed(1)}" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+      <line x1="${sx(0).toFixed(1)}" y1="0" x2="${sx(0).toFixed(1)}" y2="${H}" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+      <polyline points="${pts.join(' ')}" fill="none" stroke="#C5F467" stroke-width="3" stroke-linecap="round"/>
+      ${rootsHtml}
+      <text x="${W - 14}" y="${sy(0) - 6}" fill="#9AA3CE" font-size="11" font-family="monospace">x</text>
+      <text x="${sx(0) + 6}" y="14" fill="#9AA3CE" font-size="11" font-family="monospace">y</text>
+    </svg>`,
+    info: infoText,
+    formula: `y = ${a}x² ${b >= 0 ? '+ ' + b : '− ' + Math.abs(b)}x ${c >= 0 ? '+ ' + c : '− ' + Math.abs(c)}`
+  };
+}
+
+// =========================================================================
+// Data Loading
+// =========================================================================
+async function bootstrap() {
+  if (!state.token) {
+    render();
+    return;
+  }
+  try {
+    const me = await api('/api/auth/me');
+    state.user = me.user || me;
+    const role = String(state.user?.role || 'student').toLowerCase();
+    if (role === 'parent') state.tab = 'parent';
+    else if (role === 'admin' || role === 'methodist') state.tab = 'admin';
+    else state.tab = 'today';
+    await loadCurrentTabData();
+  } catch {
+    clearSession();
+  }
+  render();
+}
+
+async function loadCurrentTabData() {
+  if (!state.user) return;
+  state.loading = true;
+  render();
+  try {
+    const t = state.tab;
+    if (t === 'today' || t === 'progress') {
+      state.dashboard = await api('/api/dashboard');
+    } else if (t === 'lectures') {
+      const res = await api('/api/topics');
+      state.topics = Array.isArray(res) ? res : (res.items || res.topics || []);
+    } else if (t === 'bank') {
+      const [topicsRes, tasksRes] = await Promise.all([
+        api('/api/topics').catch(() => []),
+        fetchBankTasks()
+      ]);
+      state.topics = Array.isArray(topicsRes) ? topicsRes : (topicsRes.items || topicsRes.topics || []);
+      state.bankTasks = tasksRes;
+    } else if (t === 'tutor') {
+      await loadTutorHistory();
+    } else if (t === 'achievements') {
+      const g = await api('/api/gamification').catch(() => null);
+      state.achievements = g?.achievements || [];
+      state.bonuses = g;
+      state.referrals = g?.referral || null;
+    } else if (t === 'billing') {
+      const [ord, g] = await Promise.all([
+        api('/api/orders').catch(() => ({ orders: [] })),
+        api('/api/gamification').catch(() => null)
+      ]);
+      state.orders = Array.isArray(ord) ? ord : (ord?.orders || ord?.items || []);
+      state.activeSub = ord?.active_subscription || null;
+      state.bonuses = g;
+    } else if (t === 'profile') {
+      const me = await api('/api/auth/me').catch(() => null);
+      if (me) state.user = me.user || me;
+    } else if (t === 'parent') {
+      const res = await api('/api/parent/children').catch(() => []);
+      state.children = Array.isArray(res) ? res : (res.children || res.items || []);
+    } else if (t === 'admin') {
+      const [ov, ts, ls, topicsRes] = await Promise.all([
+        api('/api/admin/overview').catch(() => null),
+        api('/api/admin/tasks').catch(() => api('/api/tasks').catch(() => [])),
+        api('/api/admin/leads').catch(() => []),
+        api('/api/topics').catch(() => [])
+      ]);
+      state.adminOverview = ov;
+      state.adminTasks = Array.isArray(ts) ? ts : (ts?.items || ts?.tasks || []);
+      state.adminLeads = Array.isArray(ls) ? ls : (ls?.items || ls?.leads || []);
+      state.topics = Array.isArray(topicsRes) ? topicsRes : (topicsRes?.items || []);
+    }
+  } catch (err) {
+    toast(err.message || 'Ошибка загрузки данных', 'error');
+  } finally {
+    state.loading = false;
+    render();
+  }
+}
+
+async function fetchBankTasks() {
+  const qs = new URLSearchParams();
+  if (state.bankFilters.subject) qs.set('subject', state.bankFilters.subject);
+  if (state.bankFilters.topic_id) qs.set('topic_id', state.bankFilters.topic_id);
+  if (state.bankFilters.difficulty) qs.set('difficulty', state.bankFilters.difficulty);
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await api(`/api/tasks${query}`);
+  return Array.isArray(res) ? res : (res.items || res.tasks || []);
+}
+
+async function loadTutorHistory() {
+  const subj = state.tutorSubject;
+  const res = await api(`/api/tutor/history?subject=${encodeURIComponent(subj)}`).catch(() => ({ messages: [] }));
+  state.tutorHistory = Array.isArray(res) ? res : (res.messages || res.items || []);
+  state.tutorQuota = res?.quota || res?.remaining_quota || null;
+}
+
+async function openTopicLecture(topicId) {
+  stopSpeech();
+  state.activeTest = null;
+  state.testResult = null;
+  state.qaOpen = false;
+  state.qaAnswer = null;
+  state.segCheckResult = null;
+  try {
+    const data = await api(`/api/topics/${encodeURIComponent(topicId)}`);
+    const baseTopic = data.topic || data;
+    state.activeTopic = Object.assign({}, baseTopic, {
+      id: baseTopic.id || baseTopic.topic_id || topicId,
+      segments: data.lecture?.segments || baseTopic.segments || []
+    });
+    state.activeSegmentIdx = 0;
+    state.mascotState = 'idle';
+    if (isInf(state.activeTopic.subject)) {
+      state.pyCode = DEFAULT_PYTHON_SNIPPETS[0].code;
+      state.pyOutput = '';
+      state.pyError = false;
+    }
+    state.tab = 'lectures';
+    render();
+  } catch (err) {
+    toast(err.message || 'Не удалось открыть лекцию', 'error');
+  }
+}
+
+async function startTopicTest(topicId) {
+  stopSpeech();
+  try {
+    const data = await api(`/api/topics/${encodeURIComponent(topicId)}/test`);
+    state.activeTest = {
+      topicId,
+      topicTitle: data.title || data.topic_title || state.activeTopic?.title || 'Контрольная работа',
+      subject: data.subject || state.activeTopic?.subject || 'math',
+      tasks: data.tasks || data.items || (Array.isArray(data) ? data : []),
+      passThreshold: data.threshold_pct || data.pass_threshold || 70
+    };
+    state.testAnswers = {};
+    state.testResult = null;
+    state.tab = 'lectures';
+    render();
+  } catch (err) {
+    toast(err.message || 'Не удалось загрузить контрольную', 'error');
+  }
+}
+
+// =========================================================================
+// Auth Screen Renderer
+// =========================================================================
+function renderAuthView() {
+  const refCode = extractRefParam();
+  const isReg = state.authMode === 'register';
+  return `
+  <div class="auth-shell">
+    <div class="auth-layout">
+      <section class="auth-hero">
+        <div>
+          <a href="../" class="logo logo-dark" aria-label="На главную">
+            <span class="logo-mark">${ICONS.zap}</span>
+            <span class="logo-txt">без <s>Шпор</s></span>
+          </a>
+          <h1>Подготовка к ЕГЭ и ОГЭ с <span>ИИ-репетиторами</span></h1>
+          <p>Интерактивные лекции с паузой на любой вопрос, контрольные 4+3+2, интервальные повторения, банк заданий и отчёты для родителей.</p>
+        </div>
+
+        <div class="auth-mascots">
+          <div class="am-card">
+            ${mascotSVG('pifagor', 'idle', 50)}
+            <div><b>Кот Пифагор</b><span>Математика ЕГЭ/ОГЭ</span></div>
+          </div>
+          <div class="am-card">
+            ${mascotSVG('bayt', 'happy', 50)}
+            <div><b>Бобёр Байт</b><span>Информатика ЕГЭ/ОГЭ</span></div>
+          </div>
+        </div>
+
+        <div class="demo-box">
+          <div class="demo-box-head">
+            <b>⚡ Быстрый вход (обкатка)</b>
+            <span class="chip chip-lime">в 1 клик</span>
+          </div>
+          <div class="demo-box-btns">
+            <button type="button" class="demo-btn" data-demo-role="student">
+              <span>🎓 Войти как ученик</span>
+              <span>лекции, тесты, ИИ →</span>
+            </button>
+            <button type="button" class="demo-btn" data-demo-role="parent">
+              <span>👨‍👩‍👧 Войти как родитель</span>
+              <span>прогресс и оплата →</span>
+            </button>
+            <button type="button" class="demo-btn" data-demo-role="admin">
+              <span>🛠 Войти как методист (админ)</span>
+              <span>генерация, задачи, лиды →</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="auth-card">
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="${!isReg ? 'on' : ''}" data-auth-mode="login">Вход</button>
+          <button type="button" class="${isReg ? 'on' : ''}" data-auth-mode="register">Регистрация</button>
+        </div>
+
+        ${isReg ? `
+        <form id="auth-form">
+          <div class="field-row">
+            <div class="field">
+              <label>Роль</label>
+              <select name="role">
+                <option value="student">Ученик</option>
+                <option value="parent">Родитель</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Класс</label>
+              <select name="grade">
+                <option value="11">11 класс</option>
+                <option value="10">10 класс</option>
+                <option value="9">9 класс</option>
+                <option value="8">8 класс</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label>Имя</label>
+            <input name="name" type="text" required placeholder="Например, Алексей">
+          </div>
+          <div class="field">
+            <label>Почта</label>
+            <input name="email" type="email" required placeholder="you@example.ru">
+          </div>
+          <div class="field">
+            <label>Пароль</label>
+            <input name="password" type="password" required minlength="6" placeholder="Минимум 6 символов">
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label>Экзамен</label>
+              <select name="exam_type">
+                <option value="ege">ЕГЭ</option>
+                <option value="oge">ОГЭ</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Цель баллов</label>
+              <input name="target_score" type="number" min="40" max="100" value="82">
+            </div>
+          </div>
+          <div class="field">
+            <label>Предметы</label>
+            <div class="pill-checks">
+              <label class="pill-check"><input type="checkbox" name="subj_math" checked> Математика</label>
+              <label class="pill-check"><input type="checkbox" name="subj_inf" checked> Информатика</label>
+            </div>
+          </div>
+          <div class="field">
+            <label>Реферальный код (если есть)</label>
+            <input name="ref_code" type="text" placeholder="BEZSHPOR-XXXX" value="${esc(refCode)}">
+          </div>
+          <label class="check-line">
+            <input name="consent_pdn" type="checkbox" required>
+            <span>Даю согласие на обработку персональных данных в соответствии с 152-ФЗ РФ (обязательно).</span>
+          </label>
+          <label class="check-line">
+            <input name="consent_parent" type="checkbox">
+            <span>Подтверждаю наличие согласия родителя / законного представителя (для несовершеннолетних).</span>
+          </label>
+          <button type="submit" class="btn btn-primary btn-lg btn-block">${ICONS.arrowR} Создать аккаунт</button>
+        </form>
+        ` : `
+        <form id="auth-form">
+          <div class="field">
+            <label>Почта</label>
+            <input name="email" type="email" required placeholder="you@example.ru">
+          </div>
+          <div class="field">
+            <label>Пароль</label>
+            <input name="password" type="password" required minlength="4" placeholder="Твой пароль">
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg btn-block">${ICONS.arrowR} Войти в кабинет</button>
+        </form>
+        <div class="notice notice-info" style="margin-top:16px">
+          <span>Подсказка: для мгновенной проверки всех функций платформы используй кнопки <b>«Быстрый вход (обкатка)»</b> слева.</span>
+        </div>
+        `}
+
+        <a href="../" class="auth-back">${ICONS.arrowL} Вернуться на лендинг</a>
+      </section>
+    </div>
+  </div>`;
+}
+
+// =========================================================================
+// Shell & Navigation
+// =========================================================================
+function getNavItems() {
+  const role = String(state.user?.role || 'student').toLowerCase();
+  if (role === 'parent') {
+    return [
+      { id: 'parent', label: 'Дети и отчёты', icon: ICONS.users },
+      { id: 'billing', label: 'Оплата подписки', icon: ICONS.wallet },
+      { id: 'profile', label: 'Профиль', icon: ICONS.user }
+    ];
+  }
+  if (role === 'admin' || role === 'methodist') {
+    return [
+      { id: 'admin', label: 'Админка методиста', icon: ICONS.shield },
+      { id: 'lectures', label: 'Лекции (предпросмотр)', icon: ICONS.play },
+      { id: 'bank', label: 'Банк заданий', icon: ICONS.book },
+      { id: 'tutor', label: 'ИИ-репетитор', icon: ICONS.bot },
+      { id: 'profile', label: 'Профиль', icon: ICONS.user }
+    ];
+  }
+  return [
+    { id: 'today', label: 'Сегодня', icon: ICONS.home },
+    { id: 'lectures', label: 'Лекции и темы', icon: ICONS.play },
+    { id: 'bank', label: 'Банк заданий', icon: ICONS.book },
+    { id: 'tutor', label: 'ИИ-репетитор', icon: ICONS.bot },
+    { id: 'progress', label: 'Успеваемость', icon: ICONS.chart },
+    { id: 'achievements', label: 'Достижения и бонусы', icon: ICONS.award },
+    { id: 'billing', label: 'Подписка и заказы', icon: ICONS.wallet },
+    { id: 'profile', label: 'Профиль', icon: ICONS.user }
+  ];
+}
+
+function getTabTitle() {
+  if (state.tab === 'lectures' && state.activeTest) return `Контрольная: ${state.activeTest.topicTitle}`;
+  if (state.tab === 'lectures' && state.activeTopic) return state.activeTopic.title || 'Интерактивная лекция';
+  const item = getNavItems().find((i) => i.id === state.tab);
+  return item ? item.label : 'Кабинет';
+}
+
+function renderShell(contentHtml) {
+  const nav = getNavItems();
+  const streak = state.dashboard?.stats?.streak_days ?? state.user?.streak_days ?? 0;
+  const bonus = getBonusBalance();
+  return `
+  <div class="shell ${state.menuOpen ? 'menu-open' : ''}">
+    <div class="sb-overlay" data-close-menu></div>
+    <aside class="sidebar">
+      <div class="sb-top">
+        <a href="../" class="logo logo-dark">
+          <span class="logo-mark">${ICONS.zap}</span>
+          <span class="logo-txt">без <s>Шпор</s></span>
+        </a>
+        <button type="button" class="sb-close" data-close-menu aria-label="Закрыть меню">${ICONS.x}</button>
+      </div>
+      <div class="sb-user">
+        <div class="sb-ava">${esc(initials(state.user?.name))}</div>
+        <div class="sb-uinfo">
+          <b>${esc(state.user?.name || 'Пользователь')}</b>
+          <span>${esc(roleLabel(state.user?.role))}${state.user?.exam_type ? ` · ${String(state.user.exam_type).toUpperCase()}` : ''}</span>
+        </div>
+      </div>
+      <nav class="sb-nav">
+        ${nav.map((item) => `
+          <button type="button" class="sb-item ${state.tab === item.id ? 'on' : ''}" data-tab="${item.id}">
+            ${item.icon}
+            <span>${esc(item.label)}</span>
+          </button>
+        `).join('')}
+      </nav>
+      <div class="sb-foot">
+        <a href="../" class="sb-link">${ICONS.arrowL} На лендинг</a>
+        <button type="button" class="sb-link" data-logout>${ICONS.logout} Выйти</button>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="tb-left">
+          <button type="button" class="burger-btn" data-open-menu aria-label="Меню">${ICONS.menu}</button>
+          <div class="tb-title">${esc(getTabTitle())}</div>
+        </div>
+        <div class="tb-right">
+          ${String(state.user?.role || 'student') === 'student' ? `
+            <span class="tb-stat streak">🔥 <b>${streak}</b> <span class="lbl">дн.</span></span>
+            <span class="tb-stat bonus">★ <b>${bonus}</b> <span class="lbl">бонус</span></span>
+          ` : `
+            <span class="chip chip-blue">${esc(roleLabel(state.user?.role))}</span>
+          `}
+        </div>
+      </header>
+      <main class="content">
+        ${state.loading ? `<div class="empty-state"><b>Загружаем данные…</b></div>` : contentHtml}
+      </main>
+    </div>
+  </div>`;
+}
+
+// =========================================================================
+// Tab Views: Student
+// =========================================================================
+function renderTodayTab() {
+  const d = state.dashboard || {};
+  const st = d.stats || {};
+  const mathScore = st.predicted_scores?.math ?? 0;
+  const infScore = st.predicted_scores?.inf ?? 0;
+  const streak = st.streak_days ?? 0;
+  const bonus = getBonusBalance();
+  const plan = d.today_plan || [];
+  const reviews = d.spaced_reviews || [];
+  const topics = d.topics_progress || [];
+
+  return `
+  <div class="card-dark" style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+    <div>
+      <span class="chip chip-lime">План на сегодня</span>
+      <h2 style="font-family:var(--fd);font-size:1.35rem;margin-top:10px">Привет, ${esc(state.user?.name || 'ученик')}!</h2>
+      <p style="color:#A3ACD6;font-size:.9rem;margin-top:4px">
+        ${reviews.length ? `Сегодня ждут <b>${reviews.length}</b> интервальных повторения — закрой их, чтобы не забыть материал.` : 'Отличный темп! Выбери лекцию или реши пару задач из банка.'}
+      </p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center">
+      ${mascotSVG('pifagor', 'happy', 58)}
+      ${mascotSVG('bayt', 'idle', 58)}
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <span class="kpi-label">Прогноз · Математика</span>
+      <span class="kpi-val blue">${mathScore}<small style="font-size:.6em;color:var(--mut2)">/100</small></span>
+      <span class="kpi-sub">Кот Пифагор следит за ОДЗ</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Прогноз · Информатика</span>
+      <span class="kpi-val violet">${infScore}<small style="font-size:.6em;color:var(--mut2)">/100</small></span>
+      <span class="kpi-sub">Бобёр Байт проверяет range()</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Серия дней</span>
+      <span class="kpi-val">🔥 ${streak}</span>
+      <span class="kpi-sub">Занимайся каждый день</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Бонусные баллы</span>
+      <span class="kpi-val teal">${bonus}</span>
+      <span class="kpi-sub">Скидка до 20% на подписку</span>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head">
+        <h3 class="card-title">План на сегодня</h3>
+        <button type="button" class="btn btn-soft btn-sm" data-tab="lectures">К лекциям →</button>
+      </div>
+      ${plan.length ? `
+        <div class="plan-list">
+          ${plan.map((item) => `
+            <div class="plan-item ${item.done ? 'done' : ''}">
+              <span class="plan-dot">${item.done ? '✓' : '▸'}</span>
+              <div class="plan-body">
+                <b>${esc(item.title || item.name || item.t)}</b>
+                <span>${esc(item.subtitle || subjLabel(item.subject || item.s))} · ${esc(item.minutes || item.duration_min || 15)} мин</span>
+              </div>
+              ${item.topic_id ? `<button type="button" class="btn btn-ghost btn-sm" ${item.kind === 'test' || item.kind === 'review' ? `data-start-test="${esc(item.topic_id)}"` : `data-open-topic="${esc(item.topic_id)}"`}>Открыть</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : `<p class="muted small">План сформируется после первой лекции или контрольной.</p>`}
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h3 class="card-title">Интервальные повторения</h3>
+        <span class="chip chip-amber">SM-2</span>
+      </div>
+      ${reviews.length ? `
+        <div class="plan-list">
+          ${reviews.map((r) => `
+            <div class="plan-item">
+              <span class="plan-dot" style="background:var(--amber-soft);color:#B26A00">↻</span>
+              <div class="plan-body">
+                <b>${esc(r.topic_title || r.title || 'Тема')}</b>
+                <span>${esc(subjLabel(r.subject))} · интервал ${r.interval_days || 1} дн. · срок: ${fmtDate(r.next_review_at || r.due_at)}</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(r.topic_id || r.id)}">Повторить контрольную</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : `
+        <div class="empty-state" style="padding:20px">
+          <b>На сегодня повторений нет 🎉</b>
+          <p class="small" style="margin-top:6px">После сдачи контрольной тема появится здесь по расписанию 1 → 3 → 7 → 14 → 30 дней.</p>
+        </div>
+      `}
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h3 class="card-title">Прогресс по темам</h3>
+      <button type="button" class="btn btn-ghost btn-sm" data-tab="progress">Подробно</button>
+    </div>
+    ${topics.length ? topics.map((t) => {
+      const pct = Math.min(100, Math.max(0, Number(t.progress_pct ?? t.progress ?? 0)));
+      return `
+        <div class="prog-row">
+          <div class="prog-top">
+            <span>${esc(t.title || t.name)} <span class="muted2 xs">· ${esc(subjLabel(t.subject))}</span></span>
+            <span>${Math.round(pct)}%</span>
+          </div>
+          <div class="prog-bar ${isInf(t.subject) ? 'inf' : ''}"><i style="width:${pct}%"></i></div>
+        </div>`;
+    }).join('') : `<p class="muted small">Пока нет данных по темам — открой первую интерактивную лекцию!</p>`}
+  </section>`;
+}
+
+function renderLecturesTab() {
+  if (state.activeTest) return renderControlTestView();
+  if (state.activeTopic) return renderLecturePlayerView();
+
+  const topics = state.topics || [];
+  return `
+  <div class="notice notice-info">
+    <span>Интерактивные лекции ведут <b>Кот Пифагор</b> (математика) и <b>Бобёр Байт</b> (информатика). В любой момент нажми <b>«✋ Стоп, есть вопрос!»</b> — лекция встанет на паузу.</span>
+  </div>
+  <div class="grid-3">
+    ${topics.length ? topics.map((t) => {
+      const inf = isInf(t.subject);
+      const tid = t.topic_id || t.id;
+      const pct = Math.min(100, Math.max(0, Number(t.progress_pct ?? t.progress ?? 0)));
+      return `
+      <article class="topic-card ${inf ? 'inf' : ''}">
+        <div class="topic-card-top">
+          <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span>
+          <span class="chip">${esc(t.exam_type ? String(t.exam_type).toUpperCase() : 'ЕГЭ/ОГЭ')}</span>
+        </div>
+        <h3>${esc(t.title)}</h3>
+        <p class="muted small">${esc(t.description || (inf ? 'Интерактивная лекция с Бобром Байтом и Python-виджетом' : 'Интерактивная лекция с Котом Пифагором и SVG-графиком'))}</p>
+        <div class="prog-row" style="margin:2px 0">
+          <div class="prog-top xs"><span>Прогресс</span><span>${Math.round(pct)}%</span></div>
+          <div class="prog-bar ${inf ? 'inf' : ''}"><i style="width:${pct}%"></i></div>
+        </div>
+        <div class="topic-actions">
+          <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-sm" data-open-topic="${esc(tid)}">${ICONS.play} Лекция</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-start-test="${esc(tid)}">Контрольная (9)</button>
+        </div>
+      </article>`;
+    }).join('') : `<div class="empty-state" style="grid-column:1/-1"><b>Темы не найдены</b><p class="small">Проверьте, что бэкенд /api/topics возвращает список тем.</p></div>`}
+  </div>`;
+}
+
+function getSegments(topic) {
+  const segs = topic?.segments || topic?.lecture_segments || [];
+  if (segs.length) return segs;
+  return [{
+    id: `${topic?.id || 'topic'}-seg-1`,
+    title: topic?.title || 'Введение в тему',
+    speech: topic?.summary || topic?.description || 'Привет! Сегодня разберём эту тему по шагам. Если что-то непонятно — смело нажимай «Стоп, есть вопрос!».',
+    formula: isInf(topic?.subject) ? null : 'y = ax² + bx + c,  D = b² − 4ac',
+    code: isInf(topic?.subject) ? 'for i in range(1, 6):\n    print(i)' : null,
+    alt: {
+      simpler: 'Посмотри на задачу с самого простого примера: подставь маленькие числа и проверь шаг за шагом.',
+      example: 'Разберём на экзаменационном примере: сначала выпиши условие, потом аккуратно выполни вычисление и проверь себя.'
+    },
+    faq: [],
+    check: null
+  }];
+}
+
+function renderLecturePlayerView() {
+  const topic = state.activeTopic;
+  const inf = isInf(topic.subject);
+  const kind = inf ? 'bayt' : 'pifagor';
+  const mascot = MASCOTS[kind];
+  const segs = getSegments(topic);
+  const idx = Math.max(0, Math.min(state.activeSegmentIdx, segs.length - 1));
+  const seg = segs[idx];
+  const altSimpler = seg.alt?.simpler || seg.alt_simpler || 'Объясним проще: разбей шаг на два маленьких действия и проверь знак на каждом.';
+  const altExample = seg.alt?.example || seg.alt_example || 'Пример: подставь конкретное число и проследи результат — так формула запомнится сразу.';
+  const faqs = seg.faq || seg.faqs || [];
+  const check = seg.check || seg.mini_check || null;
+  const quad = renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c);
+
+  return `
+  <div class="player-shell">
+    <div class="player-head">
+      <button type="button" class="btn btn-ghost btn-sm" data-back-topics>${ICONS.arrowL} Ко всем темам</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить лекцию (+25 баллов)</button>
+        <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Начать контрольную (9 задач: 4 + 3 + 2, порог 70%)</button>
+      </div>
+    </div>
+
+    <div class="seg-pills">
+      ${segs.map((s, i) => `
+        <button type="button" class="seg-pill ${inf ? 'inf' : ''} ${i === idx ? 'on' : i < idx ? 'done' : ''}" data-seg-idx="${i}">
+          ${i + 1}. ${esc(s.title || `Сегмент ${i + 1}`)}
+        </button>
+      `).join('')}
+    </div>
+
+    <section class="stage-card">
+      <div class="stage-top">
+        <div class="stage-mascot-wrap">
+          <div id="stage-mascot-slot">${mascotSVG(kind, state.mascotState, 76)}</div>
+          <div class="stage-meta">
+            <b>
+              ${esc(mascot.name)}
+              <span id="stage-eq" class="speech-eq ${state.speaking ? 'on' : ''}"><i></i><i></i><i></i><i></i></span>
+            </b>
+            <span>Сегмент ${idx + 1} из ${segs.length} · ${esc(seg.title || topic.title)}</span>
+          </div>
+        </div>
+        <div class="stage-controls">
+          <button type="button" id="btn-speak-toggle" class="btn btn-dark-ghost btn-sm" data-toggle-speak>
+            ${state.speaking ? `${ICONS.stop} Стоп` : `${ICONS.volume} 🔊 Озвучить`}
+          </button>
+          <button type="button" class="btn btn-stop-q btn-sm" data-open-qa>✋ Стоп, есть вопрос!</button>
+        </div>
+      </div>
+
+      <div class="speech-bubble">${esc(seg.speech || seg.text || '')}</div>
+
+      ${(seg.formula_or_code || seg.formula || seg.code || seg.screen) ? `
+        <div class="board-box">
+          ${seg.formula_or_code ? (inf ? `<pre class="board-code">${esc(seg.formula_or_code)}</pre>` : `<div class="board-formula" style="white-space:pre-line">${esc(seg.formula_or_code)}</div>`) : ''}
+          ${!seg.formula_or_code && seg.formula ? `<div class="board-formula">${esc(seg.formula)}</div>` : ''}
+          ${!seg.formula_or_code && seg.code ? `<pre class="board-code">${esc(seg.code)}</pre>` : ''}
+        </div>
+      ` : ''}
+
+      <div class="stage-nav">
+        <button type="button" class="btn btn-dark-ghost btn-sm" data-seg-idx="${idx - 1}" ${idx === 0 ? 'disabled' : ''}>← Назад</button>
+        <span class="xs" style="color:#9AA3CE">Предмет: ${esc(subjLabel(topic.subject))}</span>
+        ${idx < segs.length - 1
+          ? `<button type="button" class="btn btn-lime btn-sm" data-seg-idx="${idx + 1}">Следующий сегмент →</button>`
+          : `<button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить лекцию (+25) ✓</button>`}
+      </div>
+    </section>
+
+    ${state.qaOpen ? `
+      <section class="qa-drawer" id="qa-drawer">
+        <div class="qa-drawer-head">
+          <h3>✋ Пауза! Задай вопрос ${esc(mascot.name)}</h3>
+          <button type="button" class="btn btn-teal btn-sm" data-close-qa>Понятно, продолжаем ▶</button>
+        </div>
+        <div class="qa-quick">
+          <button type="button" class="btn btn-soft btn-sm" data-qa-alt="simpler">Объяснить проще (0 ₽)</button>
+          <button type="button" class="btn btn-soft btn-sm" data-qa-alt="example">Покажи на примере (0 ₽)</button>
+          ${faqs.map((f, fi) => `
+            <button type="button" class="qa-faq-btn" data-qa-faq="${fi}">FAQ (0 ₽): ${esc(f.q || f.question)}</button>
+          `).join('')}
+        </div>
+        ${state.qaLoading ? `<div class="qa-answer">Думаю над объяснением…</div>` : ''}
+        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${esc(state.qaAnswer)}</div>` : ''}
+        <form id="qa-free-form" class="qa-input-row">
+          <input name="question" type="text" required placeholder="Свой вопрос по этому сегменту лекции…">
+          <button type="submit" class="btn btn-primary btn-sm">${ICONS.send} Спросить</button>
+        </form>
+        <input type="hidden" id="qa-alt-simpler-text" value="${esc(altSimpler)}">
+        <input type="hidden" id="qa-alt-example-text" value="${esc(altExample)}">
+      </section>
+    ` : ''}
+
+    ${check ? `
+      <section class="check-box">
+        <h4>Проверь себя</h4>
+        <p style="font-size:.9rem;margin-bottom:10px">${esc(check.q || check.question || check.prompt)}</p>
+        ${Array.isArray(check.options) && check.options.length ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${check.options.map((opt, oi) => `
+              <button type="button" class="btn btn-ghost btn-sm" data-check-opt="${oi}">${esc(opt)}</button>
+            `).join('')}
+          </div>
+        ` : `
+          <form id="seg-check-form" class="qa-input-row">
+            <input name="ans" type="text" required placeholder="Твой ответ">
+            <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
+          </form>
+        `}
+        ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${esc(state.segCheckResult.msg)}</div>` : ''}
+      </section>
+    ` : ''}
+
+    <!-- Interactive Widget: Math SVG Quadratic Plotter OR CS Mini-Python Runner -->
+    <section class="widget-box">
+      <div class="card-head">
+        <h3 class="card-title">${inf ? '💻 Мини-песочница Python (в браузере)' : '📈 Интерактивный график y = ax² + bx + c'}</h3>
+        <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">0 ₽ · без сервера</span>
+      </div>
+      ${inf ? `
+        <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px">
+          ${DEFAULT_PYTHON_SNIPPETS.map((sn, si) => `
+            <button type="button" class="btn btn-soft btn-sm" data-py-preset="${si}">${esc(sn.label)}</button>
+          `).join('')}
+        </div>
+        <textarea id="py-editor" class="py-editor" spellcheck="false">${esc(state.pyCode)}</textarea>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
+          <button type="button" class="btn btn-violet btn-sm" data-run-python>▶ Запустить код</button>
+          <span class="xs muted">Поддерживаются: range(), for, if, print(), bin(), int(s, 2), //, %, **</span>
+        </div>
+        <div class="py-out ${state.pyError ? 'err' : ''}" id="py-out">${esc(state.pyOutput || 'Нажми «Запустить код», чтобы увидеть вывод.')}</div>
+      ` : `
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="quad-svg-wrap">${quad.svg}</div>
+            <p class="small muted" id="quad-info" style="margin-top:8px;text-align:center">${esc(quad.info)}</p>
+          </div>
+          <div>
+            <div class="chip chip-lime" id="quad-formula" style="margin-bottom:14px;font-family:var(--fm);font-size:.92rem">${esc(quad.formula)}</div>
+            <div class="slider-row">
+              <label><span>Коэффициент a</span><span class="mono" id="quad-val-a">${state.quad.a}</span></label>
+              <input type="range" min="-3" max="3" step="0.5" value="${state.quad.a}" data-quad="a">
+            </div>
+            <div class="slider-row">
+              <label><span>Коэффициент b</span><span class="mono" id="quad-val-b">${state.quad.b}</span></label>
+              <input type="range" min="-8" max="8" step="1" value="${state.quad.b}" data-quad="b">
+            </div>
+            <div class="slider-row">
+              <label><span>Коэффициент c</span><span class="mono" id="quad-val-c">${state.quad.c}</span></label>
+              <input type="range" min="-6" max="8" step="1" value="${state.quad.c}" data-quad="c">
+            </div>
+            <p class="xs muted">Двигай ползунки и наблюдай, как меняются ветви параболы, дискриминант и корни (зелёные точки) и вершина (оранжевая точка).</p>
+          </div>
+        </div>
+      `}
+    </section>
+  </div>`;
+}
+
+function renderControlTestView() {
+  const test = state.activeTest;
+  const inf = isInf(test.subject);
+  const mascotKind = inf ? 'bayt' : 'pifagor';
+  const res = state.testResult;
+
+  if (res) {
+    const score = Number(res.score_pct ?? res.score ?? 0);
+    const passed = res.passed ?? score >= (test.passThreshold || 70);
+    const items = res.items || res.results || [];
+    const correctN = res.correct_count ?? res.correct ?? 0;
+    return `
+    <div class="player-shell">
+      <div class="player-head">
+        <button type="button" class="btn btn-ghost btn-sm" data-exit-test>${ICONS.arrowL} Вернуться к лекции</button>
+        <button type="button" class="btn btn-primary btn-sm" data-tab="today">На главную →</button>
+      </div>
+      <div class="test-result-hero ${passed ? 'pass' : 'fail'}">
+        ${mascotSVG(mascotKind, passed ? 'happy' : 'strict', 80)}
+        <div style="flex:1;min-width:220px">
+          <span class="chip ${passed ? 'chip-teal' : 'chip-coral'}">${passed ? 'Зачёт сдан!' : 'Нужно доработать'}</span>
+          <h2 style="font-family:var(--fd);font-size:1.5rem;margin:8px 0">${Math.round(score)}% (${correctN}/${res.total ?? test.tasks.length})</h2>
+          <p style="font-weight:700">${esc(res.mascot_summary || res.comment || (passed ? 'Отличная работа! Тема закреплена.' : 'Разберём ошибки ниже и попробуем ещё раз.'))}</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+            ${res.next_review_days ? `<span class="chip chip-blue">Следующее повторение через ${res.next_review_days} дн.</span>` : ''}
+            ${res.bonus_awarded ? `<span class="chip chip-lime">+${res.bonus_awarded} бонусных баллов</span>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <section class="card">
+        <h3 class="card-title" style="margin-bottom:12px">Разбор ответов</h3>
+        <div class="test-breakdown">
+          ${items.map((it, i) => `
+            <div class="tb-row ${it.correct ? 'ok' : 'bad'}">
+              <b>${i + 1}. ${it.correct ? '✅ Верно' : '❌ Ошибка'}</b>
+              ${it.statement_md ? `<div class="small" style="margin:4px 0">${esc(it.statement_md)}</div>` : ''}
+              <div class="xs muted">Твой ответ: <b>${esc(it.user_answer ?? '—')}</b> · Правильный: <b>${esc(it.expected_answer ?? '—')}</b></div>
+              ${it.solution_md ? `<div class="xs" style="margin-top:4px;white-space:pre-line">${esc(it.solution_md)}</div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+        ${!passed ? `<button type="button" class="btn btn-primary" style="margin-top:14px" data-start-test="${esc(test.topicId)}">Пройти контрольную снова</button>` : ''}
+      </section>
+    </div>`;
+  }
+
+  return `
+  <div class="player-shell">
+    <div class="player-head">
+      <button type="button" class="btn btn-ghost btn-sm" data-exit-test>${ICONS.arrowL} Назад к лекции</button>
+      <span class="chip chip-amber">9 задач: 4 + 3 + 2 · порог ${test.passThreshold || 70}%</span>
+    </div>
+    <form id="control-test-form">
+      ${test.tasks.map((task, idx) => `
+        <div class="test-item">
+          <div class="test-item-head">
+            <span class="chip chip-blue">Задача ${idx + 1}</span>
+            <span class="stars-diff">${diffStars(task.difficulty)}</span>
+          </div>
+          <p style="font-size:.95rem;margin-bottom:10px;white-space:pre-wrap">${esc(task.statement_md || task.prompt || task.question)}</p>
+          <input type="text" class="field-input" data-test-task="${esc(task.id)}" value="${esc(state.testAnswers[task.id] || '')}" placeholder="Введи ответ" style="width:100%;max-width:340px;background:var(--bg);border:1.5px solid var(--line2);border-radius:11px;padding:10px 13px">
+        </div>
+      `).join('')}
+      <button type="submit" class="btn btn-lime btn-lg">Сдать контрольную на проверку →</button>
+    </form>
+  </div>`;
+}
+
+function renderBankTab() {
+  const tasks = state.bankTasks || [];
+  return `
+  <div class="filter-bar">
+    <div class="field">
+      <label>Предмет</label>
+      <select id="bank-filter-subject">
+        <option value="">Все предметы</option>
+        <option value="math" ${state.bankFilters.subject === 'math' ? 'selected' : ''}>Математика</option>
+        <option value="inf" ${state.bankFilters.subject === 'inf' ? 'selected' : ''}>Информатика</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Тема</label>
+      <select id="bank-filter-topic">
+        <option value="">Все темы</option>
+        ${state.topics.map((t) => `<option value="${esc(t.topic_id || t.id)}" ${String(state.bankFilters.topic_id) === String(t.topic_id || t.id) ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label>Сложность</label>
+      <select id="bank-filter-diff">
+        <option value="">Любая</option>
+        <option value="1" ${state.bankFilters.difficulty === '1' ? 'selected' : ''}>★ Лёгкая</option>
+        <option value="2" ${state.bankFilters.difficulty === '2' ? 'selected' : ''}>★★ Средняя</option>
+        <option value="3" ${state.bankFilters.difficulty === '3' ? 'selected' : ''}>★★★ Сложная</option>
+      </select>
+    </div>
+    <button type="button" class="btn btn-primary" data-apply-bank-filter>Найти</button>
+  </div>
+
+  ${tasks.length ? tasks.map((task) => {
+    const hints = state.bankHints[task.id] || [];
+    const attempt = state.bankAttempts[task.id];
+    const nextStep = hints.length + 1;
+    return `
+    <article class="task-card">
+      <div class="test-item-head">
+        <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+          <span class="chip ${isInf(task.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(task.subject))}</span>
+          ${task.kim_number ? `<span class="chip">КИМ №${esc(task.kim_number)}</span>` : ''}
+          ${task.source ? `<span class="chip xs">${esc(task.source)}</span>` : ''}
+        </div>
+        <span class="stars-diff">${diffStars(task.difficulty)}</span>
+      </div>
+      <p style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap">${esc(task.statement_md || task.prompt || task.title)}</p>
+      <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
+        <input name="answer" type="text" required placeholder="Введи ответ">
+        <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
+        <button type="button" class="btn btn-soft btn-sm" data-task-hint="${esc(task.id)}" data-hint-step="${nextStep}" ${nextStep > 3 ? 'disabled' : ''}>
+          ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки открыты'}
+        </button>
+      </form>
+      ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${esc(h)}</div>`).join('')}
+      ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${esc(attempt.msg)}</div>` : ''}
+    </article>`;
+  }).join('') : `<div class="empty-state"><b>Задач по выбранным фильтрам нет</b></div>`}`;
+}
+
+function renderTutorTab() {
+  const kind = isInf(state.tutorSubject) ? 'bayt' : 'pifagor';
+  const mascot = MASCOTS[kind];
+  const msgs = state.tutorHistory || [];
+  const quickPrompts = state.tutorSubject === 'math'
+    ? ['Объясни дискриминант проще', 'Как не терять ОДЗ?', 'Дай задачу на квадратное уравнение', 'Дай шпоры по математике']
+    : ['Объясни границы range()', 'Когда использовать // и %?', 'Переведи 25 в двоичную', 'Дай шпоры по информатике'];
+
+  return `
+  <section class="tutor-shell">
+    <div class="tutor-head">
+      ${mascotSVG(kind, state.tutorSending ? 'thinking' : 'idle', 48)}
+      <div>
+        <b style="font-family:var(--fd);font-size:.96rem;display:block">${esc(mascot.name)}</b>
+        <span class="xs" style="color:#A3ACD6">${esc(mascot.role)}${state.tutorQuota != null ? ` · осталось ${typeof state.tutorQuota === 'object' ? Math.max(0, (state.tutorQuota.messages_limit ?? 0) - (state.tutorQuota.messages_used ?? 0)) : state.tutorQuota} сообщ.` : ''}</span>
+      </div>
+      <div class="tutor-switch">
+        <button type="button" class="${state.tutorSubject === 'math' ? 'on' : ''}" data-tutor-subj="math">Пифагор</button>
+        <button type="button" class="${state.tutorSubject === 'inf' ? 'on' : ''}" data-tutor-subj="inf">Байт</button>
+      </div>
+    </div>
+
+    <div class="tutor-msgs" id="tutor-msgs">
+      ${msgs.length ? msgs.map((m) => {
+        const isUser = m.role === 'user';
+        const isRefusal = /без шпор|не выдаю|не дам|памятка откроется/i.test(m.content || m.text || '');
+        return `
+        <div class="chat-msg ${isUser ? 'user' : 'assistant'} ${!isUser && isRefusal ? 'refusal' : ''}">
+          ${!isUser ? mascotSVG(kind, isRefusal ? 'strict' : 'idle', 34) : ''}
+          <div class="chat-bub">
+            ${esc(m.content || m.text || m.reply || '')}
+            ${m.created_at ? `<span class="chat-meta">${fmtDateTime(m.created_at)}${m.tier ? ` · ${esc(m.tier)}` : ''}</span>` : ''}
+          </div>
+        </div>`;
+      }).join('') : `
+        <div class="chat-msg assistant">
+          ${mascotSVG(kind, 'happy', 36)}
+          <div class="chat-bub">Привет! Я ${esc(mascot.name)}. ${esc(mascot.tagline)} Спрашивай что угодно — но без шпор: решаем честно и по шагам!</div>
+        </div>
+      `}
+      ${state.tutorSending ? `
+        <div class="chat-msg assistant">
+          ${mascotSVG(kind, 'thinking', 34)}
+          <div class="chat-bub">Думаю над наводящим вопросом…</div>
+        </div>` : ''}
+    </div>
+
+    <div class="tutor-quick">
+      ${quickPrompts.map((p) => `<button type="button" data-tutor-quick="${esc(p)}">${esc(p)}</button>`).join('')}
+    </div>
+
+    <form id="tutor-form" class="tutor-input">
+      <textarea name="message" rows="1" required placeholder="Напиши вопрос ${esc(mascot.shortName)}… (Enter — отправить)"></textarea>
+      <button type="submit" class="btn btn-lime" ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
+    </form>
+  </section>`;
+}
+
+function renderProgressTab() {
+  const d = state.dashboard || {};
+  const st = d.stats || {};
+  const math = Number(st.predicted_scores?.math ?? 0);
+  const inf = Number(st.predicted_scores?.inf ?? 0);
+  const accuracy = Number(st.accuracy_pct ?? 0);
+  const solved = Number(st.solved_total ?? 0);
+  const topics = d.topics_progress || [];
+  const reviews = d.spaced_reviews || [];
+
+  const barChart = `
+  <svg viewBox="0 0 360 150" style="width:100%;max-width:460px;display:block">
+    <line x1="30" y1="125" x2="345" y2="125" stroke="#D6DCF0" stroke-width="2"/>
+    <rect x="70" y="${125 - math * 1.05}" width="72" height="${Math.max(4, math * 1.05)}" rx="10" fill="#315CFF"/>
+    <text x="106" y="${118 - math * 1.05}" text-anchor="middle" font-size="13" font-weight="800" fill="#0B1230">${math}</text>
+    <text x="106" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#5B6284">Математика</text>
+
+    <rect x="195" y="${125 - inf * 1.05}" width="72" height="${Math.max(4, inf * 1.05)}" rx="10" fill="#7054F6"/>
+    <text x="231" y="${118 - inf * 1.05}" text-anchor="middle" font-size="13" font-weight="800" fill="#0B1230">${inf}</text>
+    <text x="231" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#5B6284">Информатика</text>
+  </svg>`;
+
+  return `
+  <div class="kpi-grid">
+    <div class="kpi"><span class="kpi-label">Прогноз · Математика</span><span class="kpi-val blue">${math}</span><span class="kpi-sub">из 100 баллов</span></div>
+    <div class="kpi"><span class="kpi-label">Прогноз · Информатика</span><span class="kpi-val violet">${inf}</span><span class="kpi-sub">из 100 баллов</span></div>
+    <div class="kpi"><span class="kpi-label">Точность</span><span class="kpi-val teal">${Math.round(accuracy)}%</span><span class="kpi-sub">верных попыток</span></div>
+    <div class="kpi"><span class="kpi-label">Решено задач</span><span class="kpi-val">${solved}</span><span class="kpi-sub">в банке и контрольных</span></div>
+  </div>
+  <div class="grid-2">
+    <section class="card">
+      <h3 class="card-title" style="margin-bottom:12px">Прогноз баллов по предметам</h3>
+      ${barChart}
+    </section>
+    <section class="card">
+      <h3 class="card-title" style="margin-bottom:12px">Интервальные повторения</h3>
+      ${reviews.length ? reviews.map((r) => `
+        <div class="plan-item" style="margin-bottom:8px">
+          <div class="plan-body">
+            <b>${esc(r.topic_title || r.title)}</b>
+            <span>${esc(subjLabel(r.subject))} · след. дата: ${fmtDate(r.next_review_at || r.due_at)}</span>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" data-start-test="${esc(r.topic_id || r.id)}">Повторить</button>
+        </div>
+      `).join('') : `<p class="muted small">Пока нет тем в очереди повторений.</p>`}
+    </section>
+  </div>
+  <section class="card">
+    <h3 class="card-title" style="margin-bottom:14px">Карта тем</h3>
+    ${topics.length ? topics.map((t) => {
+      const pct = Math.min(100, Math.max(0, Number(t.progress_pct ?? t.progress ?? 0)));
+      return `
+      <div class="prog-row">
+        <div class="prog-top"><span>${esc(t.title || t.name)} · <small class="muted">${esc(subjLabel(t.subject))}</small></span><span>${Math.round(pct)}%</span></div>
+        <div class="prog-bar ${isInf(t.subject) ? 'inf' : ''}"><i style="width:${pct}%"></i></div>
+      </div>`;
+    }).join('') : `<p class="muted small">Нет данных по темам.</p>`}
+  </section>`;
+}
+
+function renderAchievementsTab() {
+  const achList = Array.isArray(state.achievements) ? state.achievements : [];
+  const bonHistory = state.bonuses?.bonus_ledger || [];
+  const balance = getBonusBalance();
+  const ref = state.referrals || {};
+  const refCode = ref.code || state.user?.referral_code || 'BEZSHPOR';
+  const refLink = `${window.location.origin}/app/?ref=${encodeURIComponent(refCode)}`;
+
+  return `
+  <div class="grid-even">
+    <section class="card-dark">
+      <span class="chip chip-lime">Бонусный счёт</span>
+      <div style="font-family:var(--fd);font-size:2.2rem;color:var(--lime);margin:10px 0">${balance} баллов</div>
+      <p class="small" style="color:#A3ACD6">1 балл = 1 ₽ скидки. Можно списать до <b>20%</b> от чека подписки. Оплата по СБП даёт ещё <b>+30 бонусов</b>.</p>
+      <button type="button" class="btn btn-lime btn-sm" style="margin-top:14px" data-tab="billing">Использовать при оплате →</button>
+    </section>
+
+    <section class="card-dark" style="background:linear-gradient(155deg,#25195E,#121B3F)">
+      <span class="chip chip-violet">Реферальная программа</span>
+      <h3 style="font-family:var(--fd);font-size:1.05rem;margin:10px 0">Зови друзей — +150 бонусов обоим</h3>
+      <div class="ref-box">
+        <code style="color:var(--lime);font-size:.95rem;font-weight:700">${esc(refCode)}</code>
+        <button type="button" class="btn btn-dark-ghost btn-sm" data-copy="${esc(refCode)}">${ICONS.copy} Код</button>
+        <button type="button" class="btn btn-lime btn-sm" data-copy="${esc(refLink)}">${ICONS.copy} Ссылка</button>
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px" class="small">
+        <span>Приглашено: <b>${ref.invited_count ?? 0}</b></span>
+        <span>Начислено: <b>${ref.earned_points ?? 0} баллов</b></span>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-bottom:16px">
+    <h3 class="card-title" style="margin-bottom:14px">Достижения</h3>
+    ${achList.length ? `
+      <div class="badge-grid">
+        ${achList.map((a) => {
+          const on = Boolean(a.unlocked ?? a.earned ?? a.achieved ?? a.on);
+          return `
+          <div class="ach-card ${on ? 'on' : 'off'}">
+            <div class="ach-ic">${esc(a.icon || (on ? '🏆' : '🔒'))}</div>
+            <b style="font-size:.86rem">${esc(a.title || a.name)}</b>
+            <span class="xs muted">${esc(a.description || '')}</span>
+            <span class="chip ${on ? 'chip-lime' : ''}">${on ? 'Открыто' : 'Закрыто'}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    ` : `<p class="muted small">Бейджи появятся по мере прохождения лекций и контрольных.</p>`}
+  </section>
+
+  <section class="card">
+    <h3 class="card-title" style="margin-bottom:12px">История начислений и списаний</h3>
+    ${bonHistory.length ? `
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead><tr><th>Дата</th><th>Операция</th><th>Баллы</th></tr></thead>
+          <tbody>
+            ${bonHistory.map((h) => `
+              <tr>
+                <td>${fmtDateTime(h.created_at)}</td>
+                <td>${esc(h.reason || h.description || h.type)}</td>
+                <td><b style="color:${Number(h.amount) >= 0 ? '#0B8A66' : '#C92A2A'}">${Number(h.amount) >= 0 ? '+' : ''}${h.amount}</b></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : `<p class="muted small">История бонусов пока пуста.</p>`}
+  </section>`;
+}
+
+function calcBillingPrice() {
+  const plan = BILLING_PLANS.find((p) => p.id === state.billingPlanId) || BILLING_PLANS[2];
+  const subtotal = plan.basePrice;
+  const maxBonus20 = Math.floor(subtotal * 0.2);
+  const availBonus = getBonusBalance();
+  const maxUsable = Math.min(maxBonus20, availBonus);
+  const bonusUsed = Math.max(0, Math.min(state.billingBonusUse, maxUsable));
+  const total = Math.max(1, subtotal - bonusUsed);
+  return { plan, subtotal, maxBonus20, maxUsable, bonusUsed, total };
+}
+
+function renderBillingTab() {
+  const calc = calcBillingPrice();
+  const balance = getBonusBalance();
+  const orders = state.orders || [];
+
+  return `
+  ${state.activeSub ? `
+    <div class="notice notice-ok">
+      <span>Активная подписка: <b>${esc(state.activeSub.tariff_code)}</b> до ${fmtDate(state.activeSub.expires_at)} · автопродление: <b>${state.activeSub.auto_renew ? 'вкл' : 'выкл'}</b></span>
+    </div>
+  ` : ''}
+  ${state.billingTargetChildId ? `
+    <div class="notice notice-info">
+      <span>Оформление подписки <b>за ребёнка</b> (ID: ${esc(state.billingTargetChildId)}).</span>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-left:auto" data-clear-child-pay>Сбросить</button>
+    </div>
+  ` : ''}
+
+  <div class="plan-grid">
+    ${BILLING_PLANS.map((p) => `
+      <div class="plan-card ${p.pro ? 'pro' : ''} ${state.billingPlanId === p.id ? 'selected' : ''}" data-bill-plan="${p.id}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <span class="chip ${p.pro ? 'chip-lime' : p.oneTime ? 'chip-amber' : 'chip-blue'}">${p.oneTime ? 'Разово' : 'Подписка'}</span>
+          ${state.billingPlanId === p.id ? `<span class="chip chip-teal">Выбрано</span>` : ''}
+        </div>
+        <h3 style="font-family:var(--fd);font-size:1rem">${esc(p.title)}</h3>
+        <span class="xs" style="opacity:.75">${esc(p.subtitle)}</span>
+        <div class="plan-price">${fmtMoney(p.basePrice)}</div>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:6px;font-size:.82rem;margin-top:4px">
+          ${p.features.map((f) => `<li>✓ ${esc(f)}</li>`).join('')}
+        </ul>
+      </div>
+    `).join('')}
+  </div>
+
+  <section class="card" style="margin-bottom:16px">
+    <h3 class="card-title" style="margin-bottom:12px">Оформление заказа</h3>
+    <div class="pay-toggle" style="margin-bottom:16px">
+      <button type="button" class="pay-opt ${state.billingMethod === 'sbp' ? 'on' : ''}" data-pay-method="sbp">
+        <span>СБП (мгновенно)</span>
+        <span class="chip chip-lime">+30 бонусов</span>
+      </button>
+      <button type="button" class="pay-opt ${state.billingMethod === 'card' ? 'on' : ''}" data-pay-method="card">
+        <span>Банковская карта</span>
+        <span class="chip">54-ФЗ чек</span>
+      </button>
+    </div>
+
+    <div class="slider-row" style="margin-bottom:16px">
+      <label>
+        <span>Списать бонусные баллы (баланс: ${balance}, лимит 20% = ${calc.maxBonus20} ₽)</span>
+        <span class="mono">−${calc.bonusUsed} ₽</span>
+      </label>
+      <div style="display:flex;gap:10px;align-items:center">
+        <input type="range" id="billing-bonus-range" min="0" max="${calc.maxUsable}" value="${calc.bonusUsed}" ${calc.maxUsable === 0 ? 'disabled' : ''}>
+        <input type="number" id="billing-bonus-input" min="0" max="${calc.maxUsable}" value="${calc.bonusUsed}" ${calc.maxUsable === 0 ? 'disabled' : ''} style="width:92px;background:var(--bg);border:1.5px solid var(--line2);border-radius:10px;padding:7px 10px">
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)">
+      <div>
+        <div class="xs muted">Итого к оплате (${esc(calc.plan.title)})</div>
+        <div style="font-family:var(--fd);font-size:1.55rem;font-weight:800;color:var(--ink)">${fmtMoney(calc.total)}</div>
+      </div>
+      <button type="button" class="btn btn-primary btn-lg" data-create-order>Создать заказ</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h3 class="card-title">История заказов</h3>
+    </div>
+    ${orders.length ? `
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead><tr><th>№</th><th>Тариф</th><th>Сумма</th><th>Метод</th><th>Статус</th><th>Действие</th></tr></thead>
+          <tbody>
+            ${orders.map((o) => {
+              const paid = o.status === 'paid';
+              return `
+              <tr>
+                <td class="mono xs">${esc(o.order_number || `#${o.id}`)}</td>
+                <td><b>${esc(o.tariff_title || o.tariff_code)}</b></td>
+                <td><b>${fmtMoney(o.final_price_rub ?? o.base_price_rub)}</b>${o.bonus_used ? `<div class="xs muted">−${o.bonus_used} бонус.</div>` : ''}</td>
+                <td>${esc(String(o.payment_method || 'sbp').toUpperCase())}</td>
+                <td><span class="chip ${paid ? 'chip-teal' : 'chip-amber'}">${paid ? 'Оплачен' : 'Ожидает оплаты'}</span></td>
+                <td>
+                  ${!paid ? `<button type="button" class="btn btn-lime btn-sm" data-confirm-order="${esc(o.id)}">Подтвердить тест-оплату</button>` : ''}
+                  ${paid && o.auto_renew ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-order-renew="${esc(o.id)}">Отменить автопродление</button>` : ''}
+                  ${paid && !o.auto_renew ? `<span class="xs muted">Автопродление выкл.</span>` : ''}
+                </td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : `<p class="muted small">Заказов пока нет.</p>`}
+  </section>`;
+}
+
+function renderProfileTab() {
+  const u = state.user || {};
+  const subj = Array.isArray(u.subjects) ? u.subjects : String(u.subjects || 'math,inf').split(',');
+  const inviteCode = u.parent_invite_code || u.invite_code || state.dashboard?.parent_invite_code || '';
+
+  return `
+  <div class="grid-2">
+    <section class="card">
+      <h3 class="card-title" style="margin-bottom:14px">Личные данные</h3>
+      <form id="profile-form">
+        <div class="field">
+          <label>Имя</label>
+          <input name="name" type="text" required value="${esc(u.name || '')}">
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Класс</label>
+            <select name="grade">
+              ${[8, 9, 10, 11].map((g) => `<option value="${g}" ${Number(u.grade) === g ? 'selected' : ''}>${g} класс</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>Экзамен</label>
+            <select name="exam_type">
+              <option value="ege" ${String(u.exam_type || 'ege').toLowerCase() === 'ege' ? 'selected' : ''}>ЕГЭ</option>
+              <option value="oge" ${String(u.exam_type || '').toLowerCase() === 'oge' ? 'selected' : ''}>ОГЭ</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Цель баллов</label>
+          <input name="target_score" type="number" min="40" max="100" value="${esc(u.target_score ?? 82)}">
+        </div>
+        <div class="field">
+          <label>Предметы</label>
+          <div class="pill-checks">
+            <label class="pill-check"><input type="checkbox" name="subj_math" ${subj.includes('math') ? 'checked' : ''}> Математика</label>
+            <label class="pill-check"><input type="checkbox" name="subj_inf" ${subj.includes('inf') ? 'checked' : ''}> Информатика</label>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary">Сохранить изменения</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3 class="card-title" style="margin-bottom:10px">Привязка родителя</h3>
+      <p class="small muted" style="margin-bottom:14px">Передай этот код родителю, чтобы он видел твой прогресс, прогноз баллов и еженедельные отчёты. Переписка с ИИ-репетитором остаётся приватной.</p>
+      ${inviteCode ? `
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border:1.5px dashed var(--blue);border-radius:13px;padding:12px 14px">
+          <code style="font-size:1.1rem;font-weight:800;color:var(--blue)">${esc(inviteCode)}</code>
+          <button type="button" class="btn btn-soft btn-sm" data-copy="${esc(inviteCode)}">${ICONS.copy} Скопировать</button>
+        </div>
+      ` : `<p class="small muted">Код приглашения генерируется сервером в профиле ученика.</p>`}
+    </section>
+  </div>`;
+}
+
+// =========================================================================
+// Tab Views: Parent
+// =========================================================================
+function renderParentTab() {
+  const children = state.children || [];
+  return `
+  <section class="card" style="margin-bottom:16px">
+    <h3 class="card-title" style="margin-bottom:10px">Привязать ребёнка по коду</h3>
+    <form id="parent-link-form" class="qa-input-row">
+      <input name="code" type="text" required placeholder="Введи код приглашения из профиля ученика">
+      <button type="submit" class="btn btn-primary">Привязать</button>
+    </form>
+  </section>
+
+  <div class="notice notice-info">
+    <span>🔒 <b>Приватность:</b> переписка ребёнка с ИИ-репетитором приватна — родитель видит только прогресс, регулярность, прогноз баллов и слабые темы.</span>
+  </div>
+
+  <div class="grid-even">
+    ${children.length ? children.map((c) => {
+      const weak = c.weak_topics || [];
+      return `
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">${esc(c.name || 'Ученик')}</h3>
+            <span class="xs muted">${c.grade ? `${c.grade} класс · ` : ''}${String(c.exam_type || 'ЕГЭ').toUpperCase()}</span>
+          </div>
+          <span class="chip chip-coral">🔥 ${c.stats?.streak_days ?? 0} дн.</span>
+        </div>
+        <div class="kpi-grid" style="grid-template-columns:1fr 1fr;margin-bottom:12px">
+          <div class="kpi" style="box-shadow:none;background:var(--bg)">
+            <span class="kpi-label">Математика</span>
+            <span class="kpi-val blue">${c.stats?.predicted_scores?.math ?? 0}</span>
+          </div>
+          <div class="kpi" style="box-shadow:none;background:var(--bg)">
+            <span class="kpi-label">Информатика</span>
+            <span class="kpi-val violet">${c.stats?.predicted_scores?.inf ?? 0}</span>
+          </div>
+        </div>
+        ${weak.length ? `
+          <div style="margin-bottom:12px">
+            <div class="xs muted" style="font-weight:800;margin-bottom:6px">Слабые темы:</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${weak.map((w) => `<span class="chip chip-amber">${esc(typeof w === 'string' ? w : w.title)}</span>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+        ${c.weekly_report ? `
+          <div class="notice notice-ok" style="margin-bottom:12px">
+            <span class="small"><b>Недельный отчёт:</b> ${esc(typeof c.weekly_report === 'string' ? c.weekly_report : (c.weekly_report.summary_text || JSON.stringify(c.weekly_report)))}</span>
+          </div>
+        ` : ''}
+        <button type="button" class="btn btn-lime btn-block" data-pay-for-child="${esc(c.id)}">Оплатить подписку за ребёнка</button>
+      </article>`;
+    }).join('') : `<div class="empty-state" style="grid-column:1/-1"><b>Дети пока не привязаны</b><p class="small">Введите код приглашения ученика в форме выше.</p></div>`}
+  </div>`;
+}
+
+// =========================================================================
+// Tab Views: Admin / Methodist
+// =========================================================================
+function renderAdminTab() {
+  const ov = state.adminOverview || {};
+  const tasks = state.adminTasks || [];
+  const leads = state.adminLeads || [];
+
+  return `
+  <div class="kpi-grid">
+    <div class="kpi"><span class="kpi-label">Пользователей</span><span class="kpi-val blue">${ov.users_total ?? 0}</span></div>
+    <div class="kpi"><span class="kpi-label">Задач в банке</span><span class="kpi-val violet">${ov.tasks_total ?? tasks.length}</span></div>
+    <div class="kpi"><span class="kpi-label">Оплаченных заказов</span><span class="kpi-val teal">${ov.orders_paid ?? 0}</span></div>
+    <div class="kpi"><span class="kpi-label">Заявок с лендинга</span><span class="kpi-val">${ov.leads_total ?? leads.length}</span></div>
+  </div>
+
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head">
+        <h3 class="card-title">Генератор задач</h3>
+        <span class="chip chip-lime">Safe-by-Design</span>
+      </div>
+      <p class="small muted" style="margin-bottom:12px">Создаёт новые параметрические задачи для математики и информатики и добавляет их в банк на проверку методиста.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-primary" data-admin-generate="math">${ICONS.sparkles} Сгенерировать задачи (математика)</button>
+        <button type="button" class="btn btn-violet" data-admin-generate="inf">${ICONS.sparkles} Сгенерировать задачи (информатика)</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 class="card-title" style="margin-bottom:12px">Добавить задачу вручную</h3>
+      <form id="admin-task-form">
+        <div class="field-row-3">
+          <div class="field"><label>Тема</label><select name="topic_id">${state.topics.map((tp) => `<option value="${esc(tp.topic_id || tp.id)}">${esc(tp.title)}</option>`).join('')}</select></div>
+          <div class="field"><label>Сложность</label><select name="difficulty"><option value="1">★ 1</option><option value="2">★★ 2</option><option value="3">★★★ 3</option></select></div>
+          <div class="field"><label>Источник</label><select name="source"><option value="methodist">methodist</option><option value="generator">generator</option><option value="ai_draft">ai_draft</option></select></div>
+        </div>
+        <div class="field"><label>Условие</label><textarea name="statement_md" rows="2" required placeholder="Текст задания"></textarea></div>
+        <div class="field-row">
+          <div class="field"><label>Ответ</label><input name="answer" type="text" required placeholder="42"></div>
+          <div class="field"><label>Подсказка</label><input name="hint" type="text" placeholder="Первый шаг решения"></div>
+        </div>
+        <div class="field"><label>Решение</label><input name="solution_md" type="text" required placeholder="Краткий разбор решения"></div>
+        <button type="submit" class="btn btn-teal btn-sm">Сохранить задачу</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="card" style="margin-bottom:16px">
+    <h3 class="card-title" style="margin-bottom:12px">Банк задач (${tasks.length})</h3>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead><tr><th>ID</th><th>Предмет</th><th>Условие</th><th>Сложность</th><th>Источник</th><th>Активна</th></tr></thead>
+        <tbody>
+          ${tasks.slice(0, 60).map((t) => `
+            <tr>
+              <td class="mono xs">#${esc(t.id)}</td>
+              <td><span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span></td>
+              <td style="max-width:300px">${esc(String(t.statement_md || t.prompt || '').slice(0, 120))}</td>
+              <td class="stars-diff">${diffStars(t.difficulty)}</td>
+              <td>
+                <select data-admin-task-source="${esc(t.id)}" style="background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:5px 8px;font-size:.78rem">
+                  ${['methodist', 'generator', 'author', 'ai_draft'].map((src) => `<option value="${src}" ${t.source === src ? 'selected' : ''}>${src}</option>`).join('')}
+                </select>
+              </td>
+              <td>
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+                  <input type="checkbox" data-admin-task-active="${esc(t.id)}" ${t.is_active !== false ? 'checked' : ''}>
+                  <span class="xs">${t.is_active !== false ? 'Да' : 'Скрыта'}</span>
+                </label>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3 class="card-title" style="margin-bottom:12px">Заявки и обращения с лендинга (${leads.length})</h3>
+    ${leads.length ? `
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead><tr><th>Дата</th><th>Контакт</th><th>Тема / Источник</th><th>Сообщение</th></tr></thead>
+          <tbody>
+            ${leads.map((l) => `
+              <tr>
+                <td class="xs">${fmtDateTime(l.created_at)}</td>
+                <td><b>${esc(l.email || l.contact || '—')}</b>${l.name ? `<div class="xs muted">${esc(l.name)}</div>` : ''}</td>
+                <td><span class="chip">${esc(l.topic || l.source || 'landing')}</span></td>
+                <td>${esc(l.message || l.comment || '')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : `<p class="muted small">Обращений пока нет.</p>`}
+  </section>`;
+}
+
+// =========================================================================
+// Main Render
+// =========================================================================
+function render() {
+  const root = document.getElementById('app');
+  if (!root) return;
+  if (!state.token || !state.user) {
+    root.innerHTML = renderAuthView();
+  } else {
+    let view = '';
+    switch (state.tab) {
+      case 'today': view = renderTodayTab(); break;
+      case 'lectures': view = renderLecturesTab(); break;
+      case 'bank': view = renderBankTab(); break;
+      case 'tutor': view = renderTutorTab(); break;
+      case 'progress': view = renderProgressTab(); break;
+      case 'achievements': view = renderAchievementsTab(); break;
+      case 'billing': view = renderBillingTab(); break;
+      case 'profile': view = renderProfileTab(); break;
+      case 'parent': view = renderParentTab(); break;
+      case 'admin': view = renderAdminTab(); break;
+      default: view = renderTodayTab();
+    }
+    root.innerHTML = renderShell(view);
+    if (state.tab === 'tutor') {
+      const box = document.getElementById('tutor-msgs');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+  }
+  renderAssistantPanel();
+}
+
+// =========================================================================
+// Floating Site Assistant
+// =========================================================================
+function renderAssistantPanel() {
+  const panel = document.getElementById('assistant-panel');
+  if (!panel) return;
+  panel.hidden = !state.assistantOpen;
+  if (!state.assistantOpen) return;
+
+  panel.innerHTML = `
+    <div class="ap-head">
+      <div>
+        <b>Помощник по сайту</b>
+        <span>Тарифы, лекции, СБП, возврат и помощь</span>
+      </div>
+      <button type="button" data-ap-close style="color:#fff;font-size:1.2rem;padding:4px 8px">×</button>
+    </div>
+    <div class="ap-msgs" id="ap-msgs">
+      ${state.assistantMsgs.map((m) => `<div class="ap-bub ${m.role}">${esc(m.text)}</div>`).join('')}
+      ${state.assistantBusy ? `<div class="ap-bub bot">Печатаю ответ…</div>` : ''}
+    </div>
+    <div class="ap-quick">
+      <button type="button" data-ap-quick="Сколько стоят тарифы?">Тарифы</button>
+      <button type="button" data-ap-quick="Как работают интерактивные лекции?">Лекции</button>
+      <button type="button" data-ap-quick="Как отменить автопродление?">Отмена подписки</button>
+      <button type="button" data-ap-handoff>Передать человеку</button>
+    </div>
+    ${state.assistantHandoffOpen ? `
+      <form id="ap-handoff-form" class="ap-foot">
+        <input name="email" type="email" required placeholder="Твоя почта для ответа" style="background:var(--bg);border:1.5px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:.84rem">
+        <input name="message" type="text" required placeholder="Кратко опиши вопрос" style="background:var(--bg);border:1.5px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:.84rem">
+        <button type="submit" class="btn btn-primary btn-sm btn-block">Отправить оператору</button>
+      </form>
+    ` : `
+      <form id="ap-form" class="ap-foot">
+        <div class="ap-row">
+          <input name="message" type="text" required placeholder="Спроси о платформе…">
+          <button type="submit" class="btn btn-primary btn-sm">${ICONS.send}</button>
+        </div>
+      </form>
+    `}
+  `;
+  const msgs = document.getElementById('ap-msgs');
+  if (msgs) msgs.scrollTop = msgs.scrollHeight;
+}
+
+async function sendAssistantMessage(text) {
+  const q = String(text || '').trim();
+  if (!q || state.assistantBusy) return;
+  state.assistantMsgs.push({ role: 'user', text: q });
+  state.assistantBusy = true;
+  renderAssistantPanel();
+  try {
+    const res = await api('/api/site-assistant', { method: 'POST', body: { message: q }, ignoreAuth: true });
+    state.assistantMsgs.push({ role: 'bot', text: res.reply || res.answer || res.message || 'Готово! Могу также передать вопрос человеку.' });
+    if (res.handoff_suggested || res.need_human) state.assistantHandoffOpen = true;
+  } catch (err) {
+    state.assistantMsgs.push({ role: 'bot', text: `Не удалось связаться с помощником (${err.message}). Нажмите «Передать человеку», чтобы оставить заявку.` });
+  } finally {
+    state.assistantBusy = false;
+    renderAssistantPanel();
+  }
+}
+
+// =========================================================================
+// Event Delegation
+// =========================================================================
+document.addEventListener('click', async (e) => {
+  const target = e.target;
+
+  // Assistant FAB
+  if (target.closest('#assistant-fab')) {
+    state.assistantOpen = !state.assistantOpen;
+    renderAssistantPanel();
+    return;
+  }
+  if (target.closest('[data-ap-close]')) {
+    state.assistantOpen = false;
+    renderAssistantPanel();
+    return;
+  }
+  const apQuick = target.closest('[data-ap-quick]');
+  if (apQuick) {
+    sendAssistantMessage(apQuick.getAttribute('data-ap-quick'));
+    return;
+  }
+  if (target.closest('[data-ap-handoff]')) {
+    state.assistantHandoffOpen = !state.assistantHandoffOpen;
+    renderAssistantPanel();
+    return;
+  }
+
+  // Copy helper
+  const cp = target.closest('[data-copy]');
+  if (cp) {
+    copyText(cp.getAttribute('data-copy'));
+    return;
+  }
+
+  // Auth mode toggle
+  const authMode = target.closest('[data-auth-mode]');
+  if (authMode) {
+    state.authMode = authMode.getAttribute('data-auth-mode');
+    render();
+    return;
+  }
+
+  // Quick Demo Login
+  const demoBtn = target.closest('[data-demo-role]');
+  if (demoBtn) {
+    const role = demoBtn.getAttribute('data-demo-role');
+    demoBtn.disabled = true;
+    try {
+      const res = await api('/api/auth/demo-login', { method: 'POST', body: { role }, ignoreAuth: true });
+      const tok = res.token || res.access_token;
+      if (!tok) throw new Error('Сервер не вернул токен');
+      saveSession(tok, res.user || { role, name: roleLabel(role) });
+      state.tab = role === 'parent' ? 'parent' : role === 'admin' ? 'admin' : 'today';
+      toast(`Вы вошли как ${roleLabel(role)} (обкатка)`, 'success');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Ошибка быстрого входа', 'error');
+      demoBtn.disabled = false;
+    }
+    return;
+  }
+
+  // Mobile menu
+  if (target.closest('[data-open-menu]')) {
+    state.menuOpen = true;
+    render();
+    return;
+  }
+  if (target.closest('[data-close-menu]')) {
+    state.menuOpen = false;
+    render();
+    return;
+  }
+
+  // Logout
+  if (target.closest('[data-logout]')) {
+    clearSession();
+    toast('Вы вышли из аккаунта', 'info');
+    render();
+    return;
+  }
+
+  // Tab switch
+  const tabBtn = target.closest('[data-tab]');
+  if (tabBtn) {
+    stopSpeech();
+    state.menuOpen = false;
+    state.tab = tabBtn.getAttribute('data-tab');
+    state.activeTopic = null;
+    state.activeTest = null;
+    state.testResult = null;
+    await loadCurrentTabData();
+    return;
+  }
+
+  // Lecture open / close / segments
+  const openTopic = target.closest('[data-open-topic]');
+  if (openTopic) {
+    await openTopicLecture(openTopic.getAttribute('data-open-topic'));
+    return;
+  }
+  if (target.closest('[data-back-topics]')) {
+    stopSpeech();
+    state.activeTopic = null;
+    render();
+    return;
+  }
+  const segBtn = target.closest('[data-seg-idx]');
+  if (segBtn && !segBtn.disabled) {
+    stopSpeech();
+    state.activeSegmentIdx = Number(segBtn.getAttribute('data-seg-idx')) || 0;
+    state.qaOpen = false;
+    state.qaAnswer = null;
+    state.segCheckResult = null;
+    state.mascotState = 'idle';
+    render();
+    return;
+  }
+
+  // Speech toggle
+  if (target.closest('[data-toggle-speak]')) {
+    if (state.speaking) {
+      stopSpeech();
+    } else if (state.activeTopic) {
+      const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+      speakText(seg?.speech || seg?.text || '');
+    }
+    return;
+  }
+
+  // Pause Q&A drawer
+  if (target.closest('[data-open-qa]')) {
+    stopSpeech();
+    state.qaOpen = true;
+    state.mascotState = 'thinking';
+    render();
+    return;
+  }
+  if (target.closest('[data-close-qa]')) {
+    state.qaOpen = false;
+    state.mascotState = 'idle';
+    render();
+    return;
+  }
+  const qaAlt = target.closest('[data-qa-alt]');
+  if (qaAlt) {
+    const mode = qaAlt.getAttribute('data-qa-alt');
+    const txt = document.getElementById(mode === 'simpler' ? 'qa-alt-simpler-text' : 'qa-alt-example-text')?.value || '';
+    state.qaAnswer = txt;
+    state.mascotState = 'happy';
+    render();
+    return;
+  }
+  const qaFaq = target.closest('[data-qa-faq]');
+  if (qaFaq) {
+    const fi = Number(qaFaq.getAttribute('data-qa-faq'));
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    const f = (seg.faq || seg.faqs || [])[fi];
+    state.qaAnswer = f?.a || f?.answer || '';
+    state.mascotState = 'happy';
+    render();
+    return;
+  }
+
+  // Lecture mini-check option
+  const chkOpt = target.closest('[data-check-opt]');
+  if (chkOpt && state.activeTopic) {
+    const oi = Number(chkOpt.getAttribute('data-check-opt'));
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    const chk = seg.check || seg.mini_check;
+    const correct = chk.answer ?? chk.correct_index ?? chk.a;
+    const ok = String(oi) === String(correct) || String(chk.options[oi]) === String(correct);
+    state.segCheckResult = { ok, msg: ok ? `Верно! ${chk.explanation || ''}` : `Пока не точно. ${chk.explanation || 'Попробуй другой вариант!'}` };
+    state.mascotState = ok ? 'happy' : 'strict';
+    render();
+    return;
+  }
+
+  // Complete lecture
+  const doneLec = target.closest('[data-complete-lecture]');
+  if (doneLec) {
+    const tid = doneLec.getAttribute('data-complete-lecture');
+    try {
+      const res = await api(`/api/topics/${encodeURIComponent(tid)}/lecture-complete`, { method: 'POST', body: {} });
+      toast(res.message || `Лекция завершена! +${res.bonus_awarded ?? 25} бонусных баллов 🎉`, 'success');
+      state.mascotState = 'happy';
+      if (state.dashboard?.stats && res.bonus_awarded) {
+        state.dashboard.stats.bonus_points = (Number(state.dashboard.stats.bonus_points) || 0) + Number(res.bonus_awarded);
+      }
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось отметить завершение лекции', 'error');
+    }
+    return;
+  }
+
+  // Start / exit control test
+  const startTest = target.closest('[data-start-test]');
+  if (startTest) {
+    await startTopicTest(startTest.getAttribute('data-start-test'));
+    return;
+  }
+  if (target.closest('[data-exit-test]')) {
+    state.activeTest = null;
+    state.testResult = null;
+    render();
+    return;
+  }
+
+  // Python presets & runner
+  const pyPreset = target.closest('[data-py-preset]');
+  if (pyPreset) {
+    const sn = DEFAULT_PYTHON_SNIPPETS[Number(pyPreset.getAttribute('data-py-preset'))];
+    if (sn) {
+      state.pyCode = sn.code;
+      state.pyOutput = '';
+      state.pyError = false;
+      render();
+    }
+    return;
+  }
+  if (target.closest('[data-run-python]')) {
+    const ed = document.getElementById('py-editor');
+    if (ed) state.pyCode = ed.value;
+    try {
+      state.pyOutput = runMiniPython(state.pyCode);
+      state.pyError = false;
+    } catch (err) {
+      state.pyOutput = `Ошибка: ${err.message}`;
+      state.pyError = true;
+    }
+    const out = document.getElementById('py-out');
+    if (out) {
+      out.textContent = state.pyOutput;
+      out.classList.toggle('err', state.pyError);
+    }
+    return;
+  }
+
+  // Task bank filter & hints
+  if (target.closest('[data-apply-bank-filter]')) {
+    state.bankFilters = {
+      subject: document.getElementById('bank-filter-subject')?.value || '',
+      topic_id: document.getElementById('bank-filter-topic')?.value || '',
+      difficulty: document.getElementById('bank-filter-diff')?.value || ''
+    };
+    try {
+      state.bankTasks = await fetchBankTasks();
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+  const hintBtn = target.closest('[data-task-hint]');
+  if (hintBtn) {
+    const tid = hintBtn.getAttribute('data-task-hint');
+    const step = Number(hintBtn.getAttribute('data-hint-step')) || 1;
+    try {
+      const res = await api(`/api/tasks/${encodeURIComponent(tid)}/hint`, { method: 'POST', body: { step } });
+      if (!state.bankHints[tid]) state.bankHints[tid] = [];
+      state.bankHints[tid].push(res.hint || res.text || res.message || 'Попробуй разложить задачу на шаги.');
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+
+  // Tutor switcher & quick prompts
+  const tutorSubj = target.closest('[data-tutor-subj]');
+  if (tutorSubj) {
+    state.tutorSubject = tutorSubj.getAttribute('data-tutor-subj');
+    await loadTutorHistory();
+    render();
+    return;
+  }
+  const tutorQuick = target.closest('[data-tutor-quick]');
+  if (tutorQuick) {
+    await sendTutorMessage(tutorQuick.getAttribute('data-tutor-quick'));
+    return;
+  }
+
+  // Billing controls
+  const billPlan = target.closest('[data-bill-plan]');
+  if (billPlan) {
+    state.billingPlanId = billPlan.getAttribute('data-bill-plan');
+    render();
+    return;
+  }
+  const payMethod = target.closest('[data-pay-method]');
+  if (payMethod) {
+    state.billingMethod = payMethod.getAttribute('data-pay-method');
+    render();
+    return;
+  }
+  if (target.closest('[data-clear-child-pay]')) {
+    state.billingTargetChildId = null;
+    render();
+    return;
+  }
+  if (target.closest('[data-create-order]')) {
+    const calc = calcBillingPrice();
+    try {
+      const payload = {
+        tariff_code: calc.plan.code,
+        use_bonus_points: calc.bonusUsed,
+        payment_method: state.billingMethod,
+        beneficiary_id: state.billingTargetChildId ? Number(state.billingTargetChildId) : undefined
+      };
+      const res = await api('/api/orders', { method: 'POST', body: payload });
+      const ord = res.order || res;
+      toast(`Заказ ${ord.order_number || `#${ord.id}`} создан! Нажмите «Подтвердить тест-оплату».`, 'success');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Ошибка создания заказа', 'error');
+    }
+    return;
+  }
+  const confirmOrd = target.closest('[data-confirm-order]');
+  if (confirmOrd) {
+    const oid = confirmOrd.getAttribute('data-confirm-order');
+    try {
+      await api(`/api/orders/${encodeURIComponent(oid)}/confirm-demo`, { method: 'POST', body: {} });
+      toast('Тестовая оплата подтверждена! Подписка активна 🎉', 'success');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+  if (target.closest('[data-cancel-order-renew]')) {
+    const oid = target.closest('[data-cancel-order-renew]').getAttribute('data-cancel-order-renew');
+    try {
+      await api(`/api/orders/${encodeURIComponent(oid)}/cancel-renew`, { method: 'POST', body: {} });
+      toast('Автопродление отключено. Доступ сохранится до конца периода.', 'info');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Автопродление не удалось отключить', 'error');
+    }
+    return;
+  }
+
+  // Parent pay for child
+  const payChild = target.closest('[data-pay-for-child]');
+  if (payChild) {
+    state.billingTargetChildId = payChild.getAttribute('data-pay-for-child');
+    state.tab = 'billing';
+    await loadCurrentTabData();
+    return;
+  }
+
+  // Admin generate tasks
+  const genBtn = target.closest('[data-admin-generate]');
+  if (genBtn) {
+    const subj = genBtn.getAttribute('data-admin-generate') || 'math';
+    try {
+      const res = await api('/api/admin/tasks/generate', { method: 'POST', body: { subject: subj, count_per_topic: 3 } });
+      toast(`Сгенерировано задач (${subjLabel(subj)}): ${res.created_count ?? 0}`, 'success');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+});
+
+// Live input events (sliders, bonus cap)
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.matches('[data-quad]')) {
+    const k = t.getAttribute('data-quad');
+    state.quad[k] = Number(t.value);
+    const valEl = document.getElementById(`quad-val-${k}`);
+    if (valEl) valEl.textContent = state.quad[k];
+    const quad = renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c);
+    const wrap = document.getElementById('quad-svg-wrap');
+    const info = document.getElementById('quad-info');
+    const formula = document.getElementById('quad-formula');
+    if (wrap) wrap.innerHTML = quad.svg;
+    if (info) info.textContent = quad.info;
+    if (formula) formula.textContent = quad.formula;
+    return;
+  }
+  if (t.id === 'py-editor') {
+    state.pyCode = t.value;
+    return;
+  }
+  if (t.matches('[data-test-task]')) {
+    state.testAnswers[t.getAttribute('data-test-task')] = t.value;
+    return;
+  }
+  if (t.id === 'billing-bonus-range' || t.id === 'billing-bonus-input') {
+    const calc = calcBillingPrice();
+    const val = Math.max(0, Math.min(Number(t.value) || 0, calc.maxUsable));
+    state.billingBonusUse = val;
+    render();
+  }
+});
+
+// Admin toggles & selects
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.matches('[data-admin-task-active]')) {
+    const tid = t.getAttribute('data-admin-task-active');
+    try {
+      await api(`/api/admin/tasks/${encodeURIComponent(tid)}`, { method: 'PATCH', body: { is_active: t.checked } });
+      toast(`Задача #${tid}: ${t.checked ? 'активна' : 'скрыта'}`, 'success');
+      const found = state.adminTasks.find((x) => String(x.id) === String(tid));
+      if (found) found.is_active = t.checked;
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+      t.checked = !t.checked;
+    }
+    return;
+  }
+  if (t.matches('[data-admin-task-source]')) {
+    const tid = t.getAttribute('data-admin-task-source');
+    try {
+      await api(`/api/admin/tasks/${encodeURIComponent(tid)}`, { method: 'PATCH', body: { source: t.value } });
+      toast(`Источник задачи #${tid} обновлён: ${t.value}`, 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+});
+
+// Form submissions
+async function sendTutorMessage(text) {
+  const msg = String(text || '').trim();
+  if (!msg || state.tutorSending) return;
+  state.tutorHistory.push({ role: 'user', content: msg, created_at: new Date().toISOString() });
+  state.tutorSending = true;
+  render();
+  try {
+    const res = await api('/api/tutor/chat', {
+      method: 'POST',
+      body: { subject: state.tutorSubject, message: msg }
+    });
+    const reply = res.reply || res.message || res.content || mascotQuote(state.tutorSubject, 'refusal');
+    state.tutorHistory.push({
+      role: 'assistant',
+      content: reply,
+      tier: res.tier || res.model_tier,
+      created_at: new Date().toISOString()
+    });
+    if (res.quota !== undefined) state.tutorQuota = res.quota;
+  } catch (err) {
+    state.tutorHistory.push({
+      role: 'assistant',
+      content: `Ошибка запроса к репетитору: ${err.message}`,
+      created_at: new Date().toISOString()
+    });
+  } finally {
+    state.tutorSending = false;
+    render();
+  }
+}
+
+document.addEventListener('submit', async (e) => {
+  const form = e.target;
+
+  if (form.id === 'auth-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const email = String(fd.get('email') || '').trim();
+    const password = String(fd.get('password') || '');
+    try {
+      if (state.authMode === 'register') {
+        if (!fd.get('consent_pdn')) {
+          toast('Необходимо согласие на обработку ПДн (152-ФЗ)', 'error');
+          return;
+        }
+        const subjects = [];
+        if (fd.get('subj_math')) subjects.push('math');
+        if (fd.get('subj_inf')) subjects.push('inf');
+        if (!subjects.length) subjects.push('math');
+        const payload = {
+          name: String(fd.get('name') || '').trim(),
+          email,
+          password,
+          role: String(fd.get('role') || 'student'),
+          grade: Number(fd.get('grade') || 11),
+          exam_type: String(fd.get('exam_type') || 'ege'),
+          subjects,
+          target_score: Number(fd.get('target_score') || 80),
+          consent_pdn: true,
+          consent_parent: Boolean(fd.get('consent_parent')),
+          referral_code: String(fd.get('ref_code') || '').trim() || undefined
+        };
+        const res = await api('/api/auth/register', { method: 'POST', body: payload, ignoreAuth: true });
+        saveSession(res.token || res.access_token, res.user);
+        state.tab = payload.role === 'parent' ? 'parent' : 'today';
+        toast('Аккаунт создан! Добро пожаловать в «без Шпор» 🎉', 'success');
+      } else {
+        const res = await api('/api/auth/login', { method: 'POST', body: { email, password }, ignoreAuth: true });
+        saveSession(res.token || res.access_token, res.user);
+        const role = String(res.user?.role || 'student').toLowerCase();
+        state.tab = role === 'parent' ? 'parent' : (role === 'admin' || role === 'methodist') ? 'admin' : 'today';
+        toast('С возвращением!', 'success');
+      }
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Ошибка авторизации', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'qa-free-form') {
+    e.preventDefault();
+    const q = new FormData(form).get('question');
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    state.qaLoading = true;
+    state.mascotState = 'thinking';
+    render();
+    try {
+      const res = await api('/api/tutor/chat', {
+        method: 'POST',
+        body: {
+          subject: isInf(state.activeTopic.subject) ? 'inf' : 'math',
+          message: String(q || '').trim(),
+          lecture_segment_id: seg.id
+        }
+      });
+      state.qaAnswer = res.reply || res.message || res.content || '';
+      state.mascotState = /без шпор|не выдаю|не дам/i.test(state.qaAnswer) ? 'strict' : 'happy';
+    } catch (err) {
+      state.qaAnswer = `Не удалось получить ответ: ${err.message}`;
+      state.mascotState = 'strict';
+    } finally {
+      state.qaLoading = false;
+      render();
+    }
+    return;
+  }
+
+  if (form.id === 'seg-check-form') {
+    e.preventDefault();
+    const ans = String(new FormData(form).get('ans') || '').trim();
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    const chk = seg.check || seg.mini_check;
+    const expected = String(chk.answer ?? '').trim().toLowerCase().replace(',', '.');
+    const ok = ans.toLowerCase().replace(',', '.') === expected;
+    state.segCheckResult = { ok, msg: ok ? `Верно! ${chk.explanation || ''}` : `Пока неверно. ${chk.explanation || ''}` };
+    state.mascotState = ok ? 'happy' : 'strict';
+    render();
+    return;
+  }
+
+  if (form.id === 'control-test-form' && state.activeTest) {
+    e.preventDefault();
+    const answers = state.activeTest.tasks.map((t) => ({
+      task_id: t.id,
+      answer: String(state.testAnswers[t.id] || '').trim()
+    }));
+    try {
+      const res = await api(`/api/topics/${encodeURIComponent(state.activeTest.topicId)}/test/submit`, {
+        method: 'POST',
+        body: { answers }
+      });
+      state.testResult = res;
+      toast(res.passed ? 'Контрольная сдана! 🎉' : 'Контрольная проверена — посмотри разбор ошибок', res.passed ? 'success' : 'warning');
+      render();
+    } catch (err) {
+      toast(err.message || 'Ошибка отправки контрольной', 'error');
+    }
+    return;
+  }
+
+  if (form.matches('[data-task-attempt]')) {
+    e.preventDefault();
+    const tid = form.getAttribute('data-task-attempt');
+    const ans = String(new FormData(form).get('answer') || '').trim();
+    try {
+      const res = await api(`/api/tasks/${encodeURIComponent(tid)}/attempt`, {
+        method: 'POST',
+        body: { answer: ans }
+      });
+      const ok = Boolean(res.is_correct ?? res.correct ?? res.ok);
+      state.bankAttempts[tid] = {
+        ok,
+        msg: res.feedback || res.message || (ok ? '✅ Верно! Отличная работа.' : '❌ Пока не сходится — попробуй подсказку.')
+      };
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'tutor-form') {
+    e.preventDefault();
+    const ta = form.querySelector('textarea');
+    const val = ta?.value || '';
+    if (ta) ta.value = '';
+    await sendTutorMessage(val);
+    return;
+  }
+
+  if (form.id === 'profile-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const subjects = [];
+    if (fd.get('subj_math')) subjects.push('math');
+    if (fd.get('subj_inf')) subjects.push('inf');
+    const payload = {
+      name: String(fd.get('name') || '').trim(),
+      grade: Number(fd.get('grade') || 11),
+      exam_type: String(fd.get('exam_type') || 'ege'),
+      target_score: Number(fd.get('target_score') || 80),
+      subjects
+    };
+    try {
+      const res = await api('/api/profile', { method: 'PATCH', body: payload });
+      state.user = res.user || Object.assign({}, state.user, payload);
+      toast('Профиль обновлён', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось сохранить профиль', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'parent-link-form') {
+    e.preventDefault();
+    const code = String(new FormData(form).get('code') || '').trim();
+    try {
+      await api('/api/parent/link', { method: 'POST', body: { invite_code: code } });
+      toast('Ребёнок успешно привязан!', 'success');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Не удалось привязать код', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'admin-task-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const payload = {
+      topic_id: String(fd.get('topic_id') || ''),
+      difficulty: Number(fd.get('difficulty') || 1),
+      source: String(fd.get('source') || 'methodist'),
+      statement_md: String(fd.get('statement_md') || '').trim(),
+      answer: String(fd.get('answer') || '').trim(),
+      solution_md: String(fd.get('solution_md') || '').trim(),
+      hints: fd.get('hint') ? [String(fd.get('hint')).trim()] : [],
+      is_active: true
+    };
+    try {
+      await api('/api/admin/tasks', { method: 'POST', body: payload });
+      toast('Задача добавлена в банк', 'success');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'ap-form') {
+    e.preventDefault();
+    const input = form.querySelector('input[name="message"]');
+    const val = input?.value || '';
+    if (input) input.value = '';
+    await sendAssistantMessage(val);
+    return;
+  }
+
+  if (form.id === 'ap-handoff-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      await api('/api/leads', {
+        method: 'POST',
+        body: {
+          kind: 'support',
+          email: String(fd.get('email') || '').trim(),
+          message: String(fd.get('message') || '').trim(),
+          topic: 'Помощник по сайту (передача человеку)'
+        },
+        ignoreAuth: true
+      });
+      state.assistantHandoffOpen = false;
+      state.assistantMsgs.push({ role: 'bot', text: 'Заявка передана команде! Ответим на указанную почту.' });
+      toast('Обращение передано оператору', 'success');
+      renderAssistantPanel();
+    } catch (err) {
+      toast(err.message || 'Не удалось отправить обращение', 'error');
+    }
+  }
+});
+
+// Enter-to-send in tutor textarea
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && e.target.closest('#tutor-form textarea')) {
+    e.preventDefault();
+    e.target.closest('#tutor-form').requestSubmit();
+  }
+});
+
+// Boot
+bootstrap();

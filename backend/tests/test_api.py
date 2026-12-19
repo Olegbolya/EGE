@@ -1,0 +1,284 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+TEST_DB_PATH = Path("./test_ege.db")
+os.environ["DATABASE_URL"] = "sqlite:///./test_ege.db"
+os.environ["JWT_SECRET"] = "test-secret-key-for-pytest"
+os.environ["ENABLE_DEMO_LOGIN"] = "true"
+os.environ["LLM_BASE_URL"] = ""
+os.environ["LLM_API_KEY"] = ""
+os.environ["LLM_MODEL"] = ""
+os.environ["LLM_FALLBACK_BASE_URL"] = ""
+os.environ["LLM_FALLBACK_API_KEY"] = ""
+os.environ["LLM_FALLBACK_MODEL"] = ""
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.database import Base, engine  # noqa: E402
+from app.main import app  # noqa: E402
+from app.security import anonymize_text  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def client():
+    if TEST_DB_PATH.exists():
+        TEST_DB_PATH.unlink()
+    Base.metadata.drop_all(bind=engine)
+    with TestClient(app) as c:
+        yield c
+    engine.dispose()
+    if TEST_DB_PATH.exists():
+        TEST_DB_PATH.unlink()
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_health_and_anonymize(client: TestClient):
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "service": "bez-shpor-api", "db": "ok"}
+
+    cleaned = anonymize_text("Пиши на test.user@mail.ru или +7 (999) 123-45-67, tg @student_ivan")
+    assert "test.user@mail.ru" not in cleaned
+    assert "123-45-67" not in cleaned
+    assert "@student_ivan" not in cleaned
+
+
+def test_leads_events_and_site_assistant(client: TestClient):
+    r_lead = client.post(
+        "/api/leads",
+        json={"kind": "lead", "name": "Ольга", "email": "olga@example.ru", "message": "Хочу пробный урок"},
+    )
+    assert r_lead.status_code == 200
+    assert r_lead.json()["status"] == "ok"
+    assert r_lead.json()["ticket_number"].startswith("BS-")
+
+    r_ev = client.post("/api/events", json={"event": "cta_click", "path": "/", "meta": {"btn": "trial"}})
+    assert r_ev.status_code == 200
+    assert r_ev.json() == {"ok": True}
+
+    r_asst = client.post("/api/site-assistant", json={"message": "Сколько стоит обучение?"})
+    assert r_asst.status_code == 200
+    assert "890" in r_asst.json()["reply"]
+    assert "suggestions" in r_asst.json()
+
+    r_op = client.post(
+        "/api/site-assistant",
+        json={"message": "Позовите оператора, пожалуйста", "email": "help@example.ru"},
+    )
+    assert r_op.status_code == 200
+    assert r_op.json().get("ticket_number", "").startswith("BS-")
+
+
+def test_register_requires_consent_and_referral_flow(client: TestClient):
+    bad = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Без Согласия",
+            "email": "no-consent@example.ru",
+            "password": "password1",
+            "consent_pdn": False,
+        },
+    )
+    assert bad.status_code == 400
+
+    # Register referrer
+    r1 = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Иван Реферер",
+            "email": "ref1@example.ru",
+            "password": "password1",
+            "consent_pdn": True,
+        },
+    )
+    assert r1.status_code == 200
+    t1 = r1.json()["token"]
+    ref_code = r1.json()["user"]["referral_code"]
+    assert r1.json()["user"]["bonus_points"] == 50
+
+    # Register invited friend
+    r2 = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Мария Друг",
+            "email": "friend1@example.ru",
+            "password": "password1",
+            "consent_pdn": True,
+            "referral_code": ref_code,
+        },
+    )
+    assert r2.status_code == 200
+    t2 = r2.json()["token"]
+    assert r2.json()["user"]["bonus_points"] == 50
+
+    # Anti-self-referral check on order promo
+    self_promo = client.post(
+        "/api/orders",
+        headers=_auth(t2),
+        json={"tariff_code": "math_1m", "promo_code": r2.json()["user"]["referral_code"], "payment_method": "sbp"},
+    )
+    assert self_promo.status_code == 400
+
+    # Friend buys math_1m using max bonus points (>20% requested, capped at 20% = 178)
+    order_r = client.post(
+        "/api/orders",
+        headers=_auth(t2),
+        json={"tariff_code": "math_1m", "use_bonus_points": 500, "payment_method": "sbp"},
+    )
+    assert order_r.status_code == 200
+    order = order_r.json()["order"]
+    assert order["bonus_used"] == 50  # only has 50 points, capped <= 178
+    assert order["final_price_rub"] == 840
+
+    confirm_r = client.post(f"/api/orders/{order['id']}/confirm-demo", headers=_auth(t2))
+    assert confirm_r.status_code == 200
+    assert confirm_r.json()["order"]["status"] == "paid"
+    assert confirm_r.json()["receipt_demo"]["fiscal_mode"] == "54-FZ-DEMO"
+
+    # Friend: 50 - 50 + 30 (sbp) + 150 (referral) = 180
+    me2 = client.get("/api/auth/me", headers=_auth(t2)).json()
+    assert me2["user"]["bonus_points"] == 180
+    assert me2["subscription"]["tariff_code"] == "math_1m"
+
+    # Referrer: 50 + 150 = 200
+    gam1 = client.get("/api/gamification", headers=_auth(t1)).json()
+    assert gam1["bonus_points"] == 200
+    assert gam1["referral"]["paid_count"] == 1
+    assert gam1["referral"]["earned_points"] == 150
+
+    # Cancel renew
+    cancel_r = client.post(f"/api/orders/{order['id']}/cancel-renew", headers=_auth(t2))
+    assert cancel_r.status_code == 200
+    assert cancel_r.json()["order"]["auto_renew"] is False
+
+
+def test_student_learning_flow(client: TestClient):
+    login = client.post("/api/auth/demo-login", json={"role": "student"})
+    assert login.status_code == 200
+    token = login.json()["token"]
+    headers = _auth(token)
+
+    # Dashboard & topics
+    dash = client.get("/api/dashboard", headers=headers)
+    assert dash.status_code == 200
+    assert "predicted_scores" in dash.json()["stats"]
+
+    topics = client.get("/api/topics", headers=headers).json()
+    assert len(topics) == 4
+
+    detail = client.get("/api/topics/math-2", headers=headers).json()
+    assert len(detail["lecture"]["segments"]) == 3
+    assert detail["task_counts"]["1"] >= 4
+    assert detail["task_counts"]["2"] >= 3
+    assert detail["task_counts"]["3"] >= 2
+
+    # Lecture complete awards +25 once
+    lc1 = client.post("/api/topics/math-2/lecture-complete", headers=headers).json()
+    assert lc1["bonus_awarded"] == 25
+    lc2 = client.post("/api/topics/math-2/lecture-complete", headers=headers).json()
+    assert lc2["bonus_awarded"] == 0
+
+    # Tasks endpoint hides answers
+    tasks = client.get("/api/tasks?topic_id=math-1", headers=headers).json()
+    assert len(tasks) >= 12
+    for t in tasks:
+        assert "answer" not in t
+        assert "solution_md" not in t
+
+    # Hint endpoint
+    task_id = tasks[0]["id"]
+    h = client.post(f"/api/tasks/{task_id}/hint", json={"step": 1}).json()
+    assert h["step"] == 1
+    assert h["total_hints"] == 3
+
+    # Test endpoint returns exactly 9 tasks in 4/3/2 difficulty split
+    test_data = client.get("/api/topics/inf-1/test").json()
+    assert len(test_data["tasks"]) == 9
+    assert [t["difficulty"] for t in test_data["tasks"]] == [1, 1, 1, 1, 2, 2, 2, 3, 3]
+
+    # Submit wrong answers -> fails and resets review interval to 1 day
+    sub_fail = client.post(
+        "/api/topics/inf-1/test/submit",
+        headers=headers,
+        json={"answers": [{"task_id": t["id"], "answer": "999999"} for t in test_data["tasks"]]},
+    ).json()
+    assert sub_fail["passed"] is False
+    assert sub_fail["total"] == 9
+    assert sub_fail["next_review_days"] == 1
+
+
+def test_tutor_cheatsheet_filter_and_faq_cache(client: TestClient):
+    token = client.post("/api/auth/demo-login", json={"role": "student"}).json()["token"]
+    headers = _auth(token)
+
+    # Cheatsheet blocked
+    ch = client.post(
+        "/api/tutor/chat",
+        headers=headers,
+        json={"subject": "math", "message": "Дай шпаргалку и просто ответ чтобы списать"},
+    ).json()
+    assert ch["blocked_cheatsheet"] is True
+    assert ch["mascot"] == "pifagor"
+
+    # Segment FAQ cache hit
+    faq = client.post(
+        "/api/tutor/chat",
+        headers=headers,
+        json={
+            "subject": "math",
+            "topic_id": "math-1",
+            "lecture_segment_id": "math-1-s1",
+            "message": "Почему (-7)² это +49, а не -49?",
+        },
+    ).json()
+    assert faq["cache_hit"] is True
+    assert "49" in faq["reply"]
+
+    hist = client.get("/api/tutor/history?subject=math", headers=headers).json()
+    assert len(hist["messages"]) >= 4
+
+
+def test_parent_privacy_and_admin_endpoints(client: TestClient):
+    parent_token = client.post("/api/auth/demo-login", json={"role": "parent"}).json()["token"]
+    children = client.get("/api/parent/children", headers=_auth(parent_token)).json()["children"]
+    assert len(children) >= 1
+    assert "weekly_report" in children[0]
+    assert "messages" not in children[0]
+    assert "tutor_messages" not in children[0]
+
+    # Student cannot access admin
+    student_token = client.post("/api/auth/demo-login", json={"role": "student"}).json()["token"]
+    forbidden = client.get("/api/admin/overview", headers=_auth(student_token))
+    assert forbidden.status_code == 403
+
+    # Admin can access overview, tasks, generate, patch, leads
+    admin_token = client.post("/api/auth/demo-login", json={"role": "admin"}).json()["token"]
+    adm_h = _auth(admin_token)
+
+    ov = client.get("/api/admin/overview", headers=adm_h)
+    assert ov.status_code == 200
+    assert ov.json()["tasks_total"] >= 48
+
+    gen = client.post("/api/admin/tasks/generate", headers=adm_h, json={"subject": "math", "count_per_topic": 3})
+    assert gen.status_code == 200
+    assert gen.json()["created_count"] >= 6
+
+    created_id = gen.json()["tasks"][0]["id"]
+    patched = client.patch(
+        f"/api/admin/tasks/{created_id}",
+        headers=adm_h,
+        json={"is_active": False, "source": "methodist"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["task"]["is_active"] is False
+    assert patched.json()["task"]["source"] == "methodist"
+
+    leads = client.get("/api/admin/leads", headers=adm_h)
+    assert leads.status_code == 200
+    assert len(leads.json()) >= 1

@@ -1,0 +1,414 @@
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+import httpx
+
+from app.config import settings
+from app.lectures import find_segment_faq
+from app.security import anonymize_text
+
+logger = logging.getLogger(__name__)
+
+MASCOT_META = {
+    "math": {
+        "mascot": "pifagor",
+        "mascot_name": "Кот Пифагор",
+        "system_prompt": (
+            "Ты — Кот Пифагор («Пиф»), ИИ-репетитор платформы «без Шпор» по математике для ЕГЭ и ОГЭ. "
+            "Объясняй на «ты», спокойно и дружелюбно, короткими шагами без воды. "
+            "Никогда не давай готовое решение с первой просьбы: задавай наводящий вопрос -> давай ступенчатую подсказку -> "
+            "разбирай ошибку, если ученик прислал попытку. Всегда напоминай про ОДЗ и проверку знаков. "
+            "Шпаргалки и ответы «просто чтобы списать» не выдавай: объясняй, что краткая памятка откроется только перед самим экзаменом."
+        ),
+        "cheatsheet_refusals": [
+            "Мяу, без шпор! Списать я не дам — зато за пару минут разберём так, что формула сама запомнится. Краткую памятку откроем только перед самим экзаменом. Скажи, на каком шаге застрял?",
+            "Шпаргалки в портфель не кладём, у меня лапки только для чертежей и честных решений. Давай начнём с первого шага: что нам известно из условия?",
+        ],
+    },
+    "inf": {
+        "mascot": "bayt",
+        "mascot_name": "Бобёр Байт",
+        "system_prompt": (
+            "Ты — Бобёр Байт, ИИ-репетитор платформы «без Шпор» по информатике для ЕГЭ и ОГЭ. "
+            "Объясняй на «ты», бодро и структурированно, через простые алгоритмы и короткие примеры Python. "
+            "Не выдавай готовый ответ или целиком решённую программу без попытки ученика: сначала наводящий вопрос, "
+            "подсказка или трассировка, затем разбор ошибки. Обязательно предупреждай про границы range(), // и %. "
+            "Шпаргалки и готовые «ответы для списывания» не выдавай — напоминай, что краткую памятку откроем только перед самим экзаменом."
+        ),
+        "cheatsheet_refusals": [
+            "Стоп-кран! Плотина из шпор на экзамене протекает — не выдаю. Краткая памятка откроется только перед самим ЕГЭ/ОГЭ. Лучше покажи свой код или идею, и разберёмся вместе!",
+            "Готовый ответ без попытки — как программа без тестов: красиво, но бесполезно. Давай пройдёмся по шагам: какие входные данные у задачи?",
+        ],
+    },
+}
+
+_CHEATSHEET_PATTERNS = [
+    r"шпаргалк",
+    r"шпор[аыуеой]",
+    r"списать",
+    r"скинь\s+ответ",
+    r"дай\s+готов\w*\s+ответ",
+    r"просто\s+ответ",
+    r"скажи\s+ответ",
+    r"реши\s+за\s+меня",
+    r"готово[ея]\s+решени",
+    r"слив\w*\s+(?:егэ|огэ|ким)",
+    r"ответы\s+на\s+(?:егэ|огэ)",
+    r"cheat\s*sheet",
+]
+_CHEATSHEET_RE = re.compile("|".join(_CHEATSHEET_PATTERNS), re.IGNORECASE)
+
+_HUMAN_PATTERNS = [
+    r"оператор",
+    r"человек",
+    r"поддержк",
+    r"менеджер",
+    r"живой\s+специалист",
+    r"позвать\s+",
+    r"связаться",
+    r"жалоб",
+    r"не\s+помог",
+]
+_HUMAN_RE = re.compile("|".join(_HUMAN_PATTERNS), re.IGNORECASE)
+
+
+def is_cheatsheet_request(message: str) -> bool:
+    return bool(_CHEATSHEET_RE.search(message or ""))
+
+
+def wants_human_operator(message: str) -> bool:
+    return bool(_HUMAN_RE.search(message or ""))
+
+
+def _call_openai_compat(
+    base_url: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+) -> str | None:
+    if not (base_url and api_key and model):
+        return None
+    url = base_url.rstrip("/")
+    if not url.endswith("/chat/completions"):
+        url = f"{url}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": 0.4,
+        "max_tokens": 450,
+    }
+    try:
+        with httpx.Client(timeout=settings.LLM_TIMEOUT_SEC) as client:
+            resp = client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            return data["choices"][0]["message"]["content"].strip()
+    except Exception as exc:
+        logger.warning("LLM provider call failed (%s): %s", base_url, exc)
+        return None
+
+
+def _builtin_mascot_reply(
+    subject: str,
+    message: str,
+    topic_id: str | None = None,
+    task_statement: str | None = None,
+    lite_mode: bool = False,
+) -> str:
+    text = (message or "").lower()
+    if subject == "math":
+        if "виет" in text:
+            return (
+                "Хороший вопрос! В приведённом уравнении `x² + bx + c = 0` по теореме Виета:\n"
+                "• сумма корней `x₁ + x₂ = −b` (знак меняем!),\n"
+                "• произведение `x₁ · x₂ = c` (знак оставляем).\n"
+                "Напиши, какое у тебя уравнение или какая пара множителей получилась — проверим знаки вместе."
+            )
+        if "дискриминант" in text or "квадратн" in text:
+            return (
+                "Двигаемся по шагам:\n"
+                "1) Выпиши коэффициенты `a`, `b`, `c` вместе со знаками.\n"
+                "2) Посчитай `D = b² − 4ac` (помни: `(−b)²` всегда положительно!).\n"
+                "3) Сверь, не потерян ли минус в `−b ± √D`.\n"
+                "Пришли свои значения `a, b, c` — подскажу, всё ли сходится."
+            )
+        if "производн" in text or "экстрем" in text or "максим" in text or "миним" in text:
+            return (
+                "Отлично, держим алгоритм:\n"
+                "1) Находим `y'` по правилу `(xⁿ)' = n·xⁿ⁻¹`, константа даёт `0`.\n"
+                "2) Решаем `y' = 0` и наносим корни на прямую.\n"
+                "3) Смотрим знаки: `+ → −` это максимум, `− → +` это минимум.\n"
+                "Подскажи: ты ищешь саму **точку** (x) или **значение функции** (y) на отрезке?"
+            )
+        if "одз" in text or "знак" in text:
+            return (
+                "Мяу, похвально, что вспоминаешь про ОДЗ и знаки! "
+                "Проверь знаменатели (`≠ 0`), корни (`≥ 0`) и то, какой знак стоит перед `b` и `c`. "
+                "Напиши свой шаг — сверю логику."
+            )
+        if task_statement:
+            short = task_statement[:140].replace("\n", " ")
+            return (
+                f"Смотрю на задачу: «{short}...»\n"
+                "Давай начнём с первого шага без спешки: выпиши, что дано, и какую формулу логично применить первой. "
+                "Если есть своя попытка — скинь её, я разберу, где всё ок, а где спряталась ловушка!"
+            )
+        if lite_mode:
+            return (
+                "Работаю в лёгком режиме (квота основного диалога на этот месяц исчерпана, но учёба продолжается!). "
+                "Сформулируй свой шаг короче: уравнение, формулу или число, в котором сомневаешься — подскажу направление."
+            )
+        return (
+            "Мяу! Я на связи. Чтобы разобрать честно и без шпор, напиши:\n"
+            "• какая тема или условие задачи;\n"
+            "• что ты уже попробовал сделать.\n"
+            "Я дам наводящий вопрос и доведу до правильного решения!"
+        )
+
+    # informatics — Бобёр Байт
+    if "range" in text or "цикл" in text or "for" in text:
+        return (
+            "Осторожно с плотиной `range(start, stop, step)`!\n"
+            "Главное правило: число `stop` **НЕ включается**.\n"
+            "Выпиши первые 3 значения `i` и последнее значение строго перед `stop`. "
+            "Пришли свой кусок кода или трассировку — проверим границы вместе!"
+        )
+    if "while" in text or "//" in text or "%" in text or "остаток" in text:
+        return (
+            "Помни связку в Python:\n"
+            "• `//` — целочисленное деление (дробь отбрасывается),\n"
+            "• `%` — остаток от деления.\n"
+            "В `while x > 0: x //= d` обязательно доведи трассировку до `x = 0` — шаг `1 // d = 0` тоже считается! "
+            "На каком значении `x` остановился?"
+        )
+    if "систем" in text or "двоич" in text or "перев" in text or "16" in text or "14" in text:
+        return (
+            "Проверяем базу:\n"
+            "• из 10-ричной в систему `b`: делим на `b`, остатки читаем **снизу вверх**;\n"
+            "• обратно в 10-ричную: нумеруем разряды справа с **нуля** и умножаем на `b^позиция`.\n"
+            "Для проверки в Python пригодятся `bin()`, `int('...', base)`. Покажи свой первый шаг!"
+        )
+    if task_statement:
+        short = task_statement[:140].replace("\n", " ")
+        return (
+            f"Смотрю на условие: «{short}...»\n"
+            "Начни с мини-таблицы трассировки: выпиши стартовые значения переменных и первые 2–3 итерации. "
+            "Напиши, что у тебя получилось — разберём без готового ответа в лоб!"
+        )
+    if lite_mode:
+        return (
+            "Включён экономный режим (основная квота сообщений за месяц использована, но я всё равно помогаю!). "
+            "Укажи, какая конструкция вызвала вопрос: `range()`, `%`, `//`, `while` или перевод систем счисления."
+        )
+    return (
+        "Привет от Бобра Байта! Скидывай условие, свой код или шаг трассировки — "
+        "разберёмся с алгоритмом, границами `range()` и тестами крепче плотины!"
+    )
+
+
+def ask_mascot(
+    subject: str,
+    message: str,
+    topic_id: str | None = None,
+    task_statement: str | None = None,
+    lecture_segment_id: str | None = None,
+    lite_mode: bool = False,
+) -> dict[str, Any]:
+    subj = subject if subject in MASCOT_META else "math"
+    meta = MASCOT_META[subj]
+
+    # 1. Policy check: No cheatsheets!
+    if is_cheatsheet_request(message):
+        refusal = meta["cheatsheet_refusals"][len(message) % len(meta["cheatsheet_refusals"])]
+        return {
+            "mascot": meta["mascot"],
+            "mascot_name": meta["mascot_name"],
+            "reply": refusal,
+            "cache_hit": False,
+            "blocked_cheatsheet": True,
+            "lite_mode": lite_mode,
+        }
+
+    # 2. Level-0 FAQ cache for lecture segment
+    faq_answer = find_segment_faq(topic_id, lecture_segment_id, message)
+    if faq_answer:
+        return {
+            "mascot": meta["mascot"],
+            "mascot_name": meta["mascot_name"],
+            "reply": faq_answer,
+            "cache_hit": True,
+            "blocked_cheatsheet": False,
+            "lite_mode": lite_mode,
+        }
+
+    # 3. Anonymize before any external LLM call (152-FZ)
+    safe_msg = anonymize_text(message)
+    safe_task = anonymize_text(task_statement or "")
+    user_prompt = safe_msg if not safe_task else f"Контекст задачи: {safe_task}\n\nВопрос ученика: {safe_msg}"
+
+    # 4. LLM Gateway with failover (skip primary heavy model if lite_mode and fallback is set)
+    llm_reply: str | None = None
+    if lite_mode and settings.LLM_FALLBACK_BASE_URL and settings.LLM_FALLBACK_API_KEY:
+        llm_reply = _call_openai_compat(
+            settings.LLM_FALLBACK_BASE_URL,
+            settings.LLM_FALLBACK_API_KEY,
+            settings.LLM_FALLBACK_MODEL,
+            meta["system_prompt"],
+            user_prompt,
+        )
+    else:
+        llm_reply = _call_openai_compat(
+            settings.LLM_BASE_URL,
+            settings.LLM_API_KEY,
+            settings.LLM_MODEL,
+            meta["system_prompt"],
+            user_prompt,
+        )
+        if not llm_reply and settings.LLM_FALLBACK_BASE_URL:
+            llm_reply = _call_openai_compat(
+                settings.LLM_FALLBACK_BASE_URL,
+                settings.LLM_FALLBACK_API_KEY,
+                settings.LLM_FALLBACK_MODEL,
+                meta["system_prompt"],
+                user_prompt,
+            )
+
+    if llm_reply:
+        return {
+            "mascot": meta["mascot"],
+            "mascot_name": meta["mascot_name"],
+            "reply": llm_reply,
+            "cache_hit": False,
+            "blocked_cheatsheet": False,
+            "lite_mode": lite_mode,
+        }
+
+    # 5. Deterministic built-in Russian tutor engine (no API keys needed)
+    return {
+        "mascot": meta["mascot"],
+        "mascot_name": meta["mascot_name"],
+        "reply": _builtin_mascot_reply(
+            subject=subj,
+            message=message,
+            topic_id=topic_id,
+            task_statement=task_statement,
+            lite_mode=lite_mode,
+        ),
+        "cache_hit": False,
+        "blocked_cheatsheet": False,
+        "lite_mode": lite_mode,
+    }
+
+
+def answer_site_assistant(message: str) -> dict[str, Any]:
+    text = (message or "").lower()
+    suggestions = [
+        "Сколько стоит обучение?",
+        "Как работает бесплатный пробный период?",
+        "Как родителю следить за прогрессом?",
+        "Позвать оператора",
+    ]
+    if wants_human_operator(text):
+        return {
+            "reply": (
+                "Передал ваш запрос живому оператору! "
+                "Мы ответим на указанный email или контакт в рабочее время. "
+                "Пока ждёте, могу подсказать по тарифам, пробной теме или формату занятий."
+            ),
+            "needs_ticket": True,
+            "suggestions": ["Сколько стоит обучение?", "Какие предметы есть?"],
+        }
+    if any(k in text for k in ["цен", "стои", "тариф", "оплат", "подпис", "рубл", "сбп", "бустер"]):
+        return {
+            "reply": (
+                "Наши тарифы:\n"
+                "• Математика или Информатика — **890 ₽/мес**\n"
+                "• Комбо (Математика + Информатика) — **1 490 ₽/мес**\n"
+                "• 3 месяца комбо (−10%) — **4 020 ₽**, год (−20%) — **14 300 ₽**\n"
+                "• Пакет «Бустер» — **190 ₽** (+30 проверок ч.2 и +30 мин голоса).\n"
+                "При оплате по СБП даём +30 бонусов, а бонусами можно оплатить до 20% заказа!"
+            ),
+            "needs_ticket": False,
+            "suggestions": ["Как работает бесплатный пробный период?", "Есть ли скидка для двоих предметов?"],
+        }
+    if any(k in text for k in ["бесплат", "триал", "проб", "демо", "карт"]):
+        return {
+            "reply": (
+                "Пробный доступ работает **без привязки карты**: "
+                "входная диагностика, персональный план, **1 тема целиком** (лекция + задачи + контрольная) "
+                "и **15 сообщений** репетиторам-маскотам — Коту Пифагору и Бобру Байту."
+            ),
+            "needs_ticket": False,
+            "suggestions": ["Сколько стоит обучение?", "Как родителю следить за прогрессом?"],
+        }
+    if any(k in text for k in ["родит", "ребён", "ребен", "отчёт", "отчет", "контрол"]):
+        return {
+            "reply": (
+                "У родителей отдельный кабинет! Привязка по коду приглашения ученика. "
+                "Родитель видит прогресс по темам, точность, слабые места, статус подписки и может оплатить обучение — "
+                "при этом личная переписка ученика с ИИ-репетитором остаётся приватной."
+            ),
+            "needs_ticket": False,
+            "suggestions": ["Безопасность и 152-ФЗ", "Сколько стоит обучение?"],
+        }
+    if any(k in text for k in ["шпор", "шпаргал", "списать"]):
+        return {
+            "reply": (
+                "Мы принципиально работаем **без шпор**: ИИ-репетиторы не выдают готовые ответы для списывания, "
+                "а ведут по шагам с наводящими вопросами и ступенчатыми подсказками. "
+                "Краткая памятка откроется только непосредственно перед экзаменом!"
+            ),
+            "needs_ticket": False,
+            "suggestions": ["Какие предметы есть?", "Сколько стоит обучение?"],
+        }
+    if any(k in text for k in ["152", "данн", "безопас", "соглас", "пдн", "конфиденц"]):
+        return {
+            "reply": (
+                "Мы соблюдаем 152-ФЗ: данные хранятся на серверах в РФ, при регистрации требуется согласие на обработку ПДн, "
+                "а перед любым обращением к внешним LLM ФИО, email и телефоны автоматически обезличиваются."
+            ),
+            "needs_ticket": False,
+            "suggestions": ["Как родителю следить за прогрессом?", "Позвать оператора"],
+        }
+    if any(k in text for k in ["предмет", "математ", "информат", "егэ", "огэ", "пифагор", "байт"]):
+        return {
+            "reply": (
+                "Сейчас доступны **Математика** (ЕГЭ профиль/база и ОГЭ — Кот Пифагор) "
+                "и **Информатика** (ЕГЭ и ОГЭ — Бобёр Байт). "
+                "В каждой теме: интерактивная лекция, тренажёр с 3 подсказками, контрольная из 9 задач и интервальное повторение."
+            ),
+            "needs_ticket": False,
+            "suggestions": ["Как работает бесплатный пробный период?", "Сколько стоит обучение?"],
+        }
+    if any(k in text for k in ["бонус", "реферал", "друг", "промо", "скидк"]):
+        return {
+            "reply": (
+                "Бонусная программа:\n"
+                "• +50 за регистрацию, +25 за лекцию, +5 за задачу без подсказок, +40 за сданную контрольную;\n"
+                "• +30 за оплату через СБП;\n"
+                "• Пригласи друга: +150 бонусов тебе и +150 другу после его первой оплаты.\n"
+                "Бонусами можно оплатить до 20% стоимости тарифа."
+            ),
+            "needs_ticket": False,
+            "suggestions": ["Сколько стоит обучение?", "Позвать оператора"],
+        }
+    return {
+        "reply": (
+            "Привет! Я помощник платформы «без Шпор» — подскажу по тарифам, "
+            "пробному доступу, кабинету родителя и предметам (математика и информатика ЕГЭ/ОГЭ). "
+            "Если нужен человек, просто напишите «Позвать оператора»."
+        ),
+        "needs_ticket": False,
+        "suggestions": suggestions,
+    }

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Кабинет — без Шпор</title>
+<meta name="description" content="Личный кабинет ИИ-школы «без Шпор»: интерактивные лекции с Котом Пифагором и Бобром Байтом, контрольные, банк заданий, успеваемость и подписка.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23315CFF'/%3E%3Cpath d='M36 10L18 36h12l-2 18 18-26H34z' fill='%23C5F467'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<div class="app-bg" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+<div id="app" class="app-root">
+  <div class="boot-loader">
+    <div class="boot-logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
+    </div>
+    <p>Загружаем кабинет «без Шпор»…</p>
+  </div>
+</div>
+
+<!-- Floating Site Assistant -->
+<button type="button" id="assistant-fab" class="assistant-fab" aria-label="Помощник по сайту" title="Помощник по сайту">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
+  <span class="assistant-fab-dot" aria-hidden="true"></span>
+  <span class="assistant-fab-label">Помощник</span>
+</button>
+<div id="assistant-panel" class="assistant-panel" hidden aria-label="Помощник по сайту"></div>
+
+<!-- Toast Container -->
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
