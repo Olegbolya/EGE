@@ -53,9 +53,9 @@ try {
              "tar -xzf /tmp/ege-api.tgz -C $opt; rm /tmp/ege-api.tgz; " +
              "chmod +x $opt/scripts/vps-migrate.sh; " +
              "if [ ! -f $opt/.env ]; then " +
-             "  PG=`$(openssl rand -hex 24); JWT=`$(openssl rand -hex 32); " +
-             "  printf 'POSTGRES_USER=ege\nPOSTGRES_DB=ege\nPOSTGRES_PASSWORD=%s\nDATABASE_URL=postgresql+psycopg://ege:%s@db:5432/ege\nJWT_SECRET=%s\nENABLE_DEMO_LOGIN=true\nLLM_BASE_URL=\nLLM_API_KEY=\nLLM_MODEL=\nLLM_FALLBACK_BASE_URL=\nLLM_FALLBACK_API_KEY=\nLLM_FALLBACK_MODEL=\n' \"`$PG\" \"`$PG\" \"`$JWT\" > $opt/.env; " +
-             "  chmod 600 $opt/.env; echo 'Created initial /opt/ege/.env'; " +
+             "PG=`$(openssl rand -hex 24); JWT=`$(openssl rand -hex 32); " +
+             "printf 'POSTGRES_USER=ege\nPOSTGRES_DB=ege\nPOSTGRES_PASSWORD=%s\nDATABASE_URL=postgresql+psycopg://ege:%s@db:5432/ege\nJWT_SECRET=%s\nENABLE_DEMO_LOGIN=true\nLLM_BASE_URL=\nLLM_API_KEY=\nLLM_MODEL=\nLLM_FALLBACK_BASE_URL=\nLLM_FALLBACK_API_KEY=\nLLM_FALLBACK_MODEL=\n' `$PG `$PG `$JWT > $opt/.env; " +
+             "chmod 600 $opt/.env; echo 'Created initial /opt/ege/.env'; " +
              "fi; " +
              "sudo cp $opt/deploy/nginx/ege.conf /etc/nginx/conf.d/ege.conf; " +
              "sudo nginx -t && sudo systemctl reload nginx; " +
