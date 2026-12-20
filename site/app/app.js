@@ -3651,7 +3651,7 @@ function renderProgressTab() {
               <div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                   <span class="chip chip-lime">🚀 Симулятор · ${esc(s.subject_label || subjLabel(sKey))}</span>
-                  ${s.low_confidence ? `<span class="chip chip-amber">Предварительный прогноз (пока ${Number(s.attempts_count || 0)} попыт. — реши ещё задачи для точности)</span>` : ''}
+                  ${s.low_confidence ? `<span class="chip chip-amber" style="white-space:normal;line-height:1.25;max-width:100%">Предварительный прогноз (пока ${Number(s.attempts_count || 0)} попыт. — реши ещё задачи)</span>` : ''}
                 </div>
                 <h3 class="card-title" style="margin-top:8px">${esc(s.summary_text || '')}</h3>
               </div>
