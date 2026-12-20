@@ -142,6 +142,9 @@ const state = {
   lectureMuted: false,
   lectureLoadingAudio: false,
   lectureAutoplayBlocked: false,
+  lectureSubtitles: false,
+  lectureDurations: [],
+  lectureBoardStep: 0,
   mascotState: 'idle',
   qaOpen: false,
   qaAnswer: null,
@@ -640,19 +643,96 @@ function _speakBrowserFallback(clean, onDone) {
   window.speechSynthesis.speak(utter);
 }
 
+function getLectureTimeline() {
+  if (!state.activeTopic) return { durs: [1], offsets: [0], total: 1, segTime: 0, segDur: 1, segPct: 0, globalSec: 0, globalPct: 0 };
+  const segs = getSegments(state.activeTopic);
+  const durs = segs.map((s, i) => {
+    const known = Number(state.lectureDurations[i]);
+    if (Number.isFinite(known) && known > 0.5) return known;
+    return Math.max(6, Math.round(_segSpeechText(s).length / 13.5));
+  });
+  const offsets = [];
+  let total = 0;
+  for (let i = 0; i < durs.length; i++) {
+    offsets.push(total);
+    total += durs[i];
+  }
+  total = Math.max(1, total);
+  const idx = Math.max(0, Math.min(state.activeSegmentIdx, segs.length - 1));
+  const liveDur = currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0.5
+    ? currentAudio.duration
+    : durs[idx];
+  const segTime = currentAudio
+    ? Math.max(0, Math.min(liveDur, currentAudio.currentTime || 0))
+    : Math.max(0, Math.min(liveDur, state.lecturePausedAt || 0));
+  const segPct = liveDur ? Math.max(0, Math.min(100, (segTime / liveDur) * 100)) : 0;
+  const globalSec = Math.max(0, Math.min(total, (offsets[idx] || 0) + segTime));
+  const globalPct = Math.max(0, Math.min(100, (globalSec / total) * 100));
+  return { durs, offsets, total, segTime, segDur: liveDur, segPct, globalSec, globalPct };
+}
+
+function updateBoardStepDOM(stepIdx) {
+  const board = document.getElementById('lecture-visual-board');
+  if (!board) return;
+  const lines = board.querySelectorAll('.vb-line');
+  const count = lines.length;
+  const focusIdx = count > 0 ? Math.min(count - 1, Math.floor((stepIdx / 3) * count)) : 0;
+  board.dataset.step = String(stepIdx);
+  board.dataset.focus = String(focusIdx);
+  lines.forEach((el, i) => {
+    el.classList.toggle('is-focus', i === focusIdx);
+    el.classList.toggle('is-done', i < focusIdx);
+  });
+  const dots = board.querySelectorAll('[data-vb-step]');
+  dots.forEach((d) => {
+    d.classList.toggle('on', Number(d.getAttribute('data-vb-step')) === stepIdx);
+  });
+  const arrow = board.querySelector('.vb-arrow-wrap');
+  const targetLine = lines[focusIdx];
+  if (arrow && targetLine) {
+    const top = targetLine.offsetTop + (targetLine.offsetHeight / 2) - 18;
+    arrow.style.transform = `translateY(${Math.max(0, top)}px)`;
+  }
+  const callout = document.getElementById('vb-callout-text');
+  const tips = board.dataset.tips ? JSON.parse(board.dataset.tips) : [];
+  if (callout && tips[stepIdx]) {
+    callout.textContent = tips[stepIdx];
+  }
+}
+
 function updateLectureProgressDOM() {
-  if (!currentAudio) return;
-  const dur = Number.isFinite(currentAudio.duration) && currentAudio.duration > 0 ? currentAudio.duration : 0;
-  const cur = currentAudio.currentTime || 0;
-  const pct = dur ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+  if (!state.activeTopic) return;
+  const tl = getLectureTimeline();
   const seekEl = document.getElementById('lec-seek');
   const curEl = document.getElementById('lec-time-cur');
   const durEl = document.getElementById('lec-time-dur');
-  const fillEl = document.getElementById('lec-active-fill');
-  if (seekEl) seekEl.value = pct.toFixed(1);
-  if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
-  if (curEl) curEl.textContent = _fmtTime(cur);
-  if (durEl) durEl.textContent = _fmtTime(dur);
+  if (seekEl) {
+    seekEl.value = tl.globalPct.toFixed(2);
+    seekEl.style.setProperty('--seek-pct', `${tl.globalPct.toFixed(2)}%`);
+  }
+  if (curEl) curEl.textContent = _fmtTime(tl.globalSec);
+  if (durEl) durEl.textContent = _fmtTime(tl.total);
+
+  const segs = getSegments(state.activeTopic);
+  const idx = Math.max(0, Math.min(state.activeSegmentIdx, segs.length - 1));
+  const chapters = document.querySelectorAll('.yt-chapter');
+  chapters.forEach((ch, i) => {
+    const fill = ch.querySelector('.yt-ch-fill');
+    ch.style.flexGrow = String(Math.max(1, Math.round(tl.durs[i] || 10)));
+    ch.classList.toggle('active', i === idx);
+    ch.classList.toggle('done', i < idx);
+    if (fill) {
+      fill.style.width = i < idx ? '100%' : i === idx ? `${tl.segPct.toFixed(2)}%` : '0%';
+    }
+  });
+
+  if (currentAudio && !currentAudio.paused) {
+    const nextStep = Math.min(2, Math.floor((tl.segPct / 100) * 3));
+    if (nextStep !== state.lectureBoardStep) {
+      state.lectureBoardStep = nextStep;
+      updateBoardStepDOM(nextStep);
+    }
+  }
 }
 
 function _handleSegmentEnded(idx) {
@@ -711,6 +791,7 @@ async function playSegment(idx, resumeSec = 0) {
   state.lectureLoadingAudio = true;
   state.lecturePlaying = true;
   state.speaking = false;
+  state.lectureBoardStep = 0;
   state.mascotState = 'thinking';
   render();
 
@@ -748,10 +829,14 @@ async function playSegment(idx, resumeSec = 0) {
 
   audio.onloadedmetadata = () => {
     if (currentAudio !== audio) return;
+    if (Number.isFinite(audio.duration) && audio.duration > 0.5) {
+      state.lectureDurations[clamped] = audio.duration;
+    }
     if (resumeSec > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
       audio.currentTime = Math.min(resumeSec, Math.max(0, audio.duration - 0.3));
     }
     updateLectureProgressDOM();
+    updateBoardStepDOM(state.lectureBoardStep);
   };
   audio.ontimeupdate = () => {
     if (currentAudio !== audio) return;
@@ -849,34 +934,38 @@ async function resumeLecture() {
   await playSegment(state.activeSegmentIdx, state.lecturePausedAt || 0);
 }
 
-function seekLectureBy(deltaSec) {
+function seekLectureToGlobalSec(targetSec) {
   if (!state.activeTopic) return;
-  if (currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0) {
-    if (deltaSec < 0 && (currentAudio.currentTime || 0) < 2.5 && state.activeSegmentIdx > 0) {
-      playSegment(state.activeSegmentIdx - 1, 0);
-      return;
-    }
-    const next = Math.max(0, Math.min(currentAudio.duration, (currentAudio.currentTime || 0) + deltaSec));
-    currentAudio.currentTime = next;
-    state.lecturePausedAt = next;
+  const tl = getLectureTimeline();
+  const clamped = Math.max(0, Math.min(tl.total - 0.15, Number(targetSec) || 0));
+  let targetIdx = 0;
+  for (let i = 0; i < tl.offsets.length; i++) {
+    if (clamped >= tl.offsets[i]) targetIdx = i;
+  }
+  const offsetInSeg = Math.max(0, clamped - (tl.offsets[targetIdx] || 0));
+  if (targetIdx === state.activeSegmentIdx && currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0) {
+    currentAudio.currentTime = Math.min(offsetInSeg, Math.max(0, currentAudio.duration - 0.15));
+    state.lecturePausedAt = currentAudio.currentTime;
+    const step = Math.min(2, Math.floor((currentAudio.currentTime / currentAudio.duration) * 3));
+    state.lectureBoardStep = step;
     updateLectureProgressDOM();
-  } else if (deltaSec < 0 && state.activeSegmentIdx > 0) {
-    playSegment(state.activeSegmentIdx - 1, 0);
-  } else if (deltaSec > 0) {
-    const segs = getSegments(state.activeTopic);
-    if (state.activeSegmentIdx + 1 < segs.length) {
-      playSegment(state.activeSegmentIdx + 1, 0);
-    }
+    updateBoardStepDOM(step);
+  } else {
+    playSegment(targetIdx, offsetInSeg);
   }
 }
 
+function seekLectureBy(deltaSec) {
+  if (!state.activeTopic) return;
+  const tl = getLectureTimeline();
+  seekLectureToGlobalSec(tl.globalSec + deltaSec);
+}
+
 function seekLectureToPct(pct) {
-  if (!currentAudio || !Number.isFinite(currentAudio.duration) || currentAudio.duration <= 0) return;
+  if (!state.activeTopic) return;
+  const tl = getLectureTimeline();
   const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-  const next = (clamped / 100) * currentAudio.duration;
-  currentAudio.currentTime = next;
-  state.lecturePausedAt = next;
-  updateLectureProgressDOM();
+  seekLectureToGlobalSec((clamped / 100) * tl.total);
 }
 
 async function speakQaText(text) {
@@ -919,7 +1008,7 @@ function updateMascotDOM() {
   const statusEl = document.getElementById('lec-status-pill');
   if (wrap && state.activeTopic) {
     const kind = isInf(state.activeTopic.subject) ? 'bayt' : 'pifagor';
-    wrap.innerHTML = mascotSVG(kind, state.mascotState, 96);
+    wrap.innerHTML = mascotSVG(kind, state.mascotState, 120);
   }
   if (eq) eq.classList.toggle('on', state.speaking);
   if (playBtn) {
@@ -1496,7 +1585,11 @@ async function openTopicLecture(topicId) {
     state.tab = 'lectures';
     state.lectureFinished = false;
     state.lecturePausedAt = 0;
+    state.lectureBoardStep = 0;
     state.lectureAutoplayBlocked = false;
+    state.lectureDurations = (state.activeTopic.segments || []).map((s) =>
+      Math.max(6, Math.round(_segSpeechText(s).length / 13.5))
+    );
     render();
     playSegment(0, 0);
   } catch (err) {
@@ -2055,6 +2148,165 @@ function getSegments(topic) {
   }];
 }
 
+function _highlightCodeLine(raw) {
+  let s = esc(raw);
+  s = s.replace(/\b(from|import|def|return|for|while|if|elif|else|in|and|or|not|pass|range|print|len|sum|min|max|any|all|lru_cache|int|bin|hex|float|str|list|set|dict)\b/g, '<span class="vb-kw">$1</span>');
+  s = s.replace(/(\/\/|%|==|!=|&lt;=|&gt;=|⇒|→)/g, '<span class="vb-op">$1</span>');
+  return s;
+}
+
+function _highlightMathLine(raw) {
+  let s = esc(raw);
+  s = s.replace(/(D\s*=|ОДЗ:|x₁,₂|x₁|x₂|Sₙ|aₙ|bₙ|P\([^)]+\))/g, '<span class="vb-hi">$1</span>');
+  s = s.replace(/(≠|≤|≥|⇒|→|⇔|±|√|π)/g, '<span class="vb-op">$1</span>');
+  return s;
+}
+
+function _renderBoardMiniDiagram(seg, topic, inf) {
+  const txt = `${topic?.id || ''} ${seg?.title || ''} ${seg?.formula_or_code || ''}`.toLowerCase();
+  if (inf) {
+    if (txt.includes('граф') || txt.includes('путь') || txt.includes('дейкстр') || txt.includes('dag')) {
+      return `<svg class="vb-mini-svg" viewBox="0 0 110 76" aria-hidden="true">
+        <path d="M18 38 L52 16 L92 38 L52 60 Z" fill="none" stroke="rgba(197,244,103,.38)" stroke-width="2"/>
+        <path d="M18 38 L52 60" stroke="#12B886" stroke-width="2.6"/>
+        <path d="M52 60 L92 38" stroke="#C5F467" stroke-width="2.6" stroke-dasharray="4 3"/>
+        <circle cx="18" cy="38" r="8" fill="#7054F6" stroke="#fff" stroke-width="1.5"/>
+        <circle cx="52" cy="16" r="7" fill="#18224A" stroke="#9AA3CE" stroke-width="1.5"/>
+        <circle cx="52" cy="60" r="7" fill="#12B886" stroke="#fff" stroke-width="1.5"/>
+        <circle cx="92" cy="38" r="8" fill="#C5F467" stroke="#0B1230" stroke-width="1.5"/>
+        <text x="18" y="41" text-anchor="middle" font-size="8" font-weight="800" fill="#fff">A</text>
+        <text x="52" y="19" text-anchor="middle" font-size="7.5" font-weight="800" fill="#D9E0FF">B</text>
+        <text x="52" y="63" text-anchor="middle" font-size="7.5" font-weight="800" fill="#0B1230">C</text>
+        <text x="92" y="41" text-anchor="middle" font-size="8" font-weight="800" fill="#0B1230">F</text>
+      </svg>`;
+    }
+    if (txt.includes('бит') || txt.includes('байт') || txt.includes('кодир') || txt.includes('объём')) {
+      return `<svg class="vb-mini-svg" viewBox="0 0 110 76" aria-hidden="true">
+        ${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<rect x="${9 + i * 11.5}" y="22" width="9.5" height="22" rx="3" fill="${i % 2 === 0 ? '#12B886' : '#7054F6'}" opacity=".88"/><text x="${13.8 + i * 11.5}" y="36" text-anchor="middle" font-family="monospace" font-size="9" font-weight="800" fill="#fff">${i % 3 === 0 ? '1' : '0'}</text>`).join('')}
+        <path d="M10 52h88" stroke="#C5F467" stroke-width="2" stroke-linecap="round"/>
+        <text x="54" y="65" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#C5F467">8 бит = 1 байт</text>
+      </svg>`;
+    }
+    return `<svg class="vb-mini-svg" viewBox="0 0 110 76" aria-hidden="true">
+      <rect x="8" y="14" width="24" height="18" rx="5" fill="#7054F6"/>
+      <rect x="43" y="14" width="24" height="18" rx="5" fill="#12B886"/>
+      <rect x="78" y="14" width="24" height="18" rx="5" fill="#C5F467"/>
+      <text x="20" y="26" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="800" fill="#fff">i=1</text>
+      <text x="55" y="26" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="800" fill="#0B1230">i=2</text>
+      <text x="90" y="26" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="800" fill="#0B1230">i=3</text>
+      <path d="M32 23h9M67 23h9" stroke="#C5F467" stroke-width="2" stroke-linecap="round"/>
+      <path d="M16 48h78M16 58h52" stroke="rgba(255,255,255,.35)" stroke-width="3" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (txt.includes('sin') || txt.includes('cos') || txt.includes('тригон') || txt.includes('окруж')) {
+    return `<svg class="vb-mini-svg" viewBox="0 0 110 76" aria-hidden="true">
+      <line x1="16" y1="38" x2="94" y2="38" stroke="#6E7AAE" stroke-width="1.5"/>
+      <line x1="55" y1="6" x2="55" y2="70" stroke="#6E7AAE" stroke-width="1.5"/>
+      <circle cx="55" cy="38" r="24" fill="none" stroke="#3C68FF" stroke-width="2.4"/>
+      <line x1="55" y1="38" x2="73" y2="22" stroke="#C5F467" stroke-width="2.6"/>
+      <circle cx="73" cy="22" r="4" fill="#C5F467"/>
+      <line x1="73" y1="22" x2="73" y2="38" stroke="#FF9E64" stroke-width="1.8" stroke-dasharray="3 2"/>
+      <text x="80" y="20" font-size="8.5" font-weight="800" fill="#C5F467">α</text>
+    </svg>`;
+  }
+  if (txt.includes('куб') || txt.includes('призм') || txt.includes('пирам') || txt.includes('треуг') || txt.includes('пифагор')) {
+    return `<svg class="vb-mini-svg" viewBox="0 0 110 76" aria-hidden="true">
+      <polygon points="22,60 88,60 22,16" fill="rgba(49,92,255,.22)" stroke="#7EA4FF" stroke-width="2.4" stroke-linejoin="round"/>
+      <rect x="22" y="50" width="10" height="10" fill="none" stroke="#C5F467" stroke-width="2"/>
+      <text x="12" y="42" font-size="9" font-weight="800" fill="#C5F467">a</text>
+      <text x="53" y="72" font-size="9" font-weight="800" fill="#C5F467">b</text>
+      <text x="59" y="34" font-size="9" font-weight="800" fill="#FF9E64">c</text>
+    </svg>`;
+  }
+  return `<svg class="vb-mini-svg" viewBox="0 0 110 76" aria-hidden="true">
+    <line x1="12" y1="54" x2="98" y2="54" stroke="#6E7AAE" stroke-width="1.5"/>
+    <line x1="55" y1="8" x2="55" y2="68" stroke="#6E7AAE" stroke-width="1.5"/>
+    <path d="M20 12 Q55 86 90 12" fill="none" stroke="#C5F467" stroke-width="2.8" stroke-linecap="round"/>
+    <circle cx="34" cy="54" r="3.8" fill="#FF9E64"/>
+    <circle cx="76" cy="54" r="3.8" fill="#FF9E64"/>
+    <text x="34" y="66" text-anchor="middle" font-size="8" font-weight="700" fill="#FF9E64">x₁</text>
+    <text x="76" y="66" text-anchor="middle" font-size="8" font-weight="700" fill="#FF9E64">x₂</text>
+  </svg>`;
+}
+
+function _buildBoardTips(seg, inf) {
+  const txt = `${seg?.title || ''} ${seg?.formula_or_code || ''} ${seg?.speech || ''}`.toLowerCase();
+  const tips = [];
+  if (inf) {
+    if (txt.includes('range')) tips.push('Следи за правой границей range() — она НЕ включается!');
+    if (txt.includes('//') || txt.includes('%')) tips.push('// даёт целую часть, % — остаток от деления');
+    if (txt.includes('lru_cache')) tips.push('@lru_cache запоминает позиции и мгновенно решает №19–21');
+    if (txt.includes('dp') || txt.includes('стрел')) tips.push('Складывай значения всех входящих в вершину стрелок');
+    if (txt.includes('бит') || txt.includes('байт') || txt.includes('кодир')) tips.push('1 байт = 8 бит · всегда проверяй единицы измерения');
+    tips.push('Иди по стрелке строка за строкой — проверяй значения переменных');
+    tips.push('Подставь маленький пример, чтобы поймать ошибку на границе');
+    tips.push('Сверь условие вывода: что именно нужно вернуть в ответ');
+  } else {
+    if (txt.includes('дискримин') || txt.includes('d =')) tips.push('Обрати внимание на знак коэффициента b в формуле D = b² − 4ac');
+    if (txt.includes('виет')) tips.push('Сумма корней с противоположным знаком, произведение — как есть');
+    if (txt.includes('одз')) tips.push('Сначала всегда выпиши ОДЗ, и только потом решай уравнение');
+    if (txt.includes('sin') || txt.includes('cos')) tips.push('Обязательно проверь знак функции в заданной четверти');
+    if (txt.includes('k²') || txt.includes('k³') || txt.includes('πr')) tips.push('Следи за степенью: площадь растёт как k², объём как k³');
+    if (txt.includes('прогресс') || txt.includes('n − 1')) tips.push('От первого члена до n-го ровно (n − 1) шаг!');
+    tips.push('Разбери выделенную строку — именно в ней главный приём темы');
+    tips.push('Проверь знаки и коэффициенты перед подстановкой чисел');
+    tips.push('Сверь ответ с вопросом задачи: корень, сумма или длина');
+  }
+  return [tips[0], tips[1], tips[2]];
+}
+
+function renderLectureVisualBoard(seg, topic, stepIdx) {
+  const inf = isInf(topic?.subject);
+  const raw = String(seg?.formula_or_code || seg?.formula || seg?.code || '').trim();
+  let lines = raw ? raw.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0).slice(0, 6) : [];
+  if (!lines.length) {
+    lines = _segSpeechText(seg)
+      .split(/(?<=[.!?])\s+/)
+      .filter(Boolean)
+      .slice(0, 3);
+  }
+  const focusIdx = lines.length ? Math.min(lines.length - 1, Math.floor((stepIdx / 3) * lines.length)) : 0;
+  const tips = _buildBoardTips(seg, inf);
+  const miniSvg = _renderBoardMiniDiagram(seg, topic, inf);
+
+  return `
+    <div class="visual-board ${inf ? 'inf' : ''}" id="lecture-visual-board" data-step="${stepIdx}" data-focus="${focusIdx}" data-tips="${esc(JSON.stringify(tips))}">
+      <div class="vb-head">
+        <span class="vb-badge">${inf ? 'Трассировка и код' : 'Ключевая формула'}</span>
+        ${miniSvg}
+      </div>
+
+      <div class="vb-stage">
+        <div class="vb-arrow-col" aria-hidden="true">
+          <div class="vb-arrow-wrap">
+            <svg viewBox="0 0 44 36" class="vb-arrow-svg">
+              <path d="M2 18 H32" stroke="#C5F467" stroke-width="4" stroke-linecap="round"/>
+              <path d="M24 9 L36 18 L24 27" fill="none" stroke="#C5F467" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="vb-lines ${inf ? 'mono' : ''}">
+          ${lines.map((line, i) => `
+            <div class="vb-line ${i === focusIdx ? 'is-focus' : i < focusIdx ? 'is-done' : ''}" data-vb-line="${i}">
+              ${inf ? `<span class="vb-ln">${i + 1}</span><code>${_highlightCodeLine(line)}</code>` : `<span class="vb-expr">${_highlightMathLine(line)}</span>`}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="vb-footer">
+        <div class="vb-callout">
+          <span class="vb-callout-dot"></span>
+          <span id="vb-callout-text">${esc(tips[stepIdx] || tips[0])}</span>
+        </div>
+        <div class="vb-steps" role="group" aria-label="Акцент на элементе">
+          ${[0, 1, 2].map((s) => `<button type="button" class="vb-step-dot ${s === stepIdx ? 'on' : ''}" data-vb-step="${s}">${s + 1}</button>`).join('')}
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderLecturePlayerView() {
   const topic = state.activeTopic;
   const inf = isInf(topic.subject);
@@ -2068,6 +2320,9 @@ function renderLecturePlayerView() {
   const faqs = seg.faq || seg.faqs || [];
   const check = seg.check || seg.mini_check || null;
   const quad = renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c);
+  const tl = getLectureTimeline();
+  const speechText = _segSpeechText(seg);
+  const stepIdx = Math.max(0, Math.min(2, Number(state.lectureBoardStep) || 0));
 
   const isFs = Boolean(document.fullscreenElement);
   const statusLabel = state.lectureLoadingAudio
@@ -2108,26 +2363,21 @@ function renderLecturePlayerView() {
 
       <div class="cinema-body">
         <div class="cinema-mascot-col">
-          <div id="stage-mascot-slot">${mascotSVG(kind, state.mascotState, 96)}</div>
+          <div id="stage-mascot-slot">${mascotSVG(kind, state.mascotState, 120)}</div>
           <div class="cinema-mascot-name">
             <b>${esc(mascot.name)}</b>
             <span id="stage-eq" class="speech-eq ${state.speaking ? 'on' : ''}"><i></i><i></i><i></i><i></i></span>
           </div>
-          <span class="xs cinema-sub">${inf ? 'Голос: Василий' : 'Голос: Денис'} · ${state.lectureSpeed}×</span>
         </div>
 
         <div class="cinema-content-col">
-          <div class="speech-bubble cinema-subtitles">${esc(seg.speech || seg.text || '')}</div>
-
-          ${(seg.formula_or_code || seg.formula || seg.code || seg.screen) ? `
-            <div class="board-box cinema-board">
-              ${seg.formula_or_code ? (inf ? `<pre class="board-code">${esc(seg.formula_or_code)}</pre>` : `<div class="board-formula" style="white-space:pre-line">${esc(seg.formula_or_code)}</div>`) : ''}
-              ${!seg.formula_or_code && seg.formula ? `<div class="board-formula">${esc(seg.formula)}</div>` : ''}
-              ${!seg.formula_or_code && seg.code ? `<pre class="board-code">${esc(seg.code)}</pre>` : ''}
-            </div>
-          ` : ''}
+          ${renderLectureVisualBoard(seg, topic, stepIdx)}
         </div>
       </div>
+
+      ${state.lectureSubtitles && speechText ? `
+        <div class="yt-captions" id="lec-captions">${esc(speechText)}</div>
+      ` : ''}
 
       ${state.lectureAutoplayBlocked ? `
         <div class="stage-overlay">
@@ -2153,16 +2403,16 @@ function renderLecturePlayerView() {
       <div class="yt-controls">
         <div class="yt-chapters" role="tablist" aria-label="Блоки лекции">
           ${segs.map((s, i) => `
-            <button type="button" class="yt-chapter ${i === idx ? 'active' : i < idx ? 'done' : ''}" data-seg-idx="${i}" title="${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}">
+            <button type="button" class="yt-chapter ${i === idx ? 'active' : i < idx ? 'done' : ''}" style="flex-grow:${Math.max(1, Math.round(tl.durs[i] || 10))}" data-seg-idx="${i}" title="${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}">
               <span class="yt-ch-track">
-                <i class="yt-ch-fill" ${i === idx ? 'id="lec-active-fill"' : ''} style="width:${i < idx ? '100' : '0'}%"></i>
+                <i class="yt-ch-fill" style="width:${i < idx ? '100' : i === idx ? tl.segPct.toFixed(2) : '0'}%"></i>
               </span>
               <span class="yt-ch-label">${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}</span>
             </button>
           `).join('')}
         </div>
 
-        <input type="range" id="lec-seek" class="yt-seek" min="0" max="100" step="0.1" value="0" data-lec-seek-bar aria-label="Перемотка текущего блока">
+        <input type="range" id="lec-seek" class="yt-seek" min="0" max="100" step="0.1" value="${tl.globalPct.toFixed(2)}" style="--seek-pct:${tl.globalPct.toFixed(2)}%" data-lec-seek-bar aria-label="Перемотка всей лекции">
 
         <div class="yt-bar">
           <div class="yt-bar-left">
@@ -2171,9 +2421,10 @@ function renderLecturePlayerView() {
             <button type="button" class="yt-btn yt-btn-text" data-lec-seek="-5" title="Назад 5 сек (←)">−5с</button>
             <button type="button" class="yt-btn yt-btn-text" data-lec-seek="5" title="Вперёд 5 сек (→)">+5с</button>
             <button type="button" class="yt-btn" data-seg-idx="${Math.min(segs.length - 1, idx + 1)}" ${idx >= segs.length - 1 ? 'disabled' : ''} title="Следующий блок">⏭</button>
-            <span class="yt-time"><span id="lec-time-cur">0:00</span> / <span id="lec-time-dur">0:00</span></span>
+            <span class="yt-time"><span id="lec-time-cur">${_fmtTime(tl.globalSec)}</span> / <span id="lec-time-dur">${_fmtTime(tl.total)}</span></span>
           </div>
           <div class="yt-bar-right">
+            <button type="button" class="yt-btn yt-btn-text ${state.lectureSubtitles ? 'active' : ''}" data-lec-subtitles title="Субтитры (C)">CC</button>
             <button type="button" class="yt-btn yt-btn-text" data-lec-speed title="Скорость воспроизведения">${state.lectureSpeed}×</button>
             <button type="button" class="yt-btn" data-lec-mute title="${state.lectureMuted ? 'Включить звук' : 'Выключить звук'}">${state.lectureMuted ? '🔇' : '🔊'}</button>
             <button type="button" class="yt-btn" data-lec-fullscreen title="Полный экран (F)">${isFs ? '🗗' : '⛶'}</button>
@@ -3455,10 +3706,19 @@ document.addEventListener('click', async (e) => {
     if (currentAudio) currentAudio.playbackRate = nextSpeed;
     const btn = target.closest('[data-lec-speed]');
     if (btn) btn.textContent = `${nextSpeed}×`;
-    const sub = document.querySelector('.cinema-sub');
-    if (sub && state.activeTopic) {
-      sub.textContent = `${isInf(state.activeTopic.subject) ? 'Голос: Василий' : 'Голос: Денис'} · ${nextSpeed}×`;
-    }
+    return;
+  }
+  if (target.closest('[data-lec-subtitles]')) {
+    state.lectureSubtitles = !state.lectureSubtitles;
+    render();
+    updateBoardStepDOM(state.lectureBoardStep);
+    return;
+  }
+  const vbStepBtn = target.closest('[data-vb-step]');
+  if (vbStepBtn) {
+    const step = Number(vbStepBtn.getAttribute('data-vb-step')) || 0;
+    state.lectureBoardStep = step;
+    updateBoardStepDOM(step);
     return;
   }
   if (target.closest('[data-lec-mute]')) {
@@ -4129,6 +4389,10 @@ document.addEventListener('keydown', (e) => {
     } else if (e.code === 'ArrowRight') {
       e.preventDefault();
       seekLectureBy(5);
+    } else if (e.code === 'KeyC') {
+      state.lectureSubtitles = !state.lectureSubtitles;
+      render();
+      updateBoardStepDOM(state.lectureBoardStep);
     } else if (e.code === 'KeyF') {
       const stage = document.getElementById('lecture-stage');
       if (stage) {
