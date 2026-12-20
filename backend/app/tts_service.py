@@ -108,6 +108,55 @@ def normalize_speech_text(text: str) -> str:
     return s[:1500]
 
 
+def _split_text_chunks(text: str, max_len: int = 190) -> list[str]:
+    text = text.strip()
+    if len(text) <= max_len:
+        return [text] if text else []
+
+    sentences = [p.strip() for p in re.split(r"(?<=[.!?…;])\s+", text) if p.strip()]
+    chunks: list[str] = []
+    cur = ""
+    for sent in sentences:
+        if len(sent) > max_len:
+            if cur:
+                chunks.append(cur)
+                cur = ""
+            parts = [p.strip() for p in re.split(r"(?<=,)\s+", sent) if p.strip()]
+            sub = ""
+            for part in parts:
+                if len(part) > max_len:
+                    if sub:
+                        chunks.append(sub)
+                        sub = ""
+                    for word in part.split():
+                        if not sub:
+                            sub = word
+                        elif len(sub) + 1 + len(word) <= max_len:
+                            sub = f"{sub} {word}"
+                        else:
+                            chunks.append(sub)
+                            sub = word
+                elif not sub:
+                    sub = part
+                elif len(sub) + 1 + len(part) <= max_len:
+                    sub = f"{sub} {part}"
+                else:
+                    chunks.append(sub)
+                    sub = part
+            if sub:
+                chunks.append(sub)
+        elif not cur:
+            cur = sent
+        elif len(cur) + 1 + len(sent) <= max_len:
+            cur = f"{cur} {sent}"
+        else:
+            chunks.append(cur)
+            cur = sent
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
 def _extract_v3_mp3(raw_text: str) -> bytes:
     chunks: list[bytes] = []
     for line in raw_text.splitlines():
@@ -129,7 +178,7 @@ def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, b
     voice = settings.YANDEX_TTS_VOICE_INF if mascot == "bayt" else settings.YANDEX_TTS_VOICE_MATH
     role, speed = VOICE_STYLE_PRESETS.get(voice, (None, 1.05))
     cache_dir = Path(settings.MEDIA_DIR) / "tts"
-    digest = hashlib.sha256(f"v3live:{voice}:{role}:{speed}:{norm}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"v3chunk:{voice}:{role}:{speed}:{norm}".encode("utf-8")).hexdigest()
     cache_path = cache_dir / f"{digest}.mp3"
 
     if cache_path.is_file() and cache_path.stat().st_size > 100:
@@ -151,25 +200,31 @@ def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, b
         hints.append({"role": role})
     hints.append({"speed": speed})
 
-    payload = {
-        "model": "livetts",
-        "text": norm,
-        "outputAudioSpec": {
-            "containerAudio": {
-                "containerAudioType": "MP3",
-            }
-        },
-        "loudnessNormalizationType": "LUFS",
-        "hints": hints,
-    }
-
+    parts = _split_text_chunks(norm, max_len=190)
+    mp3_parts: list[bytes] = []
     with httpx.Client(timeout=30.0) as client:
-        resp = client.post(YANDEX_TTS_V3_URL, headers=headers, json=payload)
-        if resp.status_code >= 400:
-            body_preview = resp.text[:400]
-            logger.warning("Yandex TTS v3 error HTTP %s (voice=%s): %s", resp.status_code, voice, body_preview)
-            resp.raise_for_status()
-        audio = _extract_v3_mp3(resp.text)
+        for chunk_text in parts:
+            payload = {
+                "model": "livetts",
+                "text": chunk_text,
+                "outputAudioSpec": {
+                    "containerAudio": {
+                        "containerAudioType": "MP3",
+                    }
+                },
+                "loudnessNormalizationType": "LUFS",
+                "hints": hints,
+            }
+            resp = client.post(YANDEX_TTS_V3_URL, headers=headers, json=payload)
+            if resp.status_code >= 400:
+                body_preview = resp.text[:400]
+                logger.warning("Yandex TTS v3 error HTTP %s (voice=%s, len=%s): %s", resp.status_code, voice, len(chunk_text), body_preview)
+                resp.raise_for_status()
+            part_audio = _extract_v3_mp3(resp.text)
+            if part_audio:
+                mp3_parts.append(part_audio)
+
+    audio = b"".join(mp3_parts)
 
     if len(audio) < 100:
         raise RuntimeError(f"Yandex TTS v3 returned unexpectedly small audio ({len(audio)} bytes)")

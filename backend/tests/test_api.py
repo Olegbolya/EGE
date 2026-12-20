@@ -550,3 +550,8 @@ def test_tts_endpoint_cache_and_auth(client: TestClient, monkeypatch, tmp_path):
     assert "Пит+он" in norm
     assert "к+осинус" in norm
 
+    long_text = " ".join(["Первое предложение с объяснением формулы."] * 8)
+    chunks = tts_service._split_text_chunks(long_text, max_len=190)
+    assert len(chunks) >= 2
+    assert all(len(c) <= 190 for c in chunks)
+
