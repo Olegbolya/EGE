@@ -135,6 +135,13 @@ const state = {
   activeTopic: null,
   activeSegmentIdx: 0,
   speaking: false,
+  lecturePlaying: false,
+  lecturePausedAt: 0,
+  lectureSpeed: 1,
+  lectureFinished: false,
+  lectureMuted: false,
+  lectureLoadingAudio: false,
+  lectureAutoplayBlocked: false,
   mascotState: 'idle',
   qaOpen: false,
   qaAnswer: null,
@@ -485,45 +492,113 @@ function clearSession() {
 }
 
 // =========================================================================
-// Speech Synthesis (Yandex SpeechKit TTS + browser fallback)
+// Continuous Lecture Player Engine (Yandex SpeechKit TTS + YouTube controls)
 // =========================================================================
+const LEC_SPEEDS = [0.85, 1, 1.25, 1.5];
+const ttsBlobCache = new Map();
 let currentAudio = null;
-let currentAudioUrl = null;
+let currentAudioSegKey = null;
+let qaAudio = null;
 let speechAbort = null;
+let qaAbort = null;
+
+function _fmtTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function _segSpeechText(seg) {
+  return String(seg?.speech || seg?.text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function _segMascot(topic) {
+  return topic && isInf(topic.subject) ? 'bayt' : 'pifagor';
+}
+
+function _stopQaAudio() {
+  if (qaAbort) {
+    try { qaAbort.abort(); } catch { /* ignore */ }
+    qaAbort = null;
+  }
+  if (qaAudio) {
+    try {
+      qaAudio.pause();
+      qaAudio.onended = null;
+      qaAudio.onerror = null;
+      qaAudio.src = '';
+    } catch { /* ignore */ }
+    qaAudio = null;
+  }
+}
 
 function stopSpeech() {
   if (speechAbort) {
     try { speechAbort.abort(); } catch { /* ignore */ }
     speechAbort = null;
   }
+  _stopQaAudio();
   if (currentAudio) {
     try {
       currentAudio.pause();
       currentAudio.onended = null;
       currentAudio.onerror = null;
+      currentAudio.ontimeupdate = null;
+      currentAudio.onloadedmetadata = null;
       currentAudio.src = '';
-    } catch {
-      // ignore
-    }
+    } catch { /* ignore */ }
     currentAudio = null;
   }
-  if (currentAudioUrl) {
-    try { URL.revokeObjectURL(currentAudioUrl); } catch { /* ignore */ }
-    currentAudioUrl = null;
-  }
+  currentAudioSegKey = null;
   try {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-  } catch {
-    // ignore
-  }
+  } catch { /* ignore */ }
   state.speaking = false;
+  state.lecturePlaying = false;
+  state.lectureLoadingAudio = false;
+  state.lecturePausedAt = 0;
   if (state.mascotState === 'speaking') state.mascotState = 'idle';
   updateMascotDOM();
 }
 
-function _speakBrowserFallback(clean) {
+async function fetchSegmentAudioUrl(text, mascot, signal) {
+  const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500);
+  if (!clean) return null;
+  const key = `${mascot}:${clean}`;
+  if (ttsBlobCache.has(key)) return ttsBlobCache.get(key);
+  if (!state.token) return null;
+  const resp = await fetch('/api/tts', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${state.token}`
+    },
+    body: JSON.stringify({ text: clean, mascot }),
+    signal
+  });
+  if (!resp.ok) return null;
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  ttsBlobCache.set(key, url);
+  return url;
+}
+
+function prefetchNextSegment(topic, currentIdx) {
+  if (!topic || !state.token) return;
+  const segs = getSegments(topic);
+  const next = segs[currentIdx + 1];
+  if (!next) return;
+  const text = _segSpeechText(next);
+  const mascot = _segMascot(topic);
+  fetchSegmentAudioUrl(text, mascot).catch(() => { /* silent prefetch */ });
+}
+
+function _speakBrowserFallback(clean, onDone) {
   if (!('speechSynthesis' in window)) {
     state.speaking = false;
+    state.lecturePlaying = false;
+    state.lectureLoadingAudio = false;
     state.mascotState = 'idle';
     updateMascotDOM();
     toast('Озвучка speechSynthesis не поддерживается вашим браузером', 'warning');
@@ -531,16 +606,16 @@ function _speakBrowserFallback(clean) {
   }
   const utter = new SpeechSynthesisUtterance(clean);
   utter.lang = 'ru-RU';
-  utter.rate = 1.02;
+  utter.rate = state.lectureSpeed || 1;
   try {
     const voices = window.speechSynthesis.getVoices() || [];
     const ru = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ru'));
     if (ru) utter.voice = ru;
-  } catch {
-    // ignore
-  }
+  } catch { /* ignore */ }
   utter.onstart = () => {
     state.speaking = true;
+    state.lecturePlaying = true;
+    state.lectureLoadingAudio = false;
     state.mascotState = 'speaking';
     updateMascotDOM();
   };
@@ -548,83 +623,323 @@ function _speakBrowserFallback(clean) {
     state.speaking = false;
     state.mascotState = 'idle';
     updateMascotDOM();
+    if (typeof onDone === 'function') onDone();
   };
   utter.onerror = () => {
     state.speaking = false;
+    state.lecturePlaying = false;
+    state.lectureLoadingAudio = false;
     state.mascotState = 'idle';
     updateMascotDOM();
   };
   state.speaking = true;
+  state.lecturePlaying = true;
+  state.lectureLoadingAudio = false;
   state.mascotState = 'speaking';
   updateMascotDOM();
   window.speechSynthesis.speak(utter);
 }
 
-async function speakText(text, mascot) {
-  const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!clean) return;
-  stopSpeech();
-  const resolvedMascot = mascot || (state.activeTopic && isInf(state.activeTopic.subject) ? 'bayt' : 'pifagor');
+function updateLectureProgressDOM() {
+  if (!currentAudio) return;
+  const dur = Number.isFinite(currentAudio.duration) && currentAudio.duration > 0 ? currentAudio.duration : 0;
+  const cur = currentAudio.currentTime || 0;
+  const pct = dur ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+  const seekEl = document.getElementById('lec-seek');
+  const curEl = document.getElementById('lec-time-cur');
+  const durEl = document.getElementById('lec-time-dur');
+  const fillEl = document.getElementById('lec-active-fill');
+  if (seekEl) seekEl.value = pct.toFixed(1);
+  if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
+  if (curEl) curEl.textContent = _fmtTime(cur);
+  if (durEl) durEl.textContent = _fmtTime(dur);
+}
 
-  if (state.token) {
-    const ac = new AbortController();
-    speechAbort = ac;
-    state.speaking = true;
-    state.mascotState = 'speaking';
-    updateMascotDOM();
-    try {
-      const resp = await fetch('/api/tts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${state.token}`
-        },
-        body: JSON.stringify({ text: clean.slice(0, 1500), mascot: resolvedMascot }),
-        signal: ac.signal
-      });
-      if (ac.signal.aborted) return;
-      if (resp.ok) {
-        const blob = await resp.blob();
-        if (ac.signal.aborted) return;
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        currentAudioUrl = url;
-        currentAudio = audio;
-        speechAbort = null;
-        audio.onended = () => {
-          stopSpeech();
-        };
-        audio.onerror = () => {
-          stopSpeech();
-        };
-        await audio.play();
-        return;
-      }
-    } catch (err) {
-      if (err && err.name === 'AbortError') return;
-      // fall through to browser synthesis
-    }
-    if (ac.signal.aborted) return;
+function _handleSegmentEnded(idx) {
+  if (!state.activeTopic) return;
+  const segs = getSegments(state.activeTopic);
+  if (idx + 1 < segs.length) {
+    playSegment(idx + 1, 0);
+  } else {
+    state.lecturePlaying = false;
+    state.speaking = false;
+    state.lectureLoadingAudio = false;
+    state.lectureFinished = true;
+    state.lecturePausedAt = 0;
+    state.mascotState = 'celebrate';
+    render();
+  }
+}
+
+async function playSegment(idx, resumeSec = 0) {
+  if (!state.activeTopic) return;
+  const segs = getSegments(state.activeTopic);
+  const clamped = Math.max(0, Math.min(idx, segs.length - 1));
+  const seg = segs[clamped];
+  const clean = _segSpeechText(seg);
+  const mascot = _segMascot(state.activeTopic);
+  const segKey = `${state.activeTopic.id}:${clamped}:${mascot}`;
+
+  // Stop any previous audio cleanly without wiping ttsBlobCache
+  if (speechAbort) {
+    try { speechAbort.abort(); } catch { /* ignore */ }
     speechAbort = null;
   }
+  _stopQaAudio();
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.onended = null;
+      currentAudio.onerror = null;
+      currentAudio.ontimeupdate = null;
+      currentAudio.onloadedmetadata = null;
+      currentAudio.src = '';
+    } catch { /* ignore */ }
+    currentAudio = null;
+  }
+  try {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  } catch { /* ignore */ }
 
-  _speakBrowserFallback(clean);
+  state.activeSegmentIdx = clamped;
+  state.lectureFinished = false;
+  state.qaOpen = false;
+  state.qaAnswer = null;
+  state.segCheckResult = null;
+  state.lecturePausedAt = resumeSec;
+  state.lectureAutoplayBlocked = false;
+  state.lectureLoadingAudio = true;
+  state.lecturePlaying = true;
+  state.speaking = false;
+  state.mascotState = 'thinking';
+  render();
+
+  if (!clean) {
+    state.lectureLoadingAudio = false;
+    state.lecturePlaying = false;
+    updateMascotDOM();
+    return;
+  }
+
+  prefetchNextSegment(state.activeTopic, clamped);
+
+  const ac = new AbortController();
+  speechAbort = ac;
+  let url = null;
+  try {
+    url = await fetchSegmentAudioUrl(clean, mascot, ac.signal);
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    url = null;
+  }
+  if (ac.signal.aborted) return;
+  speechAbort = null;
+
+  if (!url) {
+    _speakBrowserFallback(clean, () => _handleSegmentEnded(clamped));
+    return;
+  }
+
+  const audio = new Audio(url);
+  audio.playbackRate = state.lectureSpeed || 1;
+  audio.muted = Boolean(state.lectureMuted);
+  currentAudio = audio;
+  currentAudioSegKey = segKey;
+
+  audio.onloadedmetadata = () => {
+    if (currentAudio !== audio) return;
+    if (resumeSec > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
+      audio.currentTime = Math.min(resumeSec, Math.max(0, audio.duration - 0.3));
+    }
+    updateLectureProgressDOM();
+  };
+  audio.ontimeupdate = () => {
+    if (currentAudio !== audio) return;
+    state.lecturePausedAt = audio.currentTime || 0;
+    updateLectureProgressDOM();
+  };
+  audio.onplay = () => {
+    if (currentAudio !== audio) return;
+    state.speaking = true;
+    state.lecturePlaying = true;
+    state.lectureLoadingAudio = false;
+    state.lectureAutoplayBlocked = false;
+    state.mascotState = 'speaking';
+    updateMascotDOM();
+  };
+  audio.onpause = () => {
+    if (currentAudio !== audio) return;
+    if (!audio.ended) {
+      state.speaking = false;
+      state.lecturePlaying = false;
+      if (state.mascotState === 'speaking') state.mascotState = 'idle';
+      updateMascotDOM();
+    }
+  };
+  audio.onended = () => {
+    if (currentAudio !== audio) return;
+    state.lecturePausedAt = 0;
+    _handleSegmentEnded(clamped);
+  };
+  audio.onerror = () => {
+    if (currentAudio !== audio) return;
+    state.lectureLoadingAudio = false;
+    state.speaking = false;
+    state.lecturePlaying = false;
+    updateMascotDOM();
+    _speakBrowserFallback(clean, () => _handleSegmentEnded(clamped));
+  };
+
+  try {
+    await audio.play();
+  } catch (err) {
+    if (currentAudio !== audio) return;
+    state.lectureLoadingAudio = false;
+    state.speaking = false;
+    state.lecturePlaying = false;
+    if (err && err.name === 'NotAllowedError') {
+      state.lectureAutoplayBlocked = true;
+      state.mascotState = 'idle';
+      render();
+    } else {
+      _speakBrowserFallback(clean, () => _handleSegmentEnded(clamped));
+    }
+  }
+}
+
+function pauseLecture() {
+  if (currentAudio && !currentAudio.paused) {
+    state.lecturePausedAt = currentAudio.currentTime || state.lecturePausedAt || 0;
+    try { currentAudio.pause(); } catch { /* ignore */ }
+  }
+  try {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  } catch { /* ignore */ }
+  state.lecturePlaying = false;
+  state.speaking = false;
+  state.lectureLoadingAudio = false;
+  if (state.mascotState === 'speaking') state.mascotState = 'idle';
+  updateMascotDOM();
+}
+
+async function resumeLecture() {
+  if (!state.activeTopic) return;
+  const mascot = _segMascot(state.activeTopic);
+  const segKey = `${state.activeTopic.id}:${state.activeSegmentIdx}:${mascot}`;
+  _stopQaAudio();
+  if (currentAudio && currentAudioSegKey === segKey && !currentAudio.ended) {
+    currentAudio.playbackRate = state.lectureSpeed || 1;
+    currentAudio.muted = Boolean(state.lectureMuted);
+    state.lectureAutoplayBlocked = false;
+    try {
+      await currentAudio.play();
+      state.lecturePlaying = true;
+      state.speaking = true;
+      state.mascotState = 'speaking';
+      updateMascotDOM();
+      return;
+    } catch (err) {
+      if (err && err.name === 'NotAllowedError') {
+        state.lectureAutoplayBlocked = true;
+        render();
+        return;
+      }
+    }
+  }
+  await playSegment(state.activeSegmentIdx, state.lecturePausedAt || 0);
+}
+
+function seekLectureBy(deltaSec) {
+  if (!state.activeTopic) return;
+  if (currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0) {
+    if (deltaSec < 0 && (currentAudio.currentTime || 0) < 2.5 && state.activeSegmentIdx > 0) {
+      playSegment(state.activeSegmentIdx - 1, 0);
+      return;
+    }
+    const next = Math.max(0, Math.min(currentAudio.duration, (currentAudio.currentTime || 0) + deltaSec));
+    currentAudio.currentTime = next;
+    state.lecturePausedAt = next;
+    updateLectureProgressDOM();
+  } else if (deltaSec < 0 && state.activeSegmentIdx > 0) {
+    playSegment(state.activeSegmentIdx - 1, 0);
+  } else if (deltaSec > 0) {
+    const segs = getSegments(state.activeTopic);
+    if (state.activeSegmentIdx + 1 < segs.length) {
+      playSegment(state.activeSegmentIdx + 1, 0);
+    }
+  }
+}
+
+function seekLectureToPct(pct) {
+  if (!currentAudio || !Number.isFinite(currentAudio.duration) || currentAudio.duration <= 0) return;
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const next = (clamped / 100) * currentAudio.duration;
+  currentAudio.currentTime = next;
+  state.lecturePausedAt = next;
+  updateLectureProgressDOM();
+}
+
+async function speakQaText(text) {
+  const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean || !state.activeTopic) return;
+  pauseLecture();
+  _stopQaAudio();
+  const mascot = _segMascot(state.activeTopic);
+  const ac = new AbortController();
+  qaAbort = ac;
+  try {
+    const url = await fetchSegmentAudioUrl(clean, mascot, ac.signal);
+    if (ac.signal.aborted || !url) return;
+    qaAbort = null;
+    const audio = new Audio(url);
+    audio.playbackRate = state.lectureSpeed || 1;
+    audio.muted = Boolean(state.lectureMuted);
+    qaAudio = audio;
+    audio.onended = () => {
+      if (qaAudio === audio) qaAudio = null;
+      if (state.mascotState === 'speaking') state.mascotState = 'happy';
+      updateMascotDOM();
+    };
+    audio.onerror = () => {
+      if (qaAudio === audio) qaAudio = null;
+    };
+    state.mascotState = 'speaking';
+    updateMascotDOM();
+    await audio.play();
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    _speakBrowserFallback(clean);
+  }
 }
 
 function updateMascotDOM() {
   const wrap = document.getElementById('stage-mascot-slot');
   const eq = document.getElementById('stage-eq');
-  const speakBtn = document.getElementById('btn-speak-toggle');
+  const playBtn = document.getElementById('btn-lec-play');
+  const statusEl = document.getElementById('lec-status-pill');
   if (wrap && state.activeTopic) {
     const kind = isInf(state.activeTopic.subject) ? 'bayt' : 'pifagor';
-    wrap.innerHTML = mascotSVG(kind, state.mascotState, 76);
+    wrap.innerHTML = mascotSVG(kind, state.mascotState, 96);
   }
   if (eq) eq.classList.toggle('on', state.speaking);
-  if (speakBtn) {
-    speakBtn.innerHTML = state.speaking
-      ? `${ICONS.stop} Стоп`
-      : `${ICONS.volume} 🔊 Озвучить`;
+  if (playBtn) {
+    playBtn.innerHTML = state.lectureLoadingAudio
+      ? '…'
+      : state.lecturePlaying ? '⏸' : '▶';
+    playBtn.setAttribute('aria-label', state.lecturePlaying ? 'Пауза' : 'Продолжить');
   }
+  if (statusEl) {
+    statusEl.textContent = state.lectureLoadingAudio
+      ? 'Готовим озвучку…'
+      : state.lecturePlaying
+        ? 'Идёт лекция'
+        : state.qaOpen
+          ? 'Пауза · вопрос'
+          : state.lectureFinished
+            ? 'Лекция завершена'
+            : 'Пауза';
+  }
+  updateLectureProgressDOM();
 }
 
 // =========================================================================
@@ -1179,7 +1494,11 @@ async function openTopicLecture(topicId) {
       state.pyError = false;
     }
     state.tab = 'lectures';
+    state.lectureFinished = false;
+    state.lecturePausedAt = 0;
+    state.lectureAutoplayBlocked = false;
     render();
+    playSegment(0, 0);
   } catch (err) {
     toast(err.message || 'Не удалось открыть лекцию', 'error');
   }
@@ -1750,60 +2069,116 @@ function renderLecturePlayerView() {
   const check = seg.check || seg.mini_check || null;
   const quad = renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c);
 
+  const isFs = Boolean(document.fullscreenElement);
+  const statusLabel = state.lectureLoadingAudio
+    ? 'Готовим озвучку…'
+    : state.lecturePlaying
+      ? 'Идёт лекция'
+      : state.qaOpen
+        ? 'Пауза · вопрос'
+        : state.lectureFinished
+          ? 'Лекция завершена'
+          : 'Пауза';
+
   return `
-  <div class="player-shell">
+  <div class="player-shell cinema-shell">
     <div class="player-head">
       <button type="button" class="btn btn-ghost btn-sm" data-back-topics>${ICONS.arrowL} Ко всем темам</button>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить лекцию (+25 баллов)</button>
-        <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Начать контрольную (9 задач: 4 + 3 + 2, порог 70%)</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(topic.subject))} · ${esc(examTypeLabel(topic.exam_type))}</span>
+        <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+25)</button>
+        <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9)</button>
       </div>
     </div>
 
-    <div class="seg-pills">
-      ${segs.map((s, i) => `
-        <button type="button" class="seg-pill ${inf ? 'inf' : ''} ${i === idx ? 'on' : i < idx ? 'done' : ''}" data-seg-idx="${i}">
-          ${i + 1}. ${esc(s.title || `Сегмент ${i + 1}`)}
-        </button>
-      `).join('')}
-    </div>
-
-    <section class="stage-card">
+    <section class="stage-card cinema ${inf ? 'inf' : ''}" id="lecture-stage">
       <div class="stage-top">
-        <div class="stage-mascot-wrap">
-          <div id="stage-mascot-slot">${mascotSVG(kind, state.mascotState, 76)}</div>
-          <div class="stage-meta">
-            <b>
-              ${esc(mascot.name)}
-              <span id="stage-eq" class="speech-eq ${state.speaking ? 'on' : ''}"><i></i><i></i><i></i><i></i></span>
-            </b>
-            <span>Сегмент ${idx + 1} из ${segs.length} · ${esc(seg.title || topic.title)}</span>
-          </div>
+        <div class="stage-meta">
+          <b>${esc(topic.title)}</b>
+          <span>Блок ${idx + 1} из ${segs.length} · ${esc(seg.title || topic.title)}</span>
         </div>
         <div class="stage-controls">
-          <button type="button" id="btn-speak-toggle" class="btn btn-dark-ghost btn-sm" data-toggle-speak>
-            ${state.speaking ? `${ICONS.stop} Стоп` : `${ICONS.volume} 🔊 Озвучить`}
-          </button>
+          <span class="lec-status-pill" id="lec-status-pill">${esc(statusLabel)}</span>
           <button type="button" class="btn btn-stop-q btn-sm" data-open-qa>✋ Стоп, есть вопрос!</button>
+          <button type="button" class="btn btn-dark-ghost btn-sm" id="btn-lec-fs" data-lec-fullscreen title="На весь экран (F)">
+            ${isFs ? '🗗 Выйти' : '⛶ На весь экран'}
+          </button>
         </div>
       </div>
 
-      <div class="speech-bubble">${esc(seg.speech || seg.text || '')}</div>
+      <div class="cinema-body">
+        <div class="cinema-mascot-col">
+          <div id="stage-mascot-slot">${mascotSVG(kind, state.mascotState, 96)}</div>
+          <div class="cinema-mascot-name">
+            <b>${esc(mascot.name)}</b>
+            <span id="stage-eq" class="speech-eq ${state.speaking ? 'on' : ''}"><i></i><i></i><i></i><i></i></span>
+          </div>
+          <span class="xs cinema-sub">${inf ? 'Голос: Василий' : 'Голос: Денис'} · ${state.lectureSpeed}×</span>
+        </div>
 
-      ${(seg.formula_or_code || seg.formula || seg.code || seg.screen) ? `
-        <div class="board-box">
-          ${seg.formula_or_code ? (inf ? `<pre class="board-code">${esc(seg.formula_or_code)}</pre>` : `<div class="board-formula" style="white-space:pre-line">${esc(seg.formula_or_code)}</div>`) : ''}
-          ${!seg.formula_or_code && seg.formula ? `<div class="board-formula">${esc(seg.formula)}</div>` : ''}
-          ${!seg.formula_or_code && seg.code ? `<pre class="board-code">${esc(seg.code)}</pre>` : ''}
+        <div class="cinema-content-col">
+          <div class="speech-bubble cinema-subtitles">${esc(seg.speech || seg.text || '')}</div>
+
+          ${(seg.formula_or_code || seg.formula || seg.code || seg.screen) ? `
+            <div class="board-box cinema-board">
+              ${seg.formula_or_code ? (inf ? `<pre class="board-code">${esc(seg.formula_or_code)}</pre>` : `<div class="board-formula" style="white-space:pre-line">${esc(seg.formula_or_code)}</div>`) : ''}
+              ${!seg.formula_or_code && seg.formula ? `<div class="board-formula">${esc(seg.formula)}</div>` : ''}
+              ${!seg.formula_or_code && seg.code ? `<pre class="board-code">${esc(seg.code)}</pre>` : ''}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      ${state.lectureAutoplayBlocked ? `
+        <div class="stage-overlay">
+          <button type="button" class="btn btn-lime btn-lg" data-lec-toggle-play>▶ Начать лекцию со звуком</button>
+          <span class="small" style="color:#CFD6F8">Браузер попросил один клик, чтобы включить звук лекции</span>
         </div>
       ` : ''}
 
-      <div class="stage-nav">
-        <button type="button" class="btn btn-dark-ghost btn-sm" data-seg-idx="${idx - 1}" ${idx === 0 ? 'disabled' : ''}>← Назад</button>
-        <span class="xs" style="color:#9AA3CE">Предмет: ${esc(subjLabel(topic.subject))}</span>
-        ${idx < segs.length - 1
-          ? `<button type="button" class="btn btn-lime btn-sm" data-seg-idx="${idx + 1}">Следующий сегмент →</button>`
-          : `<button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить лекцию (+25) ✓</button>`}
+      ${state.lectureFinished ? `
+        <div class="stage-finish-bar">
+          <div>
+            <b>Лекция пройдена до конца!</b>
+            <p class="xs">Закрепи тему — забери +25 бонусных баллов или переходи сразу к контрольной из 9 задач.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-dark-ghost btn-sm" data-seg-idx="0">↻ Повторить сначала</button>
+            <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+25)</button>
+            <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9) →</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="yt-controls">
+        <div class="yt-chapters" role="tablist" aria-label="Блоки лекции">
+          ${segs.map((s, i) => `
+            <button type="button" class="yt-chapter ${i === idx ? 'active' : i < idx ? 'done' : ''}" data-seg-idx="${i}" title="${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}">
+              <span class="yt-ch-track">
+                <i class="yt-ch-fill" ${i === idx ? 'id="lec-active-fill"' : ''} style="width:${i < idx ? '100' : '0'}%"></i>
+              </span>
+              <span class="yt-ch-label">${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}</span>
+            </button>
+          `).join('')}
+        </div>
+
+        <input type="range" id="lec-seek" class="yt-seek" min="0" max="100" step="0.1" value="0" data-lec-seek-bar aria-label="Перемотка текущего блока">
+
+        <div class="yt-bar">
+          <div class="yt-bar-left">
+            <button type="button" id="btn-lec-play" class="yt-btn yt-btn-play" data-lec-toggle-play aria-label="${state.lecturePlaying ? 'Пауза' : 'Продолжить'}">${state.lectureLoadingAudio ? '…' : state.lecturePlaying ? '⏸' : '▶'}</button>
+            <button type="button" class="yt-btn" data-seg-idx="${Math.max(0, idx - 1)}" ${idx === 0 ? 'disabled' : ''} title="Предыдущий блок">⏮</button>
+            <button type="button" class="yt-btn yt-btn-text" data-lec-seek="-5" title="Назад 5 сек (←)">−5с</button>
+            <button type="button" class="yt-btn yt-btn-text" data-lec-seek="5" title="Вперёд 5 сек (→)">+5с</button>
+            <button type="button" class="yt-btn" data-seg-idx="${Math.min(segs.length - 1, idx + 1)}" ${idx >= segs.length - 1 ? 'disabled' : ''} title="Следующий блок">⏭</button>
+            <span class="yt-time"><span id="lec-time-cur">0:00</span> / <span id="lec-time-dur">0:00</span></span>
+          </div>
+          <div class="yt-bar-right">
+            <button type="button" class="yt-btn yt-btn-text" data-lec-speed title="Скорость воспроизведения">${state.lectureSpeed}×</button>
+            <button type="button" class="yt-btn" data-lec-mute title="${state.lectureMuted ? 'Включить звук' : 'Выключить звук'}">${state.lectureMuted ? '🔇' : '🔊'}</button>
+            <button type="button" class="yt-btn" data-lec-fullscreen title="Полный экран (F)">${isFs ? '🗗' : '⛶'}</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1821,9 +2196,9 @@ function renderLecturePlayerView() {
           `).join('')}
         </div>
         ${state.qaLoading ? `<div class="qa-answer">Думаю над объяснением…</div>` : ''}
-        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${esc(state.qaAnswer)}</div>` : ''}
+        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${esc(state.qaAnswer)} <div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-speak-qa>🔊 Прослушать ответ</button></div></div>` : ''}
         <form id="qa-free-form" class="qa-input-row">
-          <input name="question" type="text" required placeholder="Свой вопрос по этому сегменту лекции…">
+          <input name="question" type="text" required placeholder="Свой вопрос по этому блоку лекции…">
           <button type="submit" class="btn btn-primary btn-sm">${ICONS.send} Спросить</button>
         </form>
         <input type="hidden" id="qa-alt-simpler-text" value="${esc(altSimpler)}">
@@ -3052,39 +3427,78 @@ document.addEventListener('click', async (e) => {
   }
   const segBtn = target.closest('[data-seg-idx]');
   if (segBtn && !segBtn.disabled) {
-    stopSpeech();
-    state.activeSegmentIdx = Number(segBtn.getAttribute('data-seg-idx')) || 0;
-    state.qaOpen = false;
-    state.qaAnswer = null;
-    state.segCheckResult = null;
-    state.mascotState = 'idle';
-    render();
+    const newIdx = Number(segBtn.getAttribute('data-seg-idx')) || 0;
+    await playSegment(newIdx, 0);
     return;
   }
 
-  // Speech toggle
-  if (target.closest('[data-toggle-speak]')) {
-    if (state.speaking) {
-      stopSpeech();
-    } else if (state.activeTopic) {
-      const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
-      speakText(seg?.speech || seg?.text || '', isInf(state.activeTopic.subject) ? 'bayt' : 'pifagor');
+  // YouTube-style lecture controls
+  if (target.closest('[data-lec-toggle-play]')) {
+    if (state.lecturePlaying) {
+      pauseLecture();
+    } else if (state.lectureFinished) {
+      await playSegment(0, 0);
+    } else {
+      await resumeLecture();
     }
+    return;
+  }
+  const lecSeekBtn = target.closest('[data-lec-seek]');
+  if (lecSeekBtn) {
+    seekLectureBy(Number(lecSeekBtn.getAttribute('data-lec-seek')) || 0);
+    return;
+  }
+  if (target.closest('[data-lec-speed]')) {
+    const curI = LEC_SPEEDS.indexOf(state.lectureSpeed);
+    const nextSpeed = LEC_SPEEDS[(curI + 1) % LEC_SPEEDS.length];
+    state.lectureSpeed = nextSpeed;
+    if (currentAudio) currentAudio.playbackRate = nextSpeed;
+    const btn = target.closest('[data-lec-speed]');
+    if (btn) btn.textContent = `${nextSpeed}×`;
+    const sub = document.querySelector('.cinema-sub');
+    if (sub && state.activeTopic) {
+      sub.textContent = `${isInf(state.activeTopic.subject) ? 'Голос: Василий' : 'Голос: Денис'} · ${nextSpeed}×`;
+    }
+    return;
+  }
+  if (target.closest('[data-lec-mute]')) {
+    state.lectureMuted = !state.lectureMuted;
+    if (currentAudio) currentAudio.muted = state.lectureMuted;
+    const btn = target.closest('[data-lec-mute]');
+    if (btn) btn.textContent = state.lectureMuted ? '🔇' : '🔊';
+    return;
+  }
+  if (target.closest('[data-lec-fullscreen]')) {
+    const stage = document.getElementById('lecture-stage');
+    if (!stage) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (stage.requestFullscreen) {
+        await stage.requestFullscreen();
+      }
+    } catch { /* ignore */ }
+    return;
+  }
+  if (target.closest('[data-speak-qa]') && state.qaAnswer) {
+    await speakQaText(state.qaAnswer);
     return;
   }
 
   // Pause Q&A drawer
   if (target.closest('[data-open-qa]')) {
-    stopSpeech();
+    pauseLecture();
     state.qaOpen = true;
     state.mascotState = 'thinking';
     render();
     return;
   }
   if (target.closest('[data-close-qa]')) {
+    _stopQaAudio();
     state.qaOpen = false;
     state.mascotState = 'idle';
     render();
+    await resumeLecture();
     return;
   }
   const qaAlt = target.closest('[data-qa-alt]');
@@ -3389,6 +3803,10 @@ document.addEventListener('input', (e) => {
     }
     return;
   }
+  if (t.id === 'lec-seek' || t.matches('[data-lec-seek-bar]')) {
+    seekLectureToPct(t.value);
+    return;
+  }
   if (t.id === 'billing-bonus-range' || t.id === 'billing-bonus-input') {
     const calc = calcBillingPrice();
     const val = Math.max(0, Math.min(Number(t.value) || 0, calc.maxUsable));
@@ -3690,12 +4108,43 @@ document.addEventListener('submit', async (e) => {
   }
 });
 
-// Enter-to-send in tutor textarea
+// Enter-to-send in tutor textarea + YouTube-like lecture hotkeys
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && e.target.closest('#tutor-form textarea')) {
     e.preventDefault();
     e.target.closest('#tutor-form').requestSubmit();
+    return;
   }
+  if (state.tab === 'lectures' && state.activeTopic) {
+    const tag = (e.target && e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (state.lecturePlaying) pauseLecture();
+      else if (state.lectureFinished) playSegment(0, 0);
+      else resumeLecture();
+    } else if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      seekLectureBy(-5);
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      seekLectureBy(5);
+    } else if (e.code === 'KeyF') {
+      const stage = document.getElementById('lecture-stage');
+      if (stage) {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+      }
+    }
+  }
+});
+
+document.addEventListener('fullscreenchange', () => {
+  const isFs = Boolean(document.fullscreenElement);
+  const topBtn = document.getElementById('btn-lec-fs');
+  if (topBtn) topBtn.textContent = isFs ? '🗗 Выйти' : '⛶ На весь экран';
+  const barBtns = document.querySelectorAll('.yt-bar [data-lec-fullscreen]');
+  barBtns.forEach((b) => { b.textContent = isFs ? '🗗' : '⛶'; });
 });
 
 // Boot
