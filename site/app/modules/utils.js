@@ -134,10 +134,6 @@ export function fireConfetti() {
   setTimeout(() => { try { layer.remove(); } catch { /* ignore */ } }, 2100);
 }
 
-let _lipCtx = null;
-let _lipRaf = 0;
-let _lipSourceMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-
 
 export function fmtMd(str) {
   const escaped = esc(str);
@@ -239,8 +235,6 @@ export function fmtTimer(sec) {
   const ss = String(s % 60).padStart(2, '0');
   return `${mm}:${ss}`;
 }
-
-let examTimerId = null;
 
 
 export function roleLabel(role) {

@@ -230,6 +230,10 @@ const state = {
 // =========================================================================
 // Utilities
 // =========================================================================
+let _lipCtx = null;
+let _lipRaf = 0;
+let _lipSourceMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
 function _stopLipSync() {
   if (_lipRaf) {
     try { cancelAnimationFrame(_lipRaf); } catch { /* ignore */ }
@@ -288,6 +292,8 @@ function _attachLipSync(audioEl) {
     // Graceful fallback to CSS talking animation
   }
 }
+
+let examTimerId = null;
 
 function stopExamTimer() {
   if (examTimerId !== null) {
