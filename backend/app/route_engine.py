@@ -197,7 +197,7 @@ def build_personal_route(
         tp = prog_by_id.get(t.id, {})
         lec_done = bool(tp.get("lecture_completed"))
         test_done = bool(tp.get("test_passed"))
-        solved_cnt = int(tp.get("solved_count") or 0)
+        solved_cnt = int(tp.get("solved_tasks") or 0)
         if t.id in mock_weak_set:
             reason = "Слабая тема по пробнику"
         elif t.id in diag_weak_set:
@@ -443,7 +443,7 @@ def generate_transition_advice(
     if settings.LLM_API_KEY:
         try:
             prompt = anonymize_text(
-                f"Ученик только что изучил тему «{current_topic.title}» (решено задач: {prog['solved_count']}, "
+                f"Ученик только что изучил тему «{current_topic.title}» (решено задач: {prog.get('solved_tasks', 0)}, "
                 f"лекция пройдена: {prog['lecture_completed']}, контрольная сдана: {prog['test_passed']}) "
                 f"и хочет сразу перейти к {next_label}. "
                 "Напиши тепло и по-человечески в 3 коротких предложениях, почему резкий переход без закрепления "
@@ -480,7 +480,7 @@ def generate_transition_advice(
             "kim_number": current_topic.kim_number,
             "subject": current_topic.subject,
             "lecture_completed": bool(prog["lecture_completed"]),
-            "solved_count": int(prog["solved_count"]),
+            "solved_count": int(prog.get("solved_tasks", 0)),
             "test_passed": bool(prog["test_passed"]),
         },
         "next_topic": (

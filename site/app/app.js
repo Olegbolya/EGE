@@ -5044,7 +5044,8 @@ document.addEventListener('click', async (e) => {
       const tp = (state.dashboard?.topics_progress || []).find((x) => x.topic_id === tid);
       if (tp) tp.lecture_completed = true;
       render();
-      if (tp && Number(tp.solved_count || 0) >= 1 && !state.transitionPromptedTopics[tid]) {
+      const solvedCnt = Number(tp?.solved_tasks ?? tp?.solved_count ?? 0);
+      if (tp && solvedCnt >= 1 && !state.transitionPromptedTopics[tid]) {
         state.transitionPromptedTopics[tid] = true;
         openTransitionGuard(tid);
       }
@@ -5660,7 +5661,7 @@ document.addEventListener('submit', async (e) => {
         const taskObj = (state.bankTasks || []).find((x) => String(x.id) === String(tid));
         const topicId = taskObj?.topic_id || state.bankFilters.topic_id;
         const tp = topicId ? (state.dashboard?.topics_progress || []).find((x) => x.topic_id === topicId) : null;
-        if (tp) tp.solved_count = Number(tp.solved_count || 0) + 1;
+        if (tp) tp.solved_tasks = Number(tp.solved_tasks ?? tp.solved_count ?? 0) + 1;
         if (topicId && tp?.lecture_completed && !state.transitionPromptedTopics[topicId]) {
           state.transitionPromptedTopics[topicId] = true;
           openTransitionGuard(topicId);
