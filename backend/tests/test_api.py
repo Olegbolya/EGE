@@ -496,14 +496,18 @@ def test_tts_endpoint_cache_and_auth(client: TestClient, monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "MEDIA_DIR", str(tmp_path))
     assert client.post("/api/tts", headers=headers, json={"text": "Тест без ключа"}).status_code == 503
 
-    # With mocked SpeechKit response -> MISS then HIT
+    # With mocked SpeechKit v3 response -> MISS then HIT
+    import base64
+    import json
+
     fake_mp3 = b"ID3" + b"\x00" * 200
+    fake_v3_body = json.dumps({"result": {"audioChunk": {"data": base64.b64encode(fake_mp3).decode("ascii")}}})
     calls = {"count": 0}
 
     class _FakeResp:
         status_code = 200
-        content = fake_mp3
-        text = ""
+        content = b""
+        text = fake_v3_body
 
         def raise_for_status(self):
             return None
@@ -518,7 +522,7 @@ def test_tts_endpoint_cache_and_auth(client: TestClient, monkeypatch, tmp_path):
         def __exit__(self, *args):
             return False
 
-        def post(self, url, headers=None, data=None):
+        def post(self, url, headers=None, json=None):
             calls["count"] += 1
             return _FakeResp()
 
@@ -530,7 +534,7 @@ def test_tts_endpoint_cache_and_auth(client: TestClient, monkeypatch, tmp_path):
     assert r1.status_code == 200
     assert r1.headers["content-type"].startswith("audio/mpeg")
     assert r1.headers["x-tts-cache"] == "MISS"
-    assert r1.headers["x-tts-voice"] == "filipp"
+    assert r1.headers["x-tts-voice"] == "denis"
     assert r1.content == fake_mp3
     assert calls["count"] == 1
 

@@ -28,8 +28,8 @@ class Settings(BaseSettings):
 
     YANDEX_TTS_API_KEY: str = ""
     YANDEX_FOLDER_ID: str = ""
-    YANDEX_TTS_VOICE_MATH: str = "filipp"
-    YANDEX_TTS_VOICE_INF: str = "zahar"
+    YANDEX_TTS_VOICE_MATH: str = "denis"
+    YANDEX_TTS_VOICE_INF: str = "vasily"
 
     CORS_ORIGINS: str = (
         "http://localhost:3000,http://127.0.0.1:3000,"

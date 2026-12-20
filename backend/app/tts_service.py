@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import logging
 import re
 from pathlib import Path
@@ -11,7 +13,7 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-YANDEX_TTS_URL = "https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize"
+YANDEX_TTS_V3_URL = "https://tts.api.cloud.yandex.net/tts/v3/utteranceSynthesis"
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _MD_RE = re.compile(r"(\*\*|__|\*|`|~~)")
@@ -44,6 +46,19 @@ def normalize_speech_text(text: str) -> str:
     return s[:1500]
 
 
+def _extract_v3_mp3(raw_text: str) -> bytes:
+    chunks: list[bytes] = []
+    for line in raw_text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        obj = json.loads(line)
+        b64 = obj.get("result", {}).get("audioChunk", {}).get("data")
+        if b64:
+            chunks.append(base64.b64decode(b64))
+    return b"".join(chunks)
+
+
 def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, bool, str]:
     norm = normalize_speech_text(text)
     if not norm:
@@ -51,7 +66,7 @@ def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, b
 
     voice = settings.YANDEX_TTS_VOICE_INF if mascot == "bayt" else settings.YANDEX_TTS_VOICE_MATH
     cache_dir = Path(settings.MEDIA_DIR) / "tts"
-    digest = hashlib.sha256(f"{voice}:{norm}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"v3:{voice}:{norm}".encode("utf-8")).hexdigest()
     cache_path = cache_dir / f"{digest}.mp3"
 
     if cache_path.is_file() and cache_path.stat().st_size > 100:
@@ -61,26 +76,34 @@ def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, b
     if not api_key:
         raise RuntimeError("Yandex TTS API key not configured")
 
-    headers = {"Authorization": f"Api-Key {api_key}"}
-    data = {
-        "text": norm,
-        "lang": "ru-RU",
-        "voice": voice,
-        "format": "mp3",
+    headers = {
+        "Authorization": f"Api-Key {api_key}",
+        "Content-Type": "application/json",
     }
     if settings.YANDEX_FOLDER_ID.strip():
-        data["folderId"] = settings.YANDEX_FOLDER_ID.strip()
+        headers["x-folder-id"] = settings.YANDEX_FOLDER_ID.strip()
+
+    payload = {
+        "text": norm,
+        "outputAudioSpec": {
+            "containerAudio": {
+                "containerAudioType": "MP3",
+            }
+        },
+        "loudnessNormalizationType": "LUFS",
+        "hints": [{"voice": voice}],
+    }
 
     with httpx.Client(timeout=30.0) as client:
-        resp = client.post(YANDEX_TTS_URL, headers=headers, data=data)
+        resp = client.post(YANDEX_TTS_V3_URL, headers=headers, json=payload)
         if resp.status_code >= 400:
-            body_preview = resp.text[:300]
-            logger.warning("Yandex TTS error HTTP %s (voice=%s): %s", resp.status_code, voice, body_preview)
+            body_preview = resp.text[:400]
+            logger.warning("Yandex TTS v3 error HTTP %s (voice=%s): %s", resp.status_code, voice, body_preview)
             resp.raise_for_status()
-        audio = resp.content
+        audio = _extract_v3_mp3(resp.text)
 
     if len(audio) < 100:
-        raise RuntimeError(f"Yandex TTS returned unexpectedly small audio ({len(audio)} bytes)")
+        raise RuntimeError(f"Yandex TTS v3 returned unexpectedly small audio ({len(audio)} bytes)")
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     tmp_path = cache_path.with_suffix(".mp3.tmp")
