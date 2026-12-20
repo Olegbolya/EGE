@@ -136,17 +136,42 @@ export function fireConfetti() {
 
 
 export function fmtMd(str) {
-  const escaped = esc(str);
-  const blocks = [];
-  const withPlaceholders = escaped.replace(/```(?:[a-zA-Z0-9_+-]+)?\s*\n?([\s\S]*?)```/g, (_, code) => {
-    const idx = blocks.length;
-    blocks.push(`<pre style="background:#0B1230;color:#E9ECFF;padding:10px 12px;border-radius:10px;overflow-x:auto;font-family:var(--fm);font-size:.82rem;line-height:1.5;margin:8px 0"><code>${code.trim()}</code></pre>`);
-    return `@@CODEBLOCK_${idx}@@`;
+  const src = String(str ?? '');
+  if (!src) return '';
+  const tokens = [];
+  const stash = (html) => {
+    const idx = tokens.length;
+    tokens.push(html);
+    return `@@MDTOK_${idx}@@`;
+  };
+
+  // 1. Fenced code blocks
+  let out = src.replace(/```(?:[a-zA-Z0-9_+-]+)?\s*\n?([\s\S]*?)```/g, (_, code) =>
+    stash(`<pre style="background:#0B1230;color:#E9ECFF;padding:10px 12px;border-radius:10px;overflow-x:auto;font-family:var(--fm);font-size:.82rem;line-height:1.5;margin:8px 0"><code>${esc(code.trim())}</code></pre>`)
+  );
+  // 2. Inline code
+  out = out.replace(/`([^`\n]+)`/g, (_, code) =>
+    stash(`<code style="background:rgba(49,92,255,.12);padding:1px 5px;border-radius:5px;font-family:var(--fm);font-size:.88em">${esc(code)}</code>`)
+  );
+  // 3. KaTeX display & inline math ($$...$$ and $...$)
+  out = out.replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g, (full, blk, inl) => {
+    const tex = blk ?? inl;
+    if (typeof window !== 'undefined' && window.katex) {
+      try {
+        return stash(window.katex.renderToString(tex, { throwOnError: false, displayMode: Boolean(blk) }));
+      } catch {
+        return stash(esc(full));
+      }
+    }
+    return stash(esc(full));
   });
-  const formatted = withPlaceholders
-    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/`([^`]+)`/g, '<code style="background:rgba(49,92,255,.12);padding:1px 5px;border-radius:5px">$1</code>');
-  return formatted.replace(/@@CODEBLOCK_(\d+)@@/g, (_, i) => blocks[Number(i)] || '');
+  // 4. Escape all remaining text and format bold
+  out = esc(out).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  // 5. Restore stashed HTML tokens (iterate in reverse so nested placeholders never collide)
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    out = out.replace(`@@MDTOK_${i}@@`, tokens[i]);
+  }
+  return out;
 }
 
 

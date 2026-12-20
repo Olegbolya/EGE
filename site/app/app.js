@@ -184,6 +184,12 @@ const state = {
   mistakesData: null,
   mistakesFilters: { status: 'all', subject: '' },
   mistakeAttempts: {},
+  // Bookmarks / Personal notes (Task 3)
+  bookmarks: [],
+  bookmarkKeys: [],
+  bookmarkFilter: 'all',
+  // Tutor TTS (Task 5a)
+  tutorSpeakingIdx: null,
   // Control work / test
   activeTest: null,
   testAnswers: {},
@@ -1147,6 +1153,7 @@ async function bootstrap() {
     state.diagTarget = Number(state.user?.target_score || 80);
     await loadCurrentTabData();
     loadNotifications();
+    if (role === 'student') loadBookmarksSilent();
   } catch {
     clearSession();
   }
@@ -1256,6 +1263,11 @@ async function loadCurrentTabData() {
       if (state.mistakesFilters.subject) params.set('subject', state.mistakesFilters.subject);
       const qs = params.toString();
       state.mistakesData = await api(`/api/mistakes${qs ? `?${qs}` : ''}`).catch(() => ({ open_count: 0, resolved_count: 0, total_count: 0, items: [] }));
+    } else if (t === 'bookmarks') {
+      const kind = state.bookmarkFilter || 'all';
+      const bm = await api(`/api/bookmarks?kind=${encodeURIComponent(kind)}`).catch(() => ({ items: [], ref_keys: [] }));
+      state.bookmarks = bm.items || [];
+      state.bookmarkKeys = bm.ref_keys || [];
     } else if (t === 'lectures') {
       const res = await api('/api/topics');
       state.topics = Array.isArray(res) ? res : (res.items || res.topics || []);
@@ -1639,6 +1651,7 @@ function getNavItems() {
     { id: 'lectures', label: 'Лекции и темы', icon: ICONS.play },
     { id: 'bank', label: 'Банк заданий', icon: ICONS.book },
     { id: 'mistakes', label: 'Мои ошибки', icon: ICONS.sparkles, badge: openMistakes > 0 ? openMistakes : 0 },
+    { id: 'bookmarks', label: 'Конспект', icon: ICONS.book },
     { id: 'exams', label: 'Пробники', icon: ICONS.timer },
     { id: 'tutor', label: 'ИИ-репетитор', icon: ICONS.bot },
     { id: 'progress', label: 'Успеваемость', icon: ICONS.chart },
@@ -1773,6 +1786,7 @@ function renderTodayTab() {
   </div>
 
   ${renderPersonalRouteCard(d.personal_route)}
+  ${renderWeeklyChallengesSection(d.weekly_challenges)}
 
   <div class="kpi-grid">
     <div class="kpi">
@@ -1916,7 +1930,7 @@ function renderTodayTab() {
               <span class="xs" style="font-weight:800">${i + 1}. ${esc(t.topic_title)}</span>
               <span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span>
             </div>
-            <div class="small" style="margin-bottom:6px">${renderMathHTML(t.statement_md, { auto: !isInf(t.subject) })}</div>
+            <div class="small" style="margin-bottom:6px">${fmtMd(t.statement_md)}</div>
             <input type="text" data-sprint-ans="${esc(t.id)}" value="${esc(state.sprintAnswers[t.id] || '')}" placeholder="Твой ответ">
           </div>
         `).join('')}
@@ -2931,8 +2945,9 @@ function renderLecturePlayerView() {
               <div class="test-item-head" style="margin-bottom:6px">
                 <span class="chip chip-blue">Задача ${idx + 1}</span>
                 <span class="stars-diff">${diffStars(task.difficulty)}</span>
+                <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(topic.id)}" data-bm-title="${esc(topic.title)}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
               </div>
-              <div style="font-size:.93rem;margin-bottom:10px;white-space:pre-wrap">${renderMathHTML(task.statement_md || '', { auto: !inf })}</div>
+              <div style="font-size:.93rem;margin-bottom:10px;white-space:pre-wrap">${fmtMd(task.statement_md || '')}</div>
               <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
                 <input name="answer" type="text" required placeholder="Введи ответ">
                 <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
@@ -2949,6 +2964,19 @@ function renderLecturePlayerView() {
           <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9 задач) →</button>
           <button type="button" class="btn btn-soft btn-sm" data-request-next-topic="${esc(topic.id)}">Перейти к следующей теме маршрута →</button>
         </div>
+      </section>
+      <section class="card note-box" style="margin-top:14px">
+        <div class="card-head" style="margin-bottom:8px">
+          <h3 class="card-title">📝 Моя заметка к лекции</h3>
+          <span class="chip ${state.bookmarkKeys.includes(`lecture:${topic.id}`) ? 'chip-teal' : ''}">${state.bookmarkKeys.includes(`lecture:${topic.id}`) ? 'Сохранено в конспекте' : 'Личный конспект'}</span>
+        </div>
+        <form id="lecture-note-form" data-note-topic="${esc(topic.id)}" data-note-title="${esc(topic.title)}">
+          <textarea name="note" rows="3" placeholder="Запиши формулу, лайфхак или ловушку по теме «${esc(topic.title)}»…" class="route-inp" style="width:100%;resize:vertical">${esc(((state.bookmarks || []).find((b) => b.kind === 'lecture' && String(b.ref_id) === String(topic.id))?.note) || '')}</textarea>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+            <button type="submit" class="btn btn-primary btn-sm">Сохранить заметку</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-tab="bookmarks">Открыть весь конспект →</button>
+          </div>
+        </form>
       </section>`;
     })()}
   </div>`;
@@ -3173,6 +3201,7 @@ function renderActiveExamView() {
           ${task.topic_title ? `<span class="chip chip-violet">${esc(task.topic_title)}</span>` : ''}
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
+        <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `КИМ №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
       </div>
       <div class="exam-statement">${fmtMd(task.statement_md || '')}</div>
       <div class="exam-answer-row">
@@ -3329,6 +3358,7 @@ function renderBankTab() {
           ${task.source ? `<span class="chip xs">${esc(task.source)}</span>` : ''}
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
+        <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `КИМ №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
       </div>
       <p style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.title)}</p>
       <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
@@ -3367,13 +3397,14 @@ function renderTutorTab() {
     </div>
 
     <div class="tutor-msgs" id="tutor-msgs">
-      ${msgs.length ? msgs.map((m) => {
+      ${msgs.length ? msgs.map((m, mIdx) => {
         const isUser = m.role === 'user';
         const isRefusal = /без шпор|не выдаю|не дам|памятка откроется/i.test(m.content || m.text || '');
+        const speaking = state.tutorSpeakingIdx === mIdx;
         return `
         <div class="chat-msg ${isUser ? 'user' : 'assistant'} ${!isUser && isRefusal ? 'refusal' : ''}">
-          ${!isUser ? mascotSVG(kind, isRefusal ? 'strict' : 'idle', 34) : ''}
-          <div class="chat-bub">${fmtMd(m.content || m.text || m.reply || '')}${m.created_at ? `<span class="chat-meta">${fmtDateTime(m.created_at)}${m.tier ? ` · ${esc(m.tier)}` : ''}</span>` : ''}</div>
+          ${!isUser ? mascotSVG(kind, isRefusal ? 'strict' : (speaking ? 'speaking' : 'idle'), 34) : ''}
+          <div class="chat-bub">${fmtMd(m.content || m.text || m.reply || '')}${!isUser ? `<div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm tutor-speak-btn" data-speak-tutor="${mIdx}">${speaking ? '⏹ Стоп' : '🔊 Озвучить'}</button></div>` : ''}${m.created_at ? `<span class="chat-meta">${fmtDateTime(m.created_at)}${m.tier ? ` · ${esc(m.tier)}` : ''}</span>` : ''}</div>
         </div>`;
       }).join('') : `
         <div class="chat-msg assistant">
@@ -3460,18 +3491,11 @@ function renderProgressTab() {
   const solved = Number(st.solved_total ?? 0);
   const topics = d.topics_progress || [];
   const reviews = d.spaced_reviews || [];
-
-  const barChart = `
-  <svg viewBox="0 0 360 150" style="width:100%;max-width:460px;display:block">
-    <line x1="30" y1="125" x2="345" y2="125" stroke="#D6DCF0" stroke-width="2"/>
-    <rect x="70" y="${125 - math * 1.05}" width="72" height="${Math.max(4, math * 1.05)}" rx="10" fill="#315CFF"/>
-    <text x="106" y="${118 - math * 1.05}" text-anchor="middle" font-size="13" font-weight="800" fill="#0B1230">${math}</text>
-    <text x="106" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#5B6284">Математика</text>
-
-    <rect x="195" y="${125 - inf * 1.05}" width="72" height="${Math.max(4, inf * 1.05)}" rx="10" fill="#7054F6"/>
-    <text x="231" y="${118 - inf * 1.05}" text-anchor="middle" font-size="13" font-weight="800" fill="#0B1230">${inf}</text>
-    <text x="231" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#5B6284">Информатика</text>
-  </svg>`;
+  const ins = d.progress_insights || null;
+  const heatmap = ins?.kim_heatmap || [];
+  const boosters = ins?.top_boosters || [];
+  const mathHm = heatmap.filter((h) => h.subject === 'math');
+  const infHm = heatmap.filter((h) => h.subject === 'inf');
 
   return `
   <div class="kpi-grid">
@@ -3480,10 +3504,38 @@ function renderProgressTab() {
     <div class="kpi"><span class="kpi-label">Точность</span><span class="kpi-val teal">${Math.round(accuracy)}%</span><span class="kpi-sub">верных попыток</span></div>
     <div class="kpi"><span class="kpi-label">Решено задач</span><span class="kpi-val">${solved}</span><span class="kpi-sub">в банке и контрольных</span></div>
   </div>
+
+  ${ins ? `
+    <section class="card booster-card" style="margin-bottom:16px">
+      <div class="card-head" style="margin-bottom:8px">
+        <div>
+          <span class="chip chip-lime">🚀 Симулятор роста к цели</span>
+          <h3 class="card-title" style="margin-top:8px">${esc(ins.summary_text || '')}</h3>
+        </div>
+        <div class="booster-jump">
+          <span>${ins.current_score}</span>
+          <span class="muted">→</span>
+          <b style="color:var(--blue2)">${ins.projected_score}</b>
+          <span class="xs muted">/ ${ins.target_score}</span>
+        </div>
+      </div>
+      ${boosters.length ? `
+        <div class="booster-chips">
+          ${boosters.map((b) => `
+            <button type="button" class="booster-chip" data-open-topic="${esc(b.topic_id)}">
+              <b>№ ${esc(b.kim_number)} · ${esc(b.title)}</b>
+              <span class="chip chip-teal">+${b.potential_gain} баллов</span>
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+    </section>
+  ` : ''}
+
   <div class="grid-2">
     <section class="card">
-      <h3 class="card-title" style="margin-bottom:12px">Прогноз баллов по предметам</h3>
-      ${barChart}
+      <h3 class="card-title" style="margin-bottom:12px">Динамика прогноза за 4 недели</h3>
+      ${ins?.weekly_dynamics ? renderParentDynamicsSVG(ins.weekly_dynamics) : `<p class="small muted">Решай задачи, чтобы построить график роста.</p>`}
     </section>
     <section class="card">
       <h3 class="card-title" style="margin-bottom:12px">Интервальные повторения</h3>
@@ -3498,6 +3550,40 @@ function renderProgressTab() {
       `).join('') : `<p class="muted small">Пока нет тем в очереди повторений.</p>`}
     </section>
   </div>
+
+  ${heatmap.length ? `
+    <section class="card" style="margin-bottom:16px">
+      <div class="card-head">
+        <h3 class="card-title">🗺️ Тепловая карта номеров КИМ (${esc(String(ins?.exam_type || 'ege').toUpperCase())})</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap" class="xs muted">
+          <span>🟢 уверенно</span><span>🟡 в работе</span><span>🔴 пробел</span>
+        </div>
+      </div>
+      ${mathHm.length ? `
+        <div class="xs muted" style="font-weight:800;margin:6px 0">Математика</div>
+        <div class="kim-grid">
+          ${mathHm.map((k) => `
+            <button type="button" class="kim-tile ${esc(k.status)}" data-open-topic="${esc(k.topic_id)}" title="${esc(k.title)} — ${k.progress_pct}%">
+              <span class="kim-num">№ ${esc(k.kim_number)}</span>
+              <span class="kim-pct">${k.progress_pct}%</span>
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+      ${infHm.length ? `
+        <div class="xs muted" style="font-weight:800;margin:12px 0 6px">Информатика</div>
+        <div class="kim-grid">
+          ${infHm.map((k) => `
+            <button type="button" class="kim-tile ${esc(k.status)}" data-open-topic="${esc(k.topic_id)}" title="${esc(k.title)} — ${k.progress_pct}%">
+              <span class="kim-num">№ ${esc(k.kim_number)}</span>
+              <span class="kim-pct">${k.progress_pct}%</span>
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+    </section>
+  ` : ''}
+
   <section class="card">
     <h3 class="card-title" style="margin-bottom:14px">Карта тем</h3>
     ${topics.length ? topics.map((t) => {
@@ -3542,6 +3628,8 @@ function renderAchievementsTab() {
       </div>
     </section>
   </div>
+
+  ${renderWeeklyChallengesSection(state.bonuses?.weekly_challenges || state.dashboard?.weekly_challenges)}
 
   <section class="card" style="margin-bottom:16px">
     <h3 class="card-title" style="margin-bottom:14px">Достижения</h3>
@@ -3860,7 +3948,10 @@ function renderParentTab() {
                 </div>
               </div>
             ` : ''}
-            <button type="button" class="btn btn-soft btn-sm" style="align-self:flex-start" data-copy-parent-report="${esc(c.id)}">📋 Скопировать сводку</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-soft btn-sm" data-copy-parent-report="${esc(c.id)}">📋 Скопировать сводку</button>
+              <button type="button" class="btn btn-primary btn-sm" data-print-parent-report="${esc(c.id)}">🖨️ Печать / PDF</button>
+            </div>
           </div>
         ` : ''}
         ${doneTopics.length ? `
@@ -4354,7 +4445,7 @@ function renderOnboardingModal() {
                 <span class="xs" style="font-weight:800">${i + 1}. ${esc(t.topic_title)} <span class="muted">· № ${esc(t.kim_number)}</span></span>
                 <span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span>
               </div>
-              <div class="small" style="margin-bottom:6px">${renderMathHTML(t.statement_md || '', { auto: !isInf(t.subject) })}</div>
+              <div class="small" style="margin-bottom:6px">${fmtMd(t.statement_md || '')}</div>
               <input type="text" data-ob-ans="${esc(t.id)}" value="${esc(state.obDiagAnswers[t.id] || '')}" placeholder="Ответ">
             </div>
           `).join('')}
@@ -4417,8 +4508,9 @@ function renderMistakesTab() {
           <span class="xs muted">ошибок: ${it.wrong_count}</span>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-open-topic="${esc(it.topic_id)}">Лекция →</button>
+        <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${it.task_id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(it.task_id)}" data-bm-topic="${esc(it.topic_id)}" data-bm-title="${esc(it.topic_title)}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${it.task_id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
       </div>
-      <div style="font-size:.94rem;margin-bottom:8px;white-space:pre-wrap">${renderMathHTML(it.statement_md || '', { auto: !inf })}</div>
+      <div style="font-size:.94rem;margin-bottom:8px;white-space:pre-wrap">${fmtMd(it.statement_md || '')}</div>
       <div class="xs muted" style="margin-bottom:10px">Прошлый неверный ответ: <b>${esc(it.last_wrong_answer || '—')}</b>${it.last_wrong_at ? ` · ${fmtDateTime(it.last_wrong_at)}` : ''}</div>
       <form class="qa-input-row" data-mistake-attempt="${esc(it.task_id)}">
         <input name="answer" type="text" required placeholder="${it.resolved ? 'Повторить ещё раз…' : 'Введи исправленный ответ'}">
@@ -4438,6 +4530,140 @@ function renderMistakesTab() {
   `}`;
 }
 
+async function loadBookmarksSilent() {
+  if (!state.token || !state.user) return;
+  try {
+    const res = await api('/api/bookmarks?kind=all');
+    state.bookmarks = res?.items || [];
+    state.bookmarkKeys = res?.ref_keys || [];
+  } catch {
+    // Non-blocking
+  }
+}
+
+function renderWeeklyChallengesSection(wc) {
+  if (!wc || !Array.isArray(wc.items) || !wc.items.length) return '';
+  return `
+  <section class="card" style="margin-bottom:16px">
+    <div class="card-head" style="margin-bottom:10px">
+      <div>
+        <h3 class="card-title">🏆 Недельные челленджи</h3>
+        <span class="xs muted">Неделя ${esc(wc.week_key || '')} · выполняй и забирай бонусы на скидку</span>
+      </div>
+    </div>
+    <div class="challenge-grid">
+      ${wc.items.map((c) => `
+        <div class="challenge-card ${c.claimed ? 'claimed' : (c.claimable ? 'ready' : '')}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <span style="font-size:1.25rem">${c.icon || '🎯'}</span>
+            <span class="chip ${c.claimed ? 'chip-teal' : 'chip-lime'}">+${c.reward} бонусов</span>
+          </div>
+          <b class="small" style="display:block;margin-top:6px">${esc(c.title)}</b>
+          <span class="xs muted">${esc(c.description)}</span>
+          <div class="ach-prog" style="margin:8px 0 4px"><i style="width:${c.pct}%"></i></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span class="xs muted">${c.current} / ${c.target}</span>
+            ${c.claimed
+              ? `<span class="xs" style="color:var(--teal);font-weight:800">✅ Получено</span>`
+              : c.claimable
+                ? `<button type="button" class="btn btn-lime btn-sm" data-claim-challenge="${esc(c.code)}">Забрать +${c.reward} 🎁</button>`
+                : `<span class="xs muted">${c.pct}%</span>`}
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  </section>`;
+}
+
+function renderBookmarksTab() {
+  const items = state.bookmarks || [];
+  const f = state.bookmarkFilter || 'all';
+  return `
+  <div class="card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px">
+    <div>
+      <h3 class="card-title">🔖 Личный конспект</h3>
+      <span class="xs muted">Сохранённые задачи и твои заметки к лекциям для быстрого повторения</span>
+    </div>
+    <div class="seg-filter">
+      <button type="button" class="${f === 'all' ? 'on' : ''}" data-bm-filter="all">Все</button>
+      <button type="button" class="${f === 'task' ? 'on' : ''}" data-bm-filter="task">Задачи</button>
+      <button type="button" class="${f === 'lecture' ? 'on' : ''}" data-bm-filter="lecture">Заметки к лекциям</button>
+    </div>
+  </div>
+  ${items.length ? items.map((b) => `
+    <article class="card" style="margin-bottom:12px">
+      <div class="test-item-head" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <span class="chip ${b.kind === 'task' ? 'chip-blue' : 'chip-violet'}">${b.kind === 'task' ? '🔖 Задача' : '📝 Заметка к лекции'}</span>
+          ${b.kim_number ? `<span class="chip">№ ${esc(b.kim_number)}</span>` : ''}
+          <b class="small">${esc(b.topic_title || b.title || '')}</b>
+        </div>
+        <div style="display:flex;gap:6px">
+          ${b.topic_id ? `<button type="button" class="btn btn-soft btn-sm" data-open-topic="${esc(b.topic_id)}">Открыть тему →</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" data-bookmark-delete="${b.id}">Удалить</button>
+        </div>
+      </div>
+      ${b.statement_md ? `<div class="small" style="background:var(--bg);padding:10px 12px;border-radius:10px;margin-bottom:8px;white-space:pre-wrap">${fmtMd(b.statement_md)}</div>` : ''}
+      ${b.note ? `<div class="small" style="border-left:3px solid var(--violet);padding:6px 10px;background:#F6F3FF;border-radius:8px;white-space:pre-wrap">${esc(b.note)}</div>` : ''}
+      <div class="xs muted" style="margin-top:6px">Сохранено: ${fmtDateTime(b.created_at)}</div>
+    </article>
+  `).join('') : `
+    <div class="empty-state">
+      <b>Конспект пока пуст 🔖</b>
+      <p class="small" style="margin-top:6px">Нажимай «🔖 Сохранить» на задачах или пиши заметки прямо под лекцией — всё соберётся здесь.</p>
+    </div>
+  `}`;
+}
+
+function openParentPrintReport(child) {
+  if (!child) return;
+  const wr = child.weekly_report && typeof child.weekly_report === 'object' ? child.weekly_report : {};
+  const wrSummary = typeof child.weekly_report === 'string' ? child.weekly_report : (wr.summary_text || '');
+  const weak = (child.weak_topics || []).map((w) => esc(typeof w === 'string' ? w : w.title)).join(', ') || 'не выявлены';
+  const examsHtml = (child.mock_exams || []).slice(0, 6).map((ex) =>
+    `<tr><td>${esc(fmtDate(ex.finished_at))}</td><td>${esc(String(ex.exam_type || 'ege').toUpperCase())} · ${esc(subjLabel(ex.subject))}</td><td>${ex.correct_count ?? 0}/${ex.total ?? 10}</td><td><b>${ex.exam_type === 'oge' ? `Оценка ${ex.grade_oge ?? '—'}` : `${ex.scaled_score ?? 0}/100`}</b></td></tr>`
+  ).join('') || '<tr><td colspan="4">Пробники пока не сдавались</td></tr>';
+  const html = `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>Отчёт — ${esc(child.name)}</title>
+    <style>
+      body{font-family:system-ui,-apple-system,sans-serif;color:#0B1230;max-width:740px;margin:24px auto;padding:0 20px;line-height:1.5}
+      h1{font-size:20px;margin:0 0 4px} .mut{color:#5B6284;font-size:13px}
+      .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}
+      .kpi{border:1px solid #D6DCF0;border-radius:10px;padding:10px;background:#F8F9FC}
+      .kpi b{display:block;font-size:18px;margin-top:2px}
+      table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+      th,td{border:1px solid #E5E9F5;padding:7px 9px;text-align:left}
+      th{background:#F0F4FF}
+      .note{margin-top:18px;padding:10px 12px;border-radius:8px;background:#EEF2FF;font-size:12px;color:#374151}
+      @media print{button{display:none}}
+    </style></head><body>
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div><h1>«без Шпор» · Отчёт для родителя</h1><div class="mut">${esc(child.name)} · ${child.grade ? `${child.grade} класс · ` : ''}${esc(String(child.exam_type || 'ege').toUpperCase())} · ${esc(fmtDate(new Date().toISOString()))}</div></div>
+      <button onclick="window.print()">🖨️ Печать / PDF</button>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span class="mut">Математика</span><b>${child.stats?.predicted_scores?.math ?? 0}/100</b></div>
+      <div class="kpi"><span class="mut">Информатика</span><b>${child.stats?.predicted_scores?.inf ?? 0}/100</b></div>
+      <div class="kpi"><span class="mut">Точность</span><b>${child.stats?.accuracy_pct ?? 0}%</b></div>
+      <div class="kpi"><span class="mut">Серия дней</span><b>${child.stats?.streak_days ?? 0}</b></div>
+    </div>
+    <p><b>Еженедельная сводка:</b> ${esc(wrSummary)}</p>
+    ${child.pace_status ? `<p><b>Темп подготовки:</b> ${esc(child.pace_status.label)} — ${esc(child.pace_status.hint)}</p>` : ''}
+    <p><b>Слабые темы:</b> ${weak}</p>
+    <h3 style="margin-top:18px;font-size:15px">История пробников</h3>
+    <table><thead><tr><th>Дата</th><th>Экзамен</th><th>Верных</th><th>Итог</th></tr></thead><tbody>${examsHtml}</tbody></table>
+    <div class="note">🔒 Личная переписка ученика с ИИ-репетитором скрыта для соблюдения приватности.</div>
+    <script>setTimeout(function(){window.print()},350)</script>
+  </body></html>`;
+  const w = window.open('', '_blank', 'width=820,height=900');
+  if (w) {
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  } else {
+    window.print();
+  }
+}
+
 // =========================================================================
 // Main Render
 // =========================================================================
@@ -4453,6 +4679,7 @@ function render() {
       case 'lectures': view = renderLecturesTab(); break;
       case 'bank': view = renderBankTab(); break;
       case 'mistakes': view = renderMistakesTab(); break;
+      case 'bookmarks': view = renderBookmarksTab(); break;
       case 'exams': view = renderExamsTab(); break;
       case 'tutor': view = renderTutorTab(); break;
       case 'progress': view = renderProgressTab(); break;
@@ -4594,6 +4821,140 @@ document.addEventListener('click', async (e) => {
     } catch {
       state.qaListening = false;
       toast('Проверьте доступ к микрофону в браузере.', 'warning');
+    }
+    return;
+  }
+
+  const printParentBtn = target.closest('[data-print-parent-report]');
+  if (printParentBtn) {
+    const cid = printParentBtn.getAttribute('data-print-parent-report');
+    const child = (state.children || []).find((x) => String(x.id) === String(cid));
+    if (child) openParentPrintReport(child);
+    return;
+  }
+
+  // Bookmarks toggle / filter / delete
+  const bmToggle = target.closest('[data-bookmark-toggle]');
+  if (bmToggle) {
+    const kind = bmToggle.getAttribute('data-bm-kind') || 'task';
+    const refId = bmToggle.getAttribute('data-bm-ref') || '';
+    const topicId = bmToggle.getAttribute('data-bm-topic') || null;
+    const title = bmToggle.getAttribute('data-bm-title') || '';
+    const key = `${kind}:${refId}`;
+    try {
+      if (state.bookmarkKeys.includes(key)) {
+        let bm = (state.bookmarks || []).find((x) => x.kind === kind && String(x.ref_id) === String(refId));
+        if (!bm) {
+          await loadBookmarksSilent();
+          bm = (state.bookmarks || []).find((x) => x.kind === kind && String(x.ref_id) === String(refId));
+        }
+        if (bm) {
+          const del = await api(`/api/bookmarks/${bm.id}`, { method: 'DELETE' });
+          state.bookmarkKeys = del.ref_keys || state.bookmarkKeys.filter((k) => k !== key);
+          state.bookmarks = (state.bookmarks || []).filter((x) => x.id !== bm.id);
+          toast('Убрано из конспекта', 'info');
+        }
+      } else {
+        const res = await api('/api/bookmarks', {
+          method: 'POST',
+          body: { kind, ref_id: refId, topic_id: topicId, title, note: '' },
+        });
+        state.bookmarkKeys = res.ref_keys || [...state.bookmarkKeys, key];
+        if (res.item) state.bookmarks = [res.item, ...(state.bookmarks || [])];
+        toast('Сохранено в конспект 🔖', 'success');
+      }
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось обновить конспект', 'error');
+    }
+    return;
+  }
+  const bmFilter = target.closest('[data-bm-filter]');
+  if (bmFilter) {
+    state.bookmarkFilter = bmFilter.getAttribute('data-bm-filter') || 'all';
+    await loadCurrentTabData();
+    return;
+  }
+  const bmDel = target.closest('[data-bookmark-delete]');
+  if (bmDel) {
+    const id = Number(bmDel.getAttribute('data-bookmark-delete'));
+    try {
+      const res = await api(`/api/bookmarks/${id}`, { method: 'DELETE' });
+      state.bookmarks = (state.bookmarks || []).filter((x) => Number(x.id) !== id);
+      state.bookmarkKeys = res.ref_keys || state.bookmarkKeys;
+      toast('Удалено из конспекта', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось удалить закладку', 'error');
+    }
+    return;
+  }
+
+  // Weekly challenge claim
+  const claimBtn = target.closest('[data-claim-challenge]');
+  if (claimBtn) {
+    const code = claimBtn.getAttribute('data-claim-challenge');
+    try {
+      const res = await api('/api/challenges/claim', { method: 'POST', body: { code } });
+      if (state.dashboard) {
+        state.dashboard.weekly_challenges = res.weekly_challenges;
+        if (state.dashboard.stats) state.dashboard.stats.bonus_points = res.bonus_points;
+      }
+      if (state.bonuses) {
+        state.bonuses.weekly_challenges = res.weekly_challenges;
+        state.bonuses.bonus_points = res.bonus_points;
+      }
+      if (state.user) state.user.bonus_points = res.bonus_points;
+      fireConfetti();
+      toast(`Награда получена: +${res.bonus_awarded} бонусов 🎉`, 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось забрать награду', 'error');
+    }
+    return;
+  }
+
+  // Tutor chat message TTS
+  const speakTutorBtn = target.closest('[data-speak-tutor]');
+  if (speakTutorBtn) {
+    const idx = Number(speakTutorBtn.getAttribute('data-speak-tutor'));
+    if (state.tutorSpeakingIdx === idx) {
+      _stopQaAudio();
+      state.tutorSpeakingIdx = null;
+      render();
+      return;
+    }
+    const msg = (state.tutorHistory || [])[idx];
+    const txt = String(msg?.content || msg?.text || msg?.reply || '').trim();
+    if (!txt) return;
+    _stopQaAudio();
+    state.tutorSpeakingIdx = idx;
+    render();
+    const mascotKind = isInf(state.tutorSubject) ? 'bayt' : 'pifagor';
+    try {
+      const url = await fetchSegmentAudioUrl(txt.slice(0, 1200), mascotKind);
+      if (url && state.tutorSpeakingIdx === idx) {
+        const audio = new Audio(url);
+        qaAudio = audio;
+        audio.onended = () => {
+          qaAudio = null;
+          state.tutorSpeakingIdx = null;
+          render();
+        };
+        audio.onerror = () => {
+          qaAudio = null;
+          state.tutorSpeakingIdx = null;
+          render();
+        };
+        await audio.play();
+      } else {
+        state.tutorSpeakingIdx = null;
+        render();
+      }
+    } catch {
+      state.tutorSpeakingIdx = null;
+      render();
+      toast('Не удалось озвучить ответ сейчас', 'warning');
     }
     return;
   }
@@ -6172,6 +6533,28 @@ document.addEventListener('submit', async (e) => {
       toast(`Спасибо за отзыв (#${res.ticket_number})!`, 'success');
     } catch (err) {
       toast(err.message || 'Не удалось отправить отзыв', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'lecture-note-form') {
+    e.preventDefault();
+    const topicId = form.getAttribute('data-note-topic') || '';
+    const title = form.getAttribute('data-note-title') || '';
+    const note = String(new FormData(form).get('note') || '').trim();
+    try {
+      const res = await api('/api/bookmarks', {
+        method: 'POST',
+        body: { kind: 'lecture', ref_id: topicId, topic_id: topicId, title, note },
+      });
+      state.bookmarkKeys = res.ref_keys || state.bookmarkKeys;
+      const existingIdx = (state.bookmarks || []).findIndex((b) => b.kind === 'lecture' && String(b.ref_id) === String(topicId));
+      if (existingIdx >= 0) state.bookmarks[existingIdx] = Object.assign({}, state.bookmarks[existingIdx], res.item);
+      else if (res.item) state.bookmarks = [res.item, ...(state.bookmarks || [])];
+      toast('Заметка сохранена в конспект 📝', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось сохранить заметку', 'error');
     }
     return;
   }

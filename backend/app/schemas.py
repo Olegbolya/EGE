@@ -291,3 +291,15 @@ class RouteReorderIn(BaseModel):
 class RouteTransitionAdviceIn(BaseModel):
     current_topic_id: str = Field(..., min_length=1, max_length=60)
     next_topic_id: str | None = None
+
+
+class BookmarkSaveIn(BaseModel):
+    kind: Literal["task", "lecture"]
+    ref_id: str = Field(..., min_length=1, max_length=64)
+    topic_id: str | None = Field(default=None, max_length=40)
+    title: str | None = Field(default=None, max_length=200)
+    note: str = Field(default="", max_length=2000)
+
+
+class ChallengeClaimIn(BaseModel):
+    code: str = Field(..., min_length=1, max_length=40)

@@ -49,6 +49,7 @@ from app.models import (
     AnalyticsEvent,
     Attempt,
     BonusLedger,
+    Bookmark,
     Lead,
     LectureCompletion,
     MockExam,
@@ -71,6 +72,8 @@ from app.schemas import (
     AdminTaskPatchIn,
     AttemptIn,
     BetaFeedbackIn,
+    BookmarkSaveIn,
+    ChallengeClaimIn,
     CodeRunIn,
     DemoLoginIn,
     DiagnosticAnswerIn,
@@ -105,6 +108,8 @@ from app.schemas import (
 )
 from app.route_engine import (
     build_personal_route,
+    build_progress_insights,
+    compute_weekly_challenges,
     generate_transition_advice,
     normalize_route_prefs,
 )
@@ -195,6 +200,8 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
             })
 
     personal_route = build_personal_route(db, user, summary, spaced_list)
+    progress_insights = build_progress_insights(db, user, summary)
+    weekly_challenges = compute_weekly_challenges(db, user)
 
     return {
         "stats": {
@@ -208,6 +215,8 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
         },
         "today_plan": today_plan[:6],
         "personal_route": personal_route,
+        "progress_insights": progress_insights,
+        "weekly_challenges": weekly_challenges,
         "spaced_reviews": spaced_list,
         "topics_progress": summary["topics_progress"],
         "diagnostic": diag,
@@ -1094,4 +1103,139 @@ def list_mistakes(
         "resolved_count": resolved_count,
         "total_count": open_count + resolved_count,
         "items": ordered,
+    }
+
+
+def _bookmark_ref_keys(db: Session, user_id: int) -> list[str]:
+    rows = db.scalars(select(Bookmark).where(Bookmark.user_id == user_id))
+    return [f"{b.kind}:{b.ref_id}" for b in rows]
+
+
+@router.get("/api/bookmarks")
+def list_bookmarks(
+    kind: Literal["all", "task", "lecture"] = "all",
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    stmt = select(Bookmark).where(Bookmark.user_id == user.id).order_by(desc(Bookmark.created_at))
+    if kind != "all":
+        stmt = stmt.where(Bookmark.kind == kind)
+    rows = list(db.scalars(stmt))
+
+    topics = {tp.id: tp for tp in db.scalars(select(Topic))}
+    task_ids = [int(b.ref_id) for b in rows if b.kind == "task" and b.ref_id.isdigit()]
+    tasks = {t.id: t for t in db.scalars(select(Task).where(Task.id.in_(task_ids)))} if task_ids else {}
+
+    items = []
+    for b in rows:
+        t_obj = tasks.get(int(b.ref_id)) if (b.kind == "task" and b.ref_id.isdigit()) else None
+        tp_id = b.topic_id or (t_obj.topic_id if t_obj else (b.ref_id if b.kind == "lecture" else None))
+        tp_obj = topics.get(tp_id) if tp_id else None
+        items.append({
+            "id": b.id,
+            "kind": b.kind,
+            "ref_id": b.ref_id,
+            "topic_id": tp_id,
+            "topic_title": tp_obj.title if tp_obj else "",
+            "subject": t_obj.subject if t_obj else (tp_obj.subject if tp_obj else "math"),
+            "kim_number": t_obj.kim_number if t_obj else (tp_obj.kim_number if tp_obj else ""),
+            "statement_md": t_obj.statement_md if t_obj else "",
+            "title": b.title or (tp_obj.title if tp_obj else ""),
+            "note": b.note or "",
+            "created_at": b.created_at.isoformat(),
+        })
+    return {
+        "items": items,
+        "ref_keys": _bookmark_ref_keys(db, user.id),
+    }
+
+
+@router.post("/api/bookmarks")
+def save_bookmark(
+    payload: BookmarkSaveIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    bm = db.scalar(
+        select(Bookmark).where(
+            Bookmark.user_id == user.id,
+            Bookmark.kind == payload.kind,
+            Bookmark.ref_id == payload.ref_id,
+        )
+    )
+    if bm:
+        if payload.topic_id is not None:
+            bm.topic_id = payload.topic_id
+        if payload.title is not None:
+            bm.title = payload.title
+        bm.note = payload.note or ""
+        bm.created_at = utcnow()
+    else:
+        bm = Bookmark(
+            user_id=user.id,
+            kind=payload.kind,
+            ref_id=payload.ref_id,
+            topic_id=payload.topic_id,
+            title=payload.title or "",
+            note=payload.note or "",
+        )
+        db.add(bm)
+    db.commit()
+    db.refresh(bm)
+    return {
+        "item": {
+            "id": bm.id,
+            "kind": bm.kind,
+            "ref_id": bm.ref_id,
+            "topic_id": bm.topic_id,
+            "title": bm.title,
+            "note": bm.note,
+            "created_at": bm.created_at.isoformat(),
+        },
+        "ref_keys": _bookmark_ref_keys(db, user.id),
+    }
+
+
+@router.delete("/api/bookmarks/{bookmark_id}")
+def delete_bookmark(
+    bookmark_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    bm = db.get(Bookmark, bookmark_id)
+    if not bm or bm.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Закладка не найдена.")
+    db.delete(bm)
+    db.commit()
+    return {
+        "ok": True,
+        "ref_keys": _bookmark_ref_keys(db, user.id),
+    }
+
+
+@router.post("/api/challenges/claim")
+def claim_weekly_challenge(
+    payload: ChallengeClaimIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    wc = compute_weekly_challenges(db, user)
+    target_item = next((x for x in wc["items"] if x["code"] == payload.code), None)
+    if not target_item:
+        raise HTTPException(status_code=404, detail="Челлендж не найден.")
+    if target_item["claimed"]:
+        raise HTTPException(status_code=400, detail="Награда за этот челлендж уже получена.")
+    if not target_item["completed"]:
+        raise HTTPException(status_code=400, detail="Челлендж ещё не выполнен до конца.")
+
+    reason = f"challenge:{wc['week_key']}:{target_item['code']}"
+    reward = int(target_item["reward"])
+    _add_bonus(db, user, reward, reason, f"Челлендж недели: {target_item['title']}")
+    db.commit()
+    db.refresh(user)
+    return {
+        "ok": True,
+        "bonus_awarded": reward,
+        "bonus_points": user.bonus_points,
+        "weekly_challenges": compute_weekly_challenges(db, user),
     }

@@ -942,13 +942,14 @@ def test_alembic_upgrade_head_on_fresh_sqlite(tmp_path):
             "mock_exams",
             "notifications",
             "rate_limit_events",
+            "bookmarks",
         ):
             assert required in tables, f"Missing table: {required}"
         user_cols = {c["name"] for c in inspect(engine).get_columns("users")}
         assert "route_prefs" in user_cols
         with engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert ver == "0003_user_route_prefs"
+        assert ver == "0004_bookmarks"
     finally:
         engine.dispose()
 
@@ -1142,6 +1143,71 @@ def test_onboarding_inline_practice_and_mistakes_journal(client: TestClient):
     assert m_all["open_count"] == 0
     assert m_all["resolved_count"] == 1
     assert m_all["items"][0]["resolved"] is True
+
+
+def test_progress_insights_bookmarks_and_weekly_challenges(client: TestClient):
+    import uuid
+
+    uniq = uuid.uuid4().hex[:6]
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Ученик Спринт5",
+            "email": f"sp5_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "student",
+            "grade": 11,
+            "exam_type": "ege",
+            "consent_pdn": True,
+            "consent_parent": True,
+        },
+    )
+    assert reg.status_code == 200
+    h = _auth(reg.json()["token"])
+
+    # 1. Dashboard includes progress_insights and weekly_challenges
+    dash = client.get("/api/dashboard", headers=h).json()
+    ins = dash["progress_insights"]
+    assert len(ins["weekly_dynamics"]) == 4
+    assert "score_math" in ins["weekly_dynamics"][0]
+    assert len(ins["kim_heatmap"]) >= 1
+    assert isinstance(ins["top_boosters"], list)
+    assert len(ins["summary_text"]) >= 10
+
+    wc = dash["weekly_challenges"]
+    assert len(wc["items"]) == 3
+
+    # 2. Bookmarks CRUD (task + lecture note + update + delete)
+    b1 = client.post(
+        "/api/bookmarks",
+        headers=h,
+        json={"kind": "lecture", "ref_id": "math-1", "topic_id": "math-1", "title": "Квадратные", "note": "D = b^2 - 4ac"},
+    )
+    assert b1.status_code == 200
+    bm_id = b1.json()["item"]["id"]
+    assert "lecture:math-1" in b1.json()["ref_keys"]
+
+    b1_upd = client.post(
+        "/api/bookmarks",
+        headers=h,
+        json={"kind": "lecture", "ref_id": "math-1", "topic_id": "math-1", "title": "Квадратные", "note": "Виет работает для a=1"},
+    )
+    assert b1_upd.status_code == 200
+    assert b1_upd.json()["item"]["note"] == "Виет работает для a=1"
+
+    blist = client.get("/api/bookmarks?kind=lecture", headers=h).json()
+    assert len(blist["items"]) == 1
+    assert blist["items"][0]["note"] == "Виет работает для a=1"
+
+    bdel = client.delete(f"/api/bookmarks/{bm_id}", headers=h)
+    assert bdel.status_code == 200
+    assert "lecture:math-1" not in bdel.json()["ref_keys"]
+
+    # 3. Gamification includes weekly_challenges & claiming incomplete returns 400
+    gam = client.get("/api/gamification", headers=h).json()
+    assert len(gam["weekly_challenges"]["items"]) == 3
+    bad_claim = client.post("/api/challenges/claim", headers=h, json={"code": "wk_no_hint_15"})
+    assert bad_claim.status_code == 400
 
 
 

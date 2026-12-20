@@ -808,3 +808,38 @@ code,pre{font-family:var(--fm)}
 @media(max-width:600px){
   .ob-choice-grid{grid-template-columns:1fr}
 }
+
+/* Progress 2.0: KIM heatmap & booster simulator */
+.booster-card{border:1.5px solid #A5B4FC;background:linear-gradient(135deg,#EEF2FF 0%,#F0FDF4 100%)}
+.booster-jump{display:flex;align-items:baseline;gap:6px;font-family:var(--fd);font-size:1.35rem;background:var(--sur);padding:6px 12px;border-radius:12px;border:1px solid var(--line2)}
+.booster-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.booster-chip{display:flex;align-items:center;gap:8px;background:var(--sur);border:1px solid var(--line2);border-radius:11px;padding:7px 11px;font-size:.82rem;cursor:pointer;transition:.14s}
+.booster-chip:hover{border-color:var(--blue);transform:translateY(-1px)}
+.kim-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:7px}
+.kim-tile{border-radius:11px;padding:8px 6px;border:1.5px solid var(--line2);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;transition:.14s}
+.kim-tile:hover{transform:translateY(-1px)}
+.kim-tile.green{background:#ECFDF5;border-color:#6EE7B7;color:#065F46}
+.kim-tile.yellow{background:#FFFBEB;border-color:#FCD34D;color:#92400E}
+.kim-tile.red{background:#FEF2F2;border-color:#FCA5A5;color:#991B1B}
+.kim-num{font-weight:800;font-size:.78rem}
+.kim-pct{font-size:.72rem;opacity:.85}
+
+/* Weekly challenges */
+.challenge-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.challenge-card{background:var(--bg);border:1.5px solid var(--line2);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:4px}
+.challenge-card.ready{background:#F0FDF4;border-color:#6EE7B7}
+.challenge-card.claimed{opacity:.82}
+
+/* Bookmarks & notes */
+.bm-btn{background:var(--bg);border:1px solid var(--line2);color:var(--mut);border-radius:999px;padding:3px 9px;font-size:.74rem;font-weight:700;cursor:pointer;transition:.14s}
+.bm-btn:hover{border-color:var(--blue);color:var(--blue)}
+.bm-btn.saved{background:#EEF2FF;border-color:var(--blue);color:var(--blue2)}
+.note-box{border:1px solid var(--line2);background:var(--sur)}
+
+/* Tutor TTS button */
+.tutor-speak-btn{padding:2px 8px;font-size:.74rem;border:1px solid var(--line2);border-radius:8px;color:var(--blue2)}
+
+@media print{
+  .sidebar,.topbar,.assistant-fab,.assistant-panel,.toast-root{display:none!important}
+  .content{padding:0!important;max-width:none!important}
+}

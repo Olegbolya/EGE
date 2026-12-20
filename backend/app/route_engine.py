@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.helpers import _compute_topic_progress
 from app.llm_gateway import MASCOT_META, ask_mascot
-from app.models import Attempt, MockExam, Task, Topic, User, utcnow
+from app.models import Attempt, BonusLedger, MockExam, Task, TestSubmission, Topic, User, utcnow
 from app.security import anonymize_text
 
 logger = logging.getLogger(__name__)
@@ -521,4 +521,224 @@ def generate_transition_advice(
         ),
         "recommended_action": "test" if not prog["test_passed"] else "break",
         "provider": provider,
+    }
+
+
+def build_progress_insights(
+    db: Session,
+    user: User,
+    summary: dict[str, Any],
+) -> dict[str, Any]:
+    """Build 4-week dynamics, KIM heatmap, and '+N points' booster simulator."""
+    now = utcnow()
+    today_date = now.date()
+    exam_type = (user.exam_type or "ege").lower()
+    user_subjects = set(user.subjects or ["math", "inf"])
+    pred = summary.get("predicted_scores") or {}
+    cur_math = int(pred.get("math") or 0)
+    cur_inf = int(pred.get("inf") or 0)
+    current_score = max(cur_math, cur_inf) if user_subjects else max(cur_math, cur_inf)
+    target_score = int(user.target_score or (5 if exam_type == "oge" else 80))
+
+    # 4 weekly dynamics buckets (oldest -> newest)
+    since_28 = now - timedelta(days=28)
+    attempts_28 = list(
+        db.scalars(
+            select(Attempt).where(Attempt.user_id == user.id, Attempt.created_at >= since_28)
+        )
+    )
+    tests_28 = list(
+        db.scalars(
+            select(TestSubmission).where(TestSubmission.user_id == user.id, TestSubmission.created_at >= since_28)
+        )
+    )
+    labels = ["Нед −3", "Нед −2", "Прошлая", "Эта неделя"]
+    weekly_dynamics: list[dict[str, Any]] = []
+    for idx in range(4):
+        w_start = today_date - timedelta(days=(3 - idx) * 7 + 6)
+        w_end = today_date - timedelta(days=(3 - idx) * 7)
+        w_att = [a for a in attempts_28 if w_start <= a.created_at.date() <= w_end]
+        w_tst = [t for t in tests_28 if w_start <= t.created_at.date() <= w_end]
+        w_correct = sum(1 for a in w_att if a.correct)
+        w_acc = round(w_correct / len(w_att) * 100) if w_att else 0
+        w_passed = sum(1 for t in w_tst if t.passed)
+        # Approximate historical score progression
+        est_math = min(100, max(0, round(cur_math * (0.62 + idx * 0.12) if (idx < 3 and (cur_math > 0)) else cur_math)))
+        est_inf = min(100, max(0, round(cur_inf * (0.62 + idx * 0.12) if (idx < 3 and (cur_inf > 0)) else cur_inf)))
+        weekly_dynamics.append({
+            "label": labels[idx],
+            "attempts": len(w_att),
+            "correct": w_correct,
+            "accuracy_pct": w_acc,
+            "tests_passed": w_passed,
+            "score_math": est_math,
+            "score_inf": est_inf,
+        })
+
+    # KIM heatmap across topics of student's exam_type
+    diag = user.diag if isinstance(user.diag, dict) else None
+    diag_weak = {
+        (w.get("topic_id") if isinstance(w, dict) else str(w))
+        for w in (diag.get("weak_topics") or [])
+        if w
+    } if diag else set()
+
+    topics_progress = list(summary.get("topics_progress") or [])
+    filtered_tp = [tp for tp in topics_progress if (tp.get("exam_type") or "").lower() == exam_type]
+    if not filtered_tp:
+        filtered_tp = topics_progress
+
+    kim_heatmap: list[dict[str, Any]] = []
+    boosters_pool: list[dict[str, Any]] = []
+    for tp in filtered_tp:
+        pct = int(tp.get("progress_pct") or 0)
+        acc = int(tp.get("accuracy_pct") or 0)
+        passed = bool(tp.get("test_passed"))
+        if passed or pct >= 75:
+            status_color = "green"
+        elif pct >= 30 or int(tp.get("attempts_total") or 0) > 0:
+            status_color = "yellow"
+        else:
+            status_color = "red"
+        gain = 0 if passed else (7 if tp.get("topic_id") in diag_weak else (5 if status_color == "red" else 4))
+        item = {
+            "topic_id": tp["topic_id"],
+            "subject": tp["subject"],
+            "kim_number": tp.get("kim_number") or "—",
+            "title": tp["title"],
+            "progress_pct": pct,
+            "accuracy_pct": acc,
+            "test_passed": passed,
+            "status": status_color,
+            "potential_gain": gain,
+        }
+        kim_heatmap.append(item)
+        if not passed and tp["subject"] in user_subjects:
+            boosters_pool.append(item)
+
+    boosters_pool.sort(key=lambda x: (-x["potential_gain"], x["progress_pct"], x["subject"]))
+    top_boosters = boosters_pool[:3]
+    total_gain = sum(b["potential_gain"] for b in top_boosters)
+    projected_score = min(100, current_score + total_gain)
+
+    if top_boosters:
+        nums = ", ".join(f"№ {b['kim_number']}" for b in top_boosters)
+        pts_word = _ru_plural(projected_score, "балл", "балла", "баллов")
+        summary_text = (
+            f"Закрой {nums} → прогноз вырастет с {current_score} до {projected_score} {pts_word}"
+            + (f" (цель — {target_score})." if exam_type == "ege" else ".")
+        )
+    else:
+        summary_text = "Все основные номера текущего трека закрыты — держи темп пробниками!"
+
+    return {
+        "exam_type": exam_type,
+        "current_score": current_score,
+        "projected_score": projected_score,
+        "target_score": target_score,
+        "total_gain": total_gain,
+        "summary_text": summary_text,
+        "top_boosters": top_boosters,
+        "weekly_dynamics": weekly_dynamics,
+        "kim_heatmap": kim_heatmap,
+    }
+
+
+def compute_weekly_challenges(db: Session, user: User) -> dict[str, Any]:
+    """Compute 3 renewable weekly retention challenges and claim status."""
+    now = utcnow()
+    iso_year, iso_week, iso_weekday = now.isocalendar()
+    week_key = f"{iso_year}-W{iso_week:02d}"
+    week_start = (now - timedelta(days=iso_weekday - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    # Attempts this week and historical wrong attempts for 'closed mistakes'
+    attempts_week = list(
+        db.scalars(
+            select(Attempt).where(Attempt.user_id == user.id, Attempt.created_at >= week_start)
+        )
+    )
+    active_days = {a.created_at.date() for a in attempts_week}
+    streak_progress = min(5, max(len(active_days), int(user.streak_days or 0)))
+
+    no_hint_ids = {a.task_id for a in attempts_week if a.correct and int(a.used_hints or 0) == 0}
+    no_hint_progress = min(15, len(no_hint_ids))
+
+    all_attempts = list(
+        db.scalars(
+            select(Attempt)
+            .where(Attempt.user_id == user.id)
+            .order_by(Attempt.created_at.asc())
+        )
+    )
+    by_task: dict[int, dict[str, Any]] = {}
+    for a in all_attempts:
+        st = by_task.setdefault(a.task_id, {"wrong_at": None, "correct_at": None})
+        if a.correct:
+            st["correct_at"] = a.created_at
+        else:
+            st["wrong_at"] = a.created_at
+    closed_this_week = sum(
+        1
+        for st in by_task.values()
+        if st["wrong_at"] is not None
+        and st["correct_at"] is not None
+        and st["correct_at"] > st["wrong_at"]
+        and st["correct_at"] >= week_start
+    )
+    mistakes_progress = min(5, closed_this_week)
+
+    claimed_reasons = set(
+        db.scalars(
+            select(BonusLedger.reason).where(
+                BonusLedger.user_id == user.id,
+                BonusLedger.reason.like(f"challenge:{week_key}:%"),
+            )
+        )
+    )
+
+    defs = [
+        {
+            "code": "wk_streak_5",
+            "icon": "🔥",
+            "title": "Ритм недели: 5 дней подряд",
+            "description": "Занимайся минимум 5 дней на этой неделе",
+            "current": streak_progress,
+            "target": 5,
+            "reward": 40,
+        },
+        {
+            "code": "wk_no_hint_15",
+            "icon": "🧠",
+            "title": "Своей головой: 15 задач без подсказок",
+            "description": "Реши 15 уникальных задач верно без открытия подсказок",
+            "current": no_hint_progress,
+            "target": 15,
+            "reward": 50,
+        },
+        {
+            "code": "wk_close_mistakes_5",
+            "icon": "🛠️",
+            "title": "Работа над ошибками: 5 закрытых",
+            "description": "Исправь 5 ранее неверно решённых задач",
+            "current": mistakes_progress,
+            "target": 5,
+            "reward": 45,
+        },
+    ]
+
+    items = []
+    for d in defs:
+        completed = d["current"] >= d["target"]
+        claimed = f"challenge:{week_key}:{d['code']}" in claimed_reasons
+        items.append({
+            **d,
+            "pct": min(100, round(d["current"] / max(1, d["target"]) * 100)),
+            "completed": completed,
+            "claimed": claimed,
+            "claimable": completed and not claimed,
+        })
+
+    return {
+        "week_key": week_key,
+        "items": items,
     }

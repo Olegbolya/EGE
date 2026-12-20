@@ -108,6 +108,7 @@ from app.security import (
     require_admin,
     verify_password,
 )
+from app.route_engine import compute_weekly_challenges
 from app.tts_service import synthesize_speech
 
 logger = logging.getLogger(__name__)
@@ -222,6 +223,7 @@ def get_gamification(user: User = Depends(get_current_user), db: Session = Depen
             for item in ledger
         ],
         "achievements": ach_items,
+        "weekly_challenges": compute_weekly_challenges(db, user),
         "referral": {
             "code": user.referral_code,
             "invited_count": len(invited_users),
