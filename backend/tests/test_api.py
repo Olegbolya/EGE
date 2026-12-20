@@ -607,3 +607,131 @@ def test_tts_endpoint_cache_and_auth(client: TestClient, monkeypatch, tmp_path):
     assert len(chunks) >= 2
     assert all(len(c) <= 190 for c in chunks)
 
+
+def test_diagnostic_notifications_and_parent_analytics(client: TestClient):
+    import uuid
+
+    uniq = uuid.uuid4().hex[:6]
+    s_reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Тест Диагностики",
+            "email": f"diag_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "student",
+            "grade": 11,
+            "exam_type": "ege",
+            "consent_pdn": True,
+            "consent_parent": True,
+        },
+    )
+    assert s_reg.status_code == 200
+    s_token = s_reg.json()["token"]
+    s_headers = _auth(s_token)
+    invite_code = s_reg.json()["user"]["invite_code"]
+
+    p_reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Родитель Тест",
+            "email": f"parent_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "parent",
+            "consent_pdn": True,
+        },
+    )
+    assert p_reg.status_code == 200
+    p_token = p_reg.json()["token"]
+    p_headers = _auth(p_token)
+
+    lnk = client.post("/api/parent/link", headers=p_headers, json={"invite_code": invite_code})
+    assert lnk.status_code == 200
+
+    # 1. Start diagnostic (no answer leaked)
+    start = client.get("/api/diagnostic/start?exam_type=ege", headers=s_headers)
+    assert start.status_code == 200
+    tasks = start.json()["tasks"]
+    assert 2 <= len(tasks) <= 6
+    assert all("answer" not in t for t in tasks)
+
+    # 2. Submit diagnostic (intentionally wrong answers to create weak topics)
+    sub1 = client.post(
+        "/api/diagnostic/submit",
+        headers=s_headers,
+        json={
+            "exam_type": "ege",
+            "target_score": 85,
+            "hours_per_week": 6,
+            "answers": [{"task_id": t["id"], "answer": "wrong_xyz"} for t in tasks],
+        },
+    )
+    assert sub1.status_code == 200
+    body1 = sub1.json()
+    assert body1["total"] == len(tasks)
+    assert body1["bonus_awarded"] == 35
+    assert len(body1["weak_topics"]) >= 1
+    assert len(body1["priority_plan"]) >= 1
+
+    # Retaking diagnostic should not double-award bonus
+    sub2 = client.post(
+        "/api/diagnostic/submit",
+        headers=s_headers,
+        json={
+            "exam_type": "ege",
+            "target_score": 85,
+            "hours_per_week": 6,
+            "answers": [{"task_id": t["id"], "answer": "wrong_xyz"} for t in tasks],
+        },
+    )
+    assert sub2.status_code == 200
+    assert sub2.json()["bonus_awarded"] == 0
+
+    # Dashboard shows diagnostic and prioritizes weak topics
+    dash = client.get("/api/dashboard", headers=s_headers).json()
+    assert dash["diagnostic"] is not None
+    assert dash["diagnostic"]["target_score"] == 85
+    assert any(item.get("priority") is True for item in dash["today_plan"])
+
+    # 3. Student notifications center & mark read
+    sn = client.get("/api/notifications", headers=s_headers)
+    assert sn.status_code == 200
+    assert sn.json()["unread_count"] >= 1
+    assert any(i["kind"] == "diagnostic" for i in sn.json()["items"])
+
+    sr = client.post("/api/notifications/read", headers=s_headers, json={})
+    assert sr.status_code == 200
+    assert sr.json()["unread_count"] == 0
+
+    # 4. Student finishes a mock exam -> parent gets notification, mock_exams & 4-week dynamics
+    ex_start = client.post(
+        "/api/exams/start",
+        headers=s_headers,
+        json={"subject": "math", "exam_type": "ege"},
+    )
+    assert ex_start.status_code == 200
+    exam_id = ex_start.json()["exam_id"]
+    ex_tasks = ex_start.json()["tasks"]
+    ex_sub = client.post(
+        f"/api/exams/{exam_id}/submit",
+        headers=s_headers,
+        json={"answers": [{"task_id": t["id"], "answer": "0"} for t in ex_tasks]},
+    )
+    assert ex_sub.status_code == 200
+
+    pn = client.get("/api/notifications", headers=p_headers)
+    assert pn.status_code == 200
+    assert pn.json()["unread_count"] >= 1
+    kinds = {i["kind"] for i in pn.json()["items"]}
+    assert "parent_weekly" in kinds
+    assert "mock_exam" in kinds
+
+    children = client.get("/api/parent/children", headers=p_headers).json()["children"]
+    assert len(children) == 1
+    child = children[0]
+    assert "messages" not in child
+    assert "tutor_messages" not in child
+    assert len(child["weekly_dynamics"]) == 4
+    assert len(child["mock_exams"]) >= 1
+    assert child["mock_exams"][0]["subject"] == "math"
+
+

@@ -297,5 +297,20 @@ class AnalyticsEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, default="system")
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    action_tab: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    action_topic_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    dedup_key: Mapped[str | None] = mapped_column(String(96), index=True, nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
 # Keep Float imported cleanly in case future scoring fields use it
 _UNUSED_FLOAT = Float

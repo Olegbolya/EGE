@@ -27,7 +27,8 @@ const ICONS = {
   volume: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
   stop: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>`,
   sparkles: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>`,
-  timer: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="m19 5-1.5 1.5"/></svg>`
+  timer: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="m19 5-1.5 1.5"/></svg>`,
+  bell: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`
 };
 
 const EXAM_TRACKS = [
@@ -206,6 +207,17 @@ const state = {
   orders: [],
   // Parent
   children: [],
+  // Notifications & Entrance Diagnostic
+  notifications: [],
+  unreadNotifs: 0,
+  notifOpen: false,
+  activeDiag: null,
+  diagAnswers: {},
+  diagSubmitting: false,
+  diagResult: null,
+  diagExamType: 'ege',
+  diagTarget: 80,
+  diagHours: 4,
   // Admin
   adminOverview: null,
   adminTasks: [],
@@ -1999,11 +2011,92 @@ async function bootstrap() {
     if (role === 'parent') state.tab = 'parent';
     else if (role === 'admin' || role === 'methodist') state.tab = 'admin';
     else state.tab = 'today';
+    state.diagExamType = String(state.user?.exam_type || 'ege').toLowerCase() === 'oge' ? 'oge' : 'ege';
+    state.diagTarget = Number(state.user?.target_score || 80);
     await loadCurrentTabData();
+    loadNotifications();
   } catch {
     clearSession();
   }
   render();
+}
+
+async function loadNotifications() {
+  if (!state.token || !state.user) return;
+  try {
+    const res = await api('/api/notifications');
+    state.notifications = Array.isArray(res?.items) ? res.items : [];
+    state.unreadNotifs = Number(res?.unread_count ?? 0);
+    render();
+  } catch {
+    // Non-blocking
+  }
+}
+
+async function startDiagnostic(examType) {
+  const ex = examType || state.diagExamType || state.user?.exam_type || 'ege';
+  state.diagExamType = ex === 'oge' ? 'oge' : 'ege';
+  state.diagResult = null;
+  state.diagAnswers = {};
+  try {
+    const res = await api(`/api/diagnostic/start?exam_type=${encodeURIComponent(state.diagExamType)}`);
+    state.activeDiag = res;
+    state.diagTarget = Number(res.target_score || state.diagTarget || 80);
+    render();
+  } catch (err) {
+    toast(err.message || 'Не удалось запустить диагностику', 'error');
+  }
+}
+
+function renderParentDynamicsSVG(weeks) {
+  if (!Array.isArray(weeks) || !weeks.length) {
+    return `<p class="xs muted">Недостаточно данных для графика динамики.</p>`;
+  }
+  const W = 420;
+  const H = 148;
+  const padL = 32;
+  const padR = 16;
+  const padT = 16;
+  const padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const allVals = weeks.flatMap((w) => [Number(w.score_math || 0), Number(w.score_inf || 0)]);
+  const minV = Math.max(0, Math.floor((Math.min(...allVals, 40) - 5) / 10) * 10);
+  const maxV = Math.min(100, Math.ceil((Math.max(...allVals, 80) + 5) / 10) * 10);
+  const span = Math.max(10, maxV - minV);
+  const sx = (i) => padL + (weeks.length === 1 ? plotW / 2 : (i / (weeks.length - 1)) * plotW);
+  const sy = (v) => padT + plotH - ((v - minV) / span) * plotH;
+  const mathPts = weeks.map((w, i) => `${sx(i).toFixed(1)},${sy(Number(w.score_math || 0)).toFixed(1)}`).join(' ');
+  const infPts = weeks.map((w, i) => `${sx(i).toFixed(1)},${sy(Number(w.score_inf || 0)).toFixed(1)}`).join(' ');
+  const gridVals = [minV, Math.round((minV + maxV) / 2), maxV];
+  return `
+  <div class="parent-dyn-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">
+      <b class="small">Динамика прогноза за 4 недели</b>
+      <span class="xs muted" style="display:flex;gap:10px;align-items:center">
+        <span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--blue);margin-right:4px"></i>Математика</span>
+        <span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--violet);margin-right:4px"></i>Информатика</span>
+      </span>
+    </div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Динамика прогноза балла за 4 недели">
+      ${gridVals.map((gv) => {
+        const y = sy(gv).toFixed(1);
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(15,23,42,.08)" stroke-dasharray="3 3"/>
+                <text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" font-size="10" fill="#64748b">${gv}</text>`;
+      }).join('')}
+      <polyline points="${mathPts}" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline points="${infPts}" fill="none" stroke="var(--violet)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      ${weeks.map((w, i) => {
+        const x = sx(i).toFixed(1);
+        const ym = sy(Number(w.score_math || 0)).toFixed(1);
+        const yi = sy(Number(w.score_inf || 0)).toFixed(1);
+        return `<circle cx="${x}" cy="${ym}" r="3.8" fill="var(--blue)"/>
+                <circle cx="${x}" cy="${yi}" r="3.8" fill="var(--violet)"/>
+                <text x="${x}" y="${H - 16}" text-anchor="middle" font-size="10" fill="#475569">${esc(w.label)}</text>
+                <text x="${x}" y="${H - 4}" text-anchor="middle" font-size="9" fill="#94a3b8">${w.attempts || 0} поп. · ${w.accuracy_pct || 0}%</text>`;
+      }).join('')}
+    </svg>
+  </div>`;
 }
 
 async function loadCurrentTabData() {
@@ -2454,6 +2547,32 @@ function renderShell(contentHtml) {
           ` : `
             <span class="chip chip-blue">${esc(roleLabel(state.user?.role))}</span>
           `}
+          <div class="notif-wrap">
+            <button type="button" id="btn-notif-bell" class="notif-btn" data-toggle-notifs aria-label="Уведомления на сайте">
+              ${ICONS.bell}
+              ${state.unreadNotifs > 0 ? `<span class="notif-badge">${state.unreadNotifs > 99 ? '99+' : state.unreadNotifs}</span>` : ''}
+            </button>
+            ${state.notifOpen ? `
+              <div id="notif-panel" class="notif-panel">
+                <div class="notif-head">
+                  <b>Уведомления на сайте</b>
+                  ${state.unreadNotifs > 0 ? `<button type="button" class="link xs" data-notif-read-all>Прочитать все</button>` : `<span class="xs muted">Все прочитано</span>`}
+                </div>
+                <div class="notif-list">
+                  ${state.notifications.length ? state.notifications.map((n) => `
+                    <button type="button" class="notif-item ${n.is_read ? '' : 'unread'}" data-notif-open="${esc(n.id)}" data-notif-tab="${esc(n.action_tab || '')}" data-notif-topic="${esc(n.action_topic_id || '')}">
+                      <div class="notif-item-top">
+                        <b>${esc(n.title)}</b>
+                        ${n.is_read ? '' : `<span class="notif-dot"></span>`}
+                      </div>
+                      <p>${esc(n.body)}</p>
+                      <span class="xs muted">${fmtDateTime(n.created_at)}</span>
+                    </button>
+                  `).join('') : `<div class="notif-empty small muted">Новых уведомлений нет.</div>`}
+                </div>
+              </div>
+            ` : ''}
+          </div>
         </div>
       </header>
       <main class="content">
@@ -2516,6 +2635,104 @@ function renderTodayTab() {
     </div>
   </div>
 
+  ${(() => {
+    const diagSaved = d.diagnostic || state.user?.diag || null;
+    if (state.activeDiag) {
+      const tasks = state.activeDiag.tasks || [];
+      return `
+      <section class="card diag-card" style="margin-bottom:16px">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">🎯 Входная диагностика (${esc(String(state.diagExamType).toUpperCase())})</h3>
+            <span class="xs muted">Реши ${tasks.length} коротких задач — соберём персональный план по твоим слабым местам</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-cancel-diag>Отмена</button>
+        </div>
+        <div class="diag-meta-row">
+          <div class="seg-filter">
+            <button type="button" class="${state.diagExamType === 'ege' ? 'on' : ''}" data-diag-exam="ege">ЕГЭ</button>
+            <button type="button" class="${state.diagExamType === 'oge' ? 'on' : ''}" data-diag-exam="oge">ОГЭ</button>
+          </div>
+          <label class="xs muted" style="display:flex;align-items:center;gap:6px">
+            Цель баллов:
+            <input type="number" id="diag-target-input" min="30" max="100" value="${esc(state.diagTarget)}" style="width:68px;padding:5px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)">
+          </label>
+          <label class="xs muted" style="display:flex;align-items:center;gap:6px">
+            Часов/нед:
+            <input type="number" id="diag-hours-input" min="1" max="30" value="${esc(state.diagHours)}" style="width:60px;padding:5px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)">
+          </label>
+        </div>
+        <form id="diag-submit-form" style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+          ${tasks.map((t, i) => `
+            <div class="diag-q-card">
+              <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+                <span class="xs" style="font-weight:800">${i + 1}. ${esc(t.topic_title)} <span class="muted">· КИМ ${esc(t.kim_number)}</span></span>
+                <span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span>
+              </div>
+              <div class="small" style="margin-bottom:8px;line-height:1.45">${esc(t.statement_md)}</div>
+              <input type="text" name="diag_ans_${esc(t.id)}" data-diag-ans="${esc(t.id)}" value="${esc(state.diagAnswers[t.id] || '')}" placeholder="Ваш ответ (число или строка)">
+            </div>
+          `).join('')}
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+            <button type="submit" class="btn btn-primary" ${state.diagSubmitting ? 'disabled' : ''}>${state.diagSubmitting ? 'Проверяем…' : 'Завершить диагностику и собрать план'}</button>
+            <button type="button" class="btn btn-ghost" data-cancel-diag>Закрыть</button>
+          </div>
+        </form>
+      </section>`;
+    }
+    if (state.diagResult) {
+      const r = state.diagResult;
+      return `
+      <section class="card diag-card" style="margin-bottom:16px">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">✅ Персональный план готов!</h3>
+            <span class="xs muted">Точность: ${r.correct_count}/${r.total} (${r.accuracy_pct}%)${r.bonus_awarded ? ` · начислено +${r.bonus_awarded} бонусов` : ''}</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-diag-result>Свернуть</button>
+        </div>
+        ${(r.weak_topics || []).length ? `
+          <div style="margin-bottom:12px">
+            <div class="xs muted" style="font-weight:800;margin-bottom:6px">Слабые темы (подняли наверх плана):</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${r.weak_topics.map((w) => `<span class="chip chip-amber">🎯 ${esc(w.title)}</span>`).join('')}
+            </div>
+          </div>
+        ` : `<div class="notice notice-ok" style="margin-bottom:12px"><span>Отличный старт! Ошибок в диагностике нет — переходим к следующему блоку трека.</span></div>`}
+        <div class="plan-list">
+          ${(r.priority_plan || []).map((p) => `
+            <div class="plan-item">
+              <span class="plan-dot">${p.priority ? '🎯' : '▸'}</span>
+              <div class="plan-body">
+                <b>${esc(p.title)}</b>
+                <span>${esc(p.reason)} · ${p.estimated_minutes || 25} мин</span>
+              </div>
+              <button type="button" class="btn btn-soft btn-sm" data-open-topic="${esc(p.topic_id)}">Открыть</button>
+            </div>
+          `).join('')}
+        </div>
+      </section>`;
+    }
+    if (diagSaved && diagSaved.completed_at) {
+      return `
+      <div class="diag-banner done">
+        <div>
+          <b>🎯 Персональный план активен (${esc(String(diagSaved.exam_type || 'ege').toUpperCase())})</b>
+          <span class="small muted">Диагностика: ${diagSaved.correct_count ?? 0}/${diagSaved.total ?? 0} (${diagSaved.accuracy_pct ?? 0}%) · слабых тем: ${(diagSaved.weak_topics || []).length} · обновлено ${fmtDate(diagSaved.completed_at)}</span>
+        </div>
+        <button type="button" class="btn btn-soft btn-sm" data-start-diag>Обновить диагностику</button>
+      </div>`;
+    }
+    return `
+    <div class="diag-banner">
+      <div>
+        <b>🎯 Входная диагностика (6 задач · ~5 минут)</b>
+        <span class="small muted">Определим слабые темы, автоматически перестроим «План на сегодня» и начислим +35 бонусов.</span>
+      </div>
+      <button type="button" class="btn btn-lime btn-sm" data-start-diag>Пройти диагностику →</button>
+    </div>`;
+  })()}
+
   <div class="today-exam-banner">
     <div class="teb-left">
       <span class="teb-ic">${ICONS.timer}</span>
@@ -2539,7 +2756,7 @@ function renderTodayTab() {
             <div class="plan-item ${item.done ? 'done' : ''}">
               <span class="plan-dot">${item.done ? '✓' : '▸'}</span>
               <div class="plan-body">
-                <b>${esc(item.title || item.name || item.t)}</b>
+                <b>${item.priority ? `<span class="chip chip-amber" style="margin-right:6px;padding:2px 7px;font-size:.7rem">🎯 Приоритет</span>` : ''}${esc(item.title || item.name || item.t)}</b>
                 <span>${esc(item.subtitle || subjLabel(item.subject || item.s))} · ${esc(item.minutes || item.duration_min || 15)} мин</span>
               </div>
               ${item.topic_id ? `<button type="button" class="btn btn-ghost btn-sm" ${item.kind === 'test' || item.kind === 'review' ? `data-start-test="${esc(item.topic_id)}"` : `data-open-topic="${esc(item.topic_id)}"`}>Открыть</button>` : ''}
@@ -4157,6 +4374,19 @@ function renderParentTab() {
             </div>
           </details>
         ` : ''}
+        ${Array.isArray(c.weekly_dynamics) && c.weekly_dynamics.length ? renderParentDynamicsSVG(c.weekly_dynamics) : ''}
+        <div class="parent-exam-list">
+          <b class="small" style="display:block;margin-bottom:6px">История пробников</b>
+          ${Array.isArray(c.mock_exams) && c.mock_exams.length ? c.mock_exams.slice(0, 6).map((ex) => `
+            <div class="parent-exam-row">
+              <div>
+                <b class="xs">${esc(String(ex.exam_type || 'ege').toUpperCase())} · ${esc(subjLabel(ex.subject))}</b>
+                <div class="xs muted">${fmtDate(ex.finished_at)} · верных ${ex.correct_count ?? 0}/${ex.total ?? 10}</div>
+              </div>
+              <span class="chip ${isInf(ex.subject) ? 'chip-violet' : 'chip-blue'}">${ex.exam_type === 'oge' ? `Оценка ${ex.grade_oge ?? '—'}` : `${ex.scaled_score ?? 0}/100`}</span>
+            </div>
+          `).join('') : `<p class="xs muted">Пробники пока не сдавались.</p>`}
+        </div>
         <button type="button" class="btn btn-lime btn-block" data-pay-for-child="${esc(c.id)}">Оплатить подписку за ребёнка</button>
       </article>`;
     }).join('') : `<div class="empty-state" style="grid-column:1/-1"><b>Дети пока не привязаны</b><p class="small">Введите код приглашения ученика в форме выше.</p></div>`}
@@ -4442,6 +4672,74 @@ document.addEventListener('click', async (e) => {
         toast('Не удалось скопировать автоматически.', 'warning');
       }
     }
+    return;
+  }
+
+  // Notifications center
+  if (target.closest('[data-toggle-notifs]')) {
+    state.notifOpen = !state.notifOpen;
+    if (state.notifOpen) loadNotifications();
+    render();
+    return;
+  }
+  if (target.closest('[data-notif-read-all]')) {
+    try {
+      const res = await api('/api/notifications/read', { method: 'POST', body: {} });
+      state.notifications = state.notifications.map((n) => Object.assign({}, n, { is_read: true }));
+      state.unreadNotifs = Number(res?.unread_count ?? 0);
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось обновить уведомления', 'error');
+    }
+    return;
+  }
+  const notifItem = target.closest('[data-notif-open]');
+  if (notifItem) {
+    const nid = Number(notifItem.getAttribute('data-notif-open'));
+    const nextTab = notifItem.getAttribute('data-notif-tab');
+    const nextTopic = notifItem.getAttribute('data-notif-topic');
+    state.notifOpen = false;
+    try {
+      const res = await api('/api/notifications/read', { method: 'POST', body: { notification_id: nid } });
+      state.notifications = state.notifications.map((n) => (n.id === nid ? Object.assign({}, n, { is_read: true }) : n));
+      state.unreadNotifs = Number(res?.unread_count ?? 0);
+    } catch { /* ignore */ }
+    if (nextTopic) {
+      await openTopicLecture(nextTopic);
+    } else if (nextTab) {
+      state.tab = nextTab;
+      await loadCurrentTabData();
+    } else {
+      render();
+    }
+    return;
+  }
+
+  // Close notifications popover when clicking outside
+  if (state.notifOpen && !target.closest('.notif-wrap')) {
+    state.notifOpen = false;
+    render();
+  }
+
+  // Entrance Diagnostic actions
+  if (target.closest('[data-start-diag]')) {
+    await startDiagnostic(state.diagExamType);
+    return;
+  }
+  const diagExBtn = target.closest('[data-diag-exam]');
+  if (diagExBtn) {
+    const ex = diagExBtn.getAttribute('data-diag-exam');
+    if (ex !== state.diagExamType) await startDiagnostic(ex);
+    return;
+  }
+  if (target.closest('[data-cancel-diag]')) {
+    state.activeDiag = null;
+    render();
+    return;
+  }
+  if (target.closest('[data-close-diag-result]')) {
+    state.diagResult = null;
+    render();
     return;
   }
 
@@ -5439,6 +5737,50 @@ document.addEventListener('submit', async (e) => {
       await loadCurrentTabData();
     } catch (err) {
       toast(err.message, 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'diag-submit-form') {
+    e.preventDefault();
+    const tasks = state.activeDiag?.tasks || [];
+    const tInp = document.getElementById('diag-target-input');
+    const hInp = document.getElementById('diag-hours-input');
+    state.diagTarget = Math.min(100, Math.max(30, Number(tInp?.value || state.diagTarget || 80)));
+    state.diagHours = Math.min(30, Math.max(1, Number(hInp?.value || state.diagHours || 4)));
+    const answers = tasks.map((t) => {
+      const el = form.querySelector(`[data-diag-ans="${t.id}"]`);
+      const val = String(el?.value ?? state.diagAnswers[t.id] ?? '').trim();
+      state.diagAnswers[t.id] = val;
+      return { task_id: t.id, answer: val };
+    });
+    state.diagSubmitting = true;
+    render();
+    try {
+      const res = await api('/api/diagnostic/submit', {
+        method: 'POST',
+        body: {
+          exam_type: state.diagExamType,
+          target_score: state.diagTarget,
+          hours_per_week: state.diagHours,
+          answers
+        }
+      });
+      state.activeDiag = null;
+      state.diagResult = res;
+      if (state.user) {
+        state.user.diag = res.diag;
+        state.user.exam_type = state.diagExamType;
+        state.user.target_score = state.diagTarget;
+      }
+      toast(res.bonus_awarded ? `План готов! +${res.bonus_awarded} бонусов 🎉` : 'Персональный план обновлён!', 'success');
+      state.dashboard = await api('/api/dashboard');
+      loadNotifications();
+    } catch (err) {
+      toast(err.message || 'Не удалось проверить диагностику', 'error');
+    } finally {
+      state.diagSubmitting = false;
+      render();
     }
     return;
   }
