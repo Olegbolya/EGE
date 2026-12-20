@@ -84,6 +84,7 @@ def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, b
         headers["x-folder-id"] = settings.YANDEX_FOLDER_ID.strip()
 
     payload = {
+        "model": "livetts",
         "text": norm,
         "outputAudioSpec": {
             "containerAudio": {
