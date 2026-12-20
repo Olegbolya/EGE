@@ -75,7 +75,7 @@ def _collect_recent_mistake(db: Session, user_id: int) -> dict[str, Any] | None:
         .join(Topic, Task.topic_id == Topic.id)
         .where(
             Attempt.user_id == user_id,
-            Attempt.is_correct.is_(False),
+            Attempt.correct.is_(False),
             Attempt.created_at >= since,
         )
         .order_by(desc(Attempt.created_at))
