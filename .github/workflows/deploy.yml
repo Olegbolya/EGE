@@ -195,7 +195,7 @@ jobs:
           set -e
           sudo cp /opt/ege/deploy/nginx/ege.conf /etc/nginx/conf.d/ege.conf
           sudo nginx -t && sudo systemctl reload nginx
-          cd /opt/ege && docker compose build && docker compose run --rm --user root --entrypoint sh api -c "mkdir -p /app/media && chown -R 10001:10001 /app/media" && docker compose run --rm api python -m alembic upgrade head && docker compose up -d
+          cd /opt/ege && docker compose build && docker compose run --rm -T --user root --entrypoint sh api -c "mkdir -p /app/media && chown -R 10001:10001 /app/media" </dev/null && docker compose run --rm -T api python -m alembic upgrade head </dev/null && docker compose up -d
           ok=0
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8089/api/health >/dev/null; then
