@@ -36,6 +36,7 @@ from app.helpers import (
     _unique_code,
     _unlock_achievement,
 )
+from app.route_engine import _ru_plural
 from app.lectures import get_lecture
 from app.llm_gateway import (
     MASCOT_META,
@@ -328,24 +329,31 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
                 "level": lvl,
             })
 
-        streak_now = int(summary["streak_days"] or 0)
-        if weekly_attempts >= 15 or weekly_tests >= 2 or streak_now >= 5:
+        active_days_28 = sum(1 for item in activity_heatmap if item["count"] > 0)
+        active_days_7 = sum(1 for item in activity_heatmap[-7:] if item["count"] > 0)
+        if active_days_28 >= 10 or (active_days_7 >= 5 and weekly_attempts >= 15):
             pace_status = {
                 "code": "great",
                 "label": "Отличный рывок",
-                "hint": "Регулярный высокий темп — так держать!",
+                "hint": f"Стабильный темп: {active_days_28} активных дн. за 4 недели — так держать!",
+                "active_days_28": active_days_28,
+                "active_days_7": active_days_7,
             }
-        elif weekly_attempts >= 3 or weekly_tests >= 1:
+        elif weekly_attempts >= 3 or weekly_tests >= 1 or active_days_7 >= 2:
             pace_status = {
                 "code": "on_track",
                 "label": "Идёт по плану",
-                "hint": "Хороший рабочий ритм. Можно добавить 1–2 повторения SM-2.",
+                "hint": "Хороший рабочий ритм. Можно добавить 1–2 интервальных повторения.",
+                "active_days_28": active_days_28,
+                "active_days_7": active_days_7,
             }
         else:
             pace_status = {
                 "code": "needs_support",
                 "label": "Нужна поддержка",
                 "hint": "На этой неделе мало занятий — поддержите ребёнка мягко, без давления.",
+                "active_days_28": active_days_28,
+                "active_days_7": active_days_7,
             }
 
         milestones: list[dict[str, Any]] = []
@@ -398,8 +406,9 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
                 "accuracy_pct": round(weekly_correct / weekly_attempts * 100) if weekly_attempts else 0,
                 "tests_taken": weekly_tests,
                 "summary_text": (
-                    f"За последние 7 дней: {weekly_attempts} попыток "
-                    f"({weekly_correct} верных), {weekly_tests} контрольных. "
+                    f"За последние 7 дней: {weekly_attempts} {_ru_plural(weekly_attempts, 'попытка', 'попытки', 'попыток')} "
+                    f"({weekly_correct} {_ru_plural(weekly_correct, 'верная', 'верные', 'верных')}), "
+                    f"{weekly_tests} {_ru_plural(weekly_tests, 'контрольная', 'контрольные', 'контрольных')}. "
                     f"Приоритет: {summary['weak_topics'][0]['title'] if summary['weak_topics'] else 'закрепление пройденного'}."
                 ),
             },

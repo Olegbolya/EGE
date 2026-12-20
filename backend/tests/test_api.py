@@ -1210,6 +1210,117 @@ def test_progress_insights_bookmarks_and_weekly_challenges(client: TestClient):
     assert bad_claim.status_code == 400
 
 
+def test_external_audit_fixes_bs05_bs21_bs23_bs24(client: TestClient):
+    import uuid
+
+    from app.llm_gateway import _builtin_mascot_reply
+    from app.models import TestSubmission
+
+    # 1. BS-05: Unified tariffs catalog (no 6m plan)
+    t_res = client.get("/api/tariffs")
+    assert t_res.status_code == 200
+    t_data = t_res.json()
+    t_list = t_data["tariffs"] if isinstance(t_data, dict) else t_data
+    t_map = {t["code"]: t["price_rub"] for t in t_list}
+    assert t_map["math_1m"] == 890
+    assert t_map["inf_1m"] == 890
+    assert t_map["bundle_1m"] == 1490
+    assert t_map["bundle_3m"] == 4020
+    assert t_map["bundle_12m"] == 14300
+    assert t_map["booster"] == 190
+    assert all("6m" not in k for k in t_map)
+
+    # 2. BS-10, BS-11: OGE registration with grade 9, target_score=4, and landing diag draft
+    uniq = uuid.uuid4().hex[:6]
+    reg_s = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Ученик ОГЭ",
+            "email": f"audit_oge_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "student",
+            "grade": 9,
+            "exam_type": "oge",
+            "subjects": ["math", "inf"],
+            "target_score": 4,
+            "consent_pdn": True,
+            "consent_parent": True,
+            "diag": {
+                "exam_type": "oge",
+                "subjects": ["math", "inf"],
+                "target": 4,
+                "score_pct": 100,
+                "weak_topics": [],
+            },
+        },
+    )
+    assert reg_s.status_code == 200
+    s_user = reg_s.json()["user"]
+    s_h = _auth(reg_s.json()["token"])
+
+    # 3. BS-21: Separate per-subject boosters with low_confidence & attempts_count
+    dash = client.get("/api/dashboard", headers=s_h).json()
+    by_subj = dash["progress_insights"]["by_subject"]
+    assert "math" in by_subj and "inf" in by_subj
+    for subj_key in ("math", "inf"):
+        sb = by_subj[subj_key]
+        assert "attempts_count" in sb
+        assert "low_confidence" in sb
+        assert sb["low_confidence"] is True
+        for b in sb["top_boosters"]:
+            assert b["subject"] == subj_key
+
+    # 4. BS-23: Accurate math phrasing in builtin tutor reply
+    reply = _builtin_mascot_reply("math", "объясни дискриминант")
+    assert "неотрицательно" in reply
+    assert "всегда положительно" not in reply
+
+    # 5. BS-24: Parent pace_status tightened + Russian pluralization + no SM-2
+    reg_p = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Родитель Аудит",
+            "email": f"audit_par_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "parent",
+            "consent_pdn": True,
+        },
+    )
+    assert reg_p.status_code == 200
+    p_h = _auth(reg_p.json()["token"])
+    link_res = client.post(
+        "/api/parent/link",
+        headers=p_h,
+        json={"invite_code": s_user["invite_code"]},
+    )
+    assert link_res.status_code == 200
+
+    with SessionLocal() as db:
+        db.add(
+            TestSubmission(
+                user_id=s_user["id"],
+                topic_id="math-1",
+                score_pct=80,
+                passed=True,
+                total=5,
+                correct_count=4,
+            )
+        )
+        db.commit()
+
+    ch_res = client.get("/api/parent/children", headers=p_h)
+    assert ch_res.status_code == 200
+    child = ch_res.json()["children"][0]
+    pace = child["pace_status"]
+    assert "active_days_28" in pace and "active_days_7" in pace
+    assert pace["code"] != "great"
+    assert "SM-2" not in pace["hint"]
+    wr_text = child["weekly_report"]["summary_text"]
+    assert "1 контрольная" in wr_text
+    assert "1 контрольных" not in wr_text
+
+
+
 
 
 

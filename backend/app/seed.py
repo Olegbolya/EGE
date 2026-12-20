@@ -899,4 +899,13 @@ def seed_database(db: Session) -> None:
             )
             db.add(demo_admin)
 
+    # Idempotent math accuracy cleanup for legacy TutorMessage rows (BS-23)
+    for tm in db.scalars(
+        select(TutorMessage).where(TutorMessage.content.contains("всегда положительно"))
+    ):
+        tm.content = tm.content.replace(
+            "всегда положительно",
+            "всегда неотрицательно (при b ≠ 0 положительно, при b = 0 равно 0)",
+        )
+
     db.commit()

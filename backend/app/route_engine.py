@@ -631,6 +631,45 @@ def build_progress_insights(
     else:
         summary_text = "Все основные номера текущего трека закрыты — держи темп пробниками!"
 
+    attempts_by_subject: dict[str, int] = {"math": 0, "inf": 0}
+    for tp in topics_progress:
+        s = tp.get("subject")
+        if s in attempts_by_subject:
+            attempts_by_subject[s] += int(tp.get("attempts_total") or 0)
+
+    target_subjects = [s for s in ("math", "inf") if s in user_subjects] or ["math", "inf"]
+    by_subject: dict[str, dict[str, Any]] = {}
+    for subj in target_subjects:
+        subj_label = "Математика" if subj == "math" else "Информатика"
+        subj_cur = cur_math if subj == "math" else cur_inf
+        subj_att = attempts_by_subject[subj]
+        subj_pool = [b for b in boosters_pool if b["subject"] == subj]
+        subj_pool.sort(key=lambda x: (-x["potential_gain"], x["progress_pct"]))
+        subj_top = subj_pool[:3]
+        subj_gain = min(max(0, 100 - subj_cur), sum(b["potential_gain"] for b in subj_top))
+        subj_proj = min(100, subj_cur + subj_gain)
+        if subj_top:
+            s_nums = ", ".join(f"№ {b['kim_number']}" for b in subj_top)
+            s_pts_word = _ru_plural(subj_proj, "балл", "балла", "баллов")
+            s_summary = (
+                f"{subj_label}: закрой {s_nums} → прогноз {subj_cur} → {subj_proj} {s_pts_word}"
+                + (f" (цель — {target_score})." if exam_type == "ege" else ".")
+            )
+        else:
+            s_summary = f"{subj_label}: все основные номера трека закрыты — держи темп пробниками!"
+        by_subject[subj] = {
+            "subject": subj,
+            "subject_label": subj_label,
+            "current_score": subj_cur,
+            "projected_score": subj_proj,
+            "target_score": target_score,
+            "total_gain": subj_gain,
+            "attempts_count": subj_att,
+            "low_confidence": subj_att < 5,
+            "top_boosters": subj_top,
+            "summary_text": s_summary,
+        }
+
     return {
         "exam_type": exam_type,
         "current_score": current_score,
@@ -639,6 +678,7 @@ def build_progress_insights(
         "total_gain": total_gain,
         "summary_text": summary_text,
         "top_boosters": top_boosters,
+        "by_subject": by_subject,
         "weekly_dynamics": weekly_dynamics,
         "kim_heatmap": kim_heatmap,
     }

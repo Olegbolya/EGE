@@ -3637,7 +3637,46 @@ function renderProgressTab() {
     <div class="kpi"><span class="kpi-label">Решено задач</span><span class="kpi-val">${solved}</span><span class="kpi-sub">в банке и контрольных</span></div>
   </div>
 
-  ${ins ? `
+  ${ins ? (() => {
+    const bySubj = ins.by_subject && typeof ins.by_subject === 'object' ? Object.entries(ins.by_subject) : [];
+    if (bySubj.length) {
+      return `
+      <div class="${bySubj.length > 1 ? 'grid-even' : ''}" style="margin-bottom:16px;gap:14px">
+        ${bySubj.map(([sKey, s]) => {
+          const sBoosters = s.top_boosters || [];
+          const accent = sKey === 'inf' ? 'var(--violet2, #7C3AED)' : 'var(--blue2)';
+          return `
+          <section class="card booster-card" data-booster-subject="${esc(sKey)}">
+            <div class="card-head" style="margin-bottom:8px;align-items:flex-start">
+              <div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  <span class="chip chip-lime">🚀 Симулятор · ${esc(s.subject_label || subjLabel(sKey))}</span>
+                  ${s.low_confidence ? `<span class="chip chip-amber">Предварительный прогноз (пока ${Number(s.attempts_count || 0)} попыт. — реши ещё задачи для точности)</span>` : ''}
+                </div>
+                <h3 class="card-title" style="margin-top:8px">${esc(s.summary_text || '')}</h3>
+              </div>
+              <div class="booster-jump">
+                <span>${s.current_score}</span>
+                <span class="muted">→</span>
+                <b style="color:${accent}">${s.projected_score}</b>
+                <span class="xs muted">/ ${s.target_score}</span>
+              </div>
+            </div>
+            ${sBoosters.length ? `
+              <div class="booster-chips">
+                ${sBoosters.map((b) => `
+                  <button type="button" class="booster-chip" data-open-topic="${esc(b.topic_id)}">
+                    <b>№ ${esc(b.kim_number)} · ${esc(b.title)}</b>
+                    <span class="chip chip-teal">+${b.potential_gain} баллов</span>
+                  </button>
+                `).join('')}
+              </div>
+            ` : `<p class="small muted">Все основные темы предмета закрыты!</p>`}
+          </section>`;
+        }).join('')}
+      </div>`;
+    }
+    return `
     <section class="card booster-card" style="margin-bottom:16px">
       <div class="card-head" style="margin-bottom:8px">
         <div>
@@ -3661,8 +3700,8 @@ function renderProgressTab() {
           `).join('')}
         </div>
       ` : ''}
-    </section>
-  ` : ''}
+    </section>`;
+  })() : ''}
 
   <div class="grid-2">
     <section class="card">
