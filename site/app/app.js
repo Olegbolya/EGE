@@ -157,11 +157,16 @@ const state = {
   trigDeg: 150,
   geom: { a: 3, b: 4, k: 2 },
   funcFit: { kind: 'lin', k: 2, b: -1, a: 1, xv: 1, yv: -2 },
+  derivX: 1,
+  stereo: { angle: 28, k: 2 },
+  probW: { p1: 0.4, p2: 0.5 },
   // Informatics widgets
   graphW: { ab: 3, bc: 2, ac: 7, cd: 3, bd: 6 },
   venn: { a: 220, b: 180, ab: 60 },
   fanoUsed: ['0', '10', '110'],
   gridShape: { kind: 'tri', a: 6, b: 4, h: 4 },
+  truthW: { op: 'imp', a: 1, b: 0 },
+  robotW: { r: 1, c: 1, painted: [], err: '' },
   // CS widget
   pyCode: DEFAULT_PYTHON_SNIPPETS[0].code,
   pyOutput: '',
@@ -240,6 +245,149 @@ function esc(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function _toLatexSimple(expr) {
+  return String(expr || '')
+    .replace(/²/g, '^2')
+    .replace(/³/g, '^3')
+    .replace(/⁴/g, '^4')
+    .replace(/⁵/g, '^5')
+    .replace(/⁶/g, '^6')
+    .replace(/₁/g, '_1').replace(/₂/g, '_2').replace(/₃/g, '_3').replace(/₄/g, '_4')
+    .replace(/₀/g, '_0').replace(/ₙ/g, '_n').replace(/ₘ/g, '_m')
+    .replace(/√\(([^)]+)\)/g, '\\sqrt{$1}')
+    .replace(/√([A-Za-z0-9]+)/g, '\\sqrt{$1}')
+    .replace(/±/g, '\\pm ')
+    .replace(/≠/g, '\\ne ')
+    .replace(/≤/g, '\\le ')
+    .replace(/≥/g, '\\ge ')
+    .replace(/−/g, '-')
+    .replace(/·/g, '\\cdot ')
+    .replace(/⇒/g, '\\Rightarrow ')
+    .replace(/⇔/g, '\\Leftrightarrow ')
+    .replace(/∈/g, '\\in ')
+    .replace(/∪/g, '\\cup ')
+    .replace(/∩/g, '\\cap ')
+    .replace(/π/g, '\\pi ')
+    .replace(/∞/g, '\\infty ')
+    .replace(/α/g, '\\alpha ').replace(/β/g, '\\beta ')
+    .replace(/∠/g, '\\angle ')
+    .replace(/△/g, '\\triangle ')
+    .replace(/½/g, '\\frac{1}{2}')
+    .replace(/⊥/g, '\\perp ');
+}
+
+function renderMathHTML(raw, { displayMode = false, auto = false } = {}) {
+  const txt = String(raw ?? '');
+  if (!txt) return '';
+  if (typeof window === 'undefined' || !window.katex) return esc(txt);
+
+  if (txt.includes('$')) {
+    return txt.replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g, (_m, blk, inl) => {
+      const code = blk ?? inl;
+      try {
+        return window.katex.renderToString(code, { throwOnError: false, displayMode: Boolean(blk) });
+      } catch {
+        return esc(_m);
+      }
+    }).replace(/([^<]+)(?=<|$)/g, (seg) => seg);
+  }
+
+  if (!auto) return esc(txt);
+
+  const hasMath = /[=²³⁴₀₁₂₃√±≠≤≥⇒⇔·∈π∞α∠△½⊥/]/.test(txt);
+  const cyrCount = (txt.match(/[А-Яа-яЁё]/g) || []).length;
+  const ratio = cyrCount / Math.max(1, txt.replace(/\s+/g, '').length);
+  if (!hasMath || ratio > 0.45) return esc(txt);
+
+  try {
+    return window.katex.renderToString(_toLatexSimple(txt), { throwOnError: false, displayMode });
+  } catch {
+    return esc(txt);
+  }
+}
+
+function fireConfetti() {
+  if (typeof document === 'undefined') return;
+  const layer = document.createElement('div');
+  layer.className = 'confetti-layer';
+  const colors = ['#315CFF', '#C5F467', '#7054F6', '#12B886', '#FFB45C', '#FF5C5C'];
+  for (let i = 0; i < 26; i++) {
+    const p = document.createElement('i');
+    p.className = 'confetti-p';
+    p.style.left = `${(Math.random() * 100).toFixed(1)}%`;
+    p.style.background = colors[i % colors.length];
+    p.style.animationDelay = `${(Math.random() * 0.35).toFixed(2)}s`;
+    p.style.animationDuration = `${(1.2 + Math.random() * 0.7).toFixed(2)}s`;
+    layer.appendChild(p);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => { try { layer.remove(); } catch { /* ignore */ } }, 2100);
+}
+
+let _lipCtx = null;
+let _lipRaf = 0;
+let _lipSourceMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+function _stopLipSync() {
+  if (_lipRaf) {
+    try { cancelAnimationFrame(_lipRaf); } catch { /* ignore */ }
+    _lipRaf = 0;
+  }
+  document.querySelectorAll('.mascot-avatar[data-lipsync]').forEach((el) => {
+    el.removeAttribute('data-lipsync');
+    el.style.removeProperty('--mouth-open');
+    el.style.removeProperty('--head-bob');
+  });
+}
+
+function _attachLipSync(audioEl) {
+  _stopLipSync();
+  if (!audioEl) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!_lipCtx) _lipCtx = new AC();
+    if (_lipCtx.state === 'suspended') _lipCtx.resume().catch(() => {});
+    let src = _lipSourceMap ? _lipSourceMap.get(audioEl) : null;
+    if (!src) {
+      src = _lipCtx.createMediaElementSource(audioEl);
+      if (_lipSourceMap) _lipSourceMap.set(audioEl, src);
+    }
+    const analyser = _lipCtx.createAnalyser();
+    analyser.fftSize = 64;
+    src.connect(analyser);
+    analyser.connect(_lipCtx.destination);
+    const buf = new Uint8Array(analyser.frequencyBinCount);
+
+    const tick = () => {
+      if (!audioEl || audioEl.paused || audioEl.ended) {
+        _stopLipSync();
+        return;
+      }
+      analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const d = (buf[i] - 128) / 128;
+        sum += d * d;
+      }
+      const rms = Math.sqrt(sum / buf.length);
+      const amp = Math.min(1, rms * 5.2);
+      const mouthOpen = (0.35 + amp * 1.45).toFixed(2);
+      const bob = (-amp * 4.5).toFixed(1) + 'px';
+      document.querySelectorAll('.mascot-avatar.state-speaking').forEach((el) => {
+        el.setAttribute('data-lipsync', 'live');
+        el.style.setProperty('--mouth-open', mouthOpen);
+        el.style.setProperty('--head-bob', bob);
+      });
+      _lipRaf = requestAnimationFrame(tick);
+    };
+    _lipRaf = requestAnimationFrame(tick);
+  } catch {
+    // Graceful fallback to CSS talking animation
+  }
     .replace(/'/g, '&#39;');
 }
 
@@ -983,9 +1131,11 @@ async function playSegment(idx, resumeSec = 0) {
     state.lectureAutoplayBlocked = false;
     state.mascotState = 'speaking';
     updateMascotDOM();
+    _attachLipSync(audio);
   };
   audio.onpause = () => {
     if (currentAudio !== audio) return;
+    _stopLipSync();
     if (!audio.ended) {
       state.speaking = false;
       state.lecturePlaying = false;
@@ -1025,6 +1175,7 @@ async function playSegment(idx, resumeSec = 0) {
 }
 
 function pauseLecture() {
+  _stopLipSync();
   if (currentAudio && !currentAudio.paused) {
     state.lecturePausedAt = currentAudio.currentTime || state.lecturePausedAt || 0;
     try { currentAudio.pause(); } catch { /* ignore */ }
@@ -1117,16 +1268,19 @@ async function speakQaText(text) {
     audio.muted = Boolean(state.lectureMuted);
     qaAudio = audio;
     audio.onended = () => {
+      _stopLipSync();
       if (qaAudio === audio) qaAudio = null;
       if (state.mascotState === 'speaking') state.mascotState = 'happy';
       updateMascotDOM();
     };
     audio.onerror = () => {
+      _stopLipSync();
       if (qaAudio === audio) qaAudio = null;
     };
     state.mascotState = 'speaking';
     updateMascotDOM();
     await audio.play();
+    _attachLipSync(audio);
   } catch (err) {
     if (err && err.name === 'AbortError') return;
     _speakBrowserFallback(clean);
@@ -1994,6 +2148,124 @@ function renderQuadraticSVG(a, b, c) {
     info: infoText,
     formula: `y = ${a}x² ${b >= 0 ? '+ ' + b : '− ' + Math.abs(b)}x ${c >= 0 ? '+ ' + c : '− ' + Math.abs(c)}`
   };
+}
+
+// 5 New Interactive Labs (Sprint A)
+function renderDerivSVG(x0) {
+  const W = 340, H = 210;
+  const f = (x) => x * x - 4 * x + 3;
+  const df = (x) => 2 * x - 4;
+  const sx = (x) => 30 + ((x + 1.5) / 7) * (W - 50);
+  const sy = (y) => H - 30 - ((y + 2) / 10) * (H - 45);
+  const pts = [];
+  for (let x = -1.2; x <= 5.2; x += 0.15) pts.push(`${sx(x).toFixed(1)},${sy(f(x)).toFixed(1)}`);
+  const y0 = f(x0), k = df(x0);
+  const xL = Math.max(-1.2, x0 - 1.8), xR = Math.min(5.2, x0 + 1.8);
+  const status = Math.abs(k) < 0.01 ? '★ Экстремум (минимум!)' : k > 0 ? '↗ Функция растёт (f\' > 0)' : '↘ Функция убывает (f\' < 0)';
+  return {
+    svg: `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Касательная и производная">
+      <line x1="20" y1="${sy(0).toFixed(1)}" x2="${W - 10}" y2="${sy(0).toFixed(1)}" stroke="rgba(255,255,255,.3)" stroke-width="1.2"/>
+      <line x1="${sx(0).toFixed(1)}" y1="12" x2="${sx(0).toFixed(1)}" y2="${H - 18}" stroke="rgba(255,255,255,.3)" stroke-width="1.2"/>
+      <polyline points="${pts.join(' ')}" fill="none" stroke="#60A5FA" stroke-width="2.8"/>
+      <line x1="${sx(xL).toFixed(1)}" y1="${sy(y0 + k * (xL - x0)).toFixed(1)}" x2="${sx(xR).toFixed(1)}" y2="${sy(y0 + k * (xR - x0)).toFixed(1)}" stroke="#C5F467" stroke-width="2.6" stroke-dasharray="6 3"/>
+      <circle cx="${sx(x0).toFixed(1)}" cy="${sy(y0).toFixed(1)}" r="5.5" fill="#FF9E64" stroke="#fff" stroke-width="1.8"/>
+      <text x="${sx(x0) + 9}" y="${Math.max(18, sy(y0) - 8)}" fill="#C5F467" font-size="11" font-family="monospace">x₀=${x0.toFixed(2)}</text>
+    </svg>`,
+    k: k.toFixed(2),
+    y0: y0.toFixed(2),
+    status
+  };
+}
+
+function renderStereoSVG(angleDeg, k) {
+  const W = 340, H = 200;
+  const rad = (angleDeg * Math.PI) / 180;
+  const scale = 28 + k * 9;
+  const dx = Math.cos(rad) * scale * 0.72;
+  const dy = -Math.sin(rad) * scale * 0.45;
+  const x0 = 115, y0 = 148, w = scale * 1.4, h = scale * 1.15;
+  const f = [[x0, y0], [x0 + w, y0], [x0 + w, y0 - h], [x0, y0 - h]];
+  const b = f.map(([x, y]) => [x + dx, y + dy]);
+  const poly = (pts) => pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  return {
+    svg: `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="3D призма и масштабирование">
+      <polygon points="${poly([b[0], b[1], b[2], b[3]])}" fill="rgba(112,84,246,.22)" stroke="#A78BFA" stroke-width="1.8" stroke-dasharray="4 3"/>
+      <polygon points="${poly([f[1], b[1], b[2], f[2]])}" fill="rgba(197,244,103,.24)" stroke="#C5F467" stroke-width="1.8"/>
+      <polygon points="${poly([f[3], f[2], b[2], b[3]])}" fill="rgba(96,165,250,.28)" stroke="#60A5FA" stroke-width="1.8"/>
+      <polygon points="${poly(f)}" fill="rgba(49,92,255,.32)" stroke="#93C5FD" stroke-width="2.2"/>
+      <line x1="${f[0][0]}" y1="${f[0][1]}" x2="${b[0][0].toFixed(1)}" y2="${b[0][1].toFixed(1)}" stroke="#94A3B8" stroke-dasharray="3 3"/>
+      <text x="16" y="24" fill="#C5F467" font-size="11" font-family="monospace">k = ${k} · V = ${k ** 3}·V₀</text>
+    </svg>`,
+    lin: `×${k}`,
+    area: `×${k * k}`,
+    vol: `×${k * k * k}`
+  };
+}
+
+function renderProbTreeSVG(p1, p2) {
+  const q1 = +(1 - p1).toFixed(2), q2 = +(1 - p2).toFixed(2);
+  const both = +(p1 * p2).toFixed(3);
+  const none = +(q1 * q2).toFixed(3);
+  const atLeast = +(1 - none).toFixed(3);
+  return {
+    svg: `<svg viewBox="0 0 340 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Дерево вероятностей">
+      <line x1="40" y1="95" x2="140" y2="50" stroke="#C5F467" stroke-width="2.5"/>
+      <line x1="40" y1="95" x2="140" y2="140" stroke="#94A3B8" stroke-width="2"/>
+      <line x1="140" y1="50" x2="265" y2="28" stroke="#C5F467" stroke-width="2.5"/>
+      <line x1="140" y1="50" x2="265" y2="74" stroke="#60A5FA" stroke-width="2"/>
+      <line x1="140" y1="140" x2="265" y2="116" stroke="#60A5FA" stroke-width="2"/>
+      <line x1="140" y1="140" x2="265" y2="162" stroke="#94A3B8" stroke-width="2"/>
+      <circle cx="40" cy="95" r="7" fill="#315CFF" stroke="#fff" stroke-width="2"/>
+      <circle cx="140" cy="50" r="6" fill="#12B886"/><circle cx="140" cy="140" r="6" fill="#64748B"/>
+      <text x="80" y="64" fill="#C5F467" font-size="11" font-family="monospace">p₁=${p1}</text>
+      <text x="78" y="132" fill="#CBD5E1" font-size="11" font-family="monospace">q₁=${q1}</text>
+      <text x="273" y="32" fill="#C5F467" font-size="10.5" font-family="monospace">${both}</text>
+      <text x="273" y="78" fill="#93C5FD" font-size="10.5" font-family="monospace">${(p1 * q2).toFixed(3)}</text>
+      <text x="273" y="120" fill="#93C5FD" font-size="10.5" font-family="monospace">${(q1 * p2).toFixed(3)}</text>
+      <text x="273" y="166" fill="#94A3B8" font-size="10.5" font-family="monospace">${none}</text>
+    </svg>`,
+    both,
+    atLeast,
+    none
+  };
+}
+
+function evalTruthOp(op, a, b) {
+  if (op === 'and') return a && b ? 1 : 0;
+  if (op === 'or') return a || b ? 1 : 0;
+  if (op === 'imp') return !a || b ? 1 : 0;
+  if (op === 'eq') return a === b ? 1 : 0;
+  if (op === 'nand') return !(a && b) ? 1 : 0;
+  return 0;
+}
+
+function renderTruthTableHTML(tw) {
+  const opLabels = { and: 'A ∧ B', or: 'A ∨ B', imp: 'A → B', eq: 'A ≡ B', nand: '¬(A ∧ B)' };
+  const rows = [[0, 0], [0, 1], [1, 0], [1, 1]];
+  return `<table class="truth-tbl">
+    <thead><tr><th>A</th><th>B</th><th>${opLabels[tw.op] || 'F'}</th></tr></thead>
+    <tbody>${rows.map(([a, b]) => {
+      const r = evalTruthOp(tw.op, a, b);
+      const cur = a === Number(tw.a) && b === Number(tw.b);
+      return `<tr class="${cur ? 'is-cur' : ''}"><td>${a}</td><td>${b}</td><td>${r}</td></tr>`;
+    }).join('')}</tbody>
+  </table>`;
+}
+
+const ROBOT_WALLS = new Set(['0,3', '1,3', '2,3', '2,4', '2,5']);
+function renderRobotGridHTML(rw) {
+  const cells = [];
+  const pSet = new Set(rw.painted || []);
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 6; c++) {
+      const k = `${r},${c}`;
+      const isWall = ROBOT_WALLS.has(k);
+      const isBot = rw.r === r && rw.c === c;
+      const isPainted = pSet.has(k);
+      cells.push(`<div class="robot-cell ${isWall ? 'wall' : ''} ${isPainted ? 'painted' : ''} ${isBot ? 'has-bot' : ''}">${isWall ? '🧱' : isBot ? '🤖' : isPainted ? '✓' : ''}</div>`);
+    }
+  }
+  return `<div class="robot-grid">${cells.join('')}</div>`;
 }
 
 // =========================================================================
@@ -3034,7 +3306,7 @@ function renderLectureVisualBoard(seg, topic, stepIdx) {
         <div class="vb-lines ${inf ? 'mono' : ''}">
           ${lines.map((line, i) => `
             <div class="vb-line ${i === focusIdx ? 'is-focus' : i < focusIdx ? 'is-done' : ''}" data-vb-line="${i}">
-              ${inf ? `<span class="vb-ln">${i + 1}</span><code>${_highlightCodeLine(line)}</code>` : `<span class="vb-expr">${_highlightMathLine(line)}</span>`}
+              ${inf ? `<span class="vb-ln">${i + 1}</span><code>${_highlightCodeLine(line)}</code>` : `<span class="vb-expr">${typeof window !== 'undefined' && window.katex ? renderMathHTML(line, { auto: true }) : _highlightMathLine(line)}</span>`}
             </div>
           `).join('')}
         </div>
@@ -3064,13 +3336,29 @@ function renderLecturePlayerView() {
   const altExample = seg.alt?.example || seg.alt_example || 'Пример: подставь конкретное число и проследи результат — так формула запомнится сразу.';
   const faqs = seg.faq || seg.faqs || [];
   const check = seg.check || seg.mini_check || null;
-  const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : ['math-11', 'oge-math-7'].includes(topic.id) ? 'func' : topic.id === 'oge-math-9' ? 'grid' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
-  const infVisualKind = ['inf-6', 'oge-inf-4'].includes(topic.id) ? 'graph' : topic.id === 'oge-inf-7' ? 'venn' : ['inf-10', 'oge-inf-8'].includes(topic.id) ? 'fano' : null;
+  const widgetKind = inf ? 'python'
+    : topic.id === 'math-2' ? 'deriv'
+    : topic.id === 'math-6' ? 'stereo'
+    : ['math-5', 'oge-math-5'].includes(topic.id) ? 'prob'
+    : topic.id === 'math-7' ? 'trig'
+    : ['math-11', 'oge-math-7'].includes(topic.id) ? 'func'
+    : topic.id === 'oge-math-9' ? 'grid'
+    : ['math-4', 'oge-math-3'].includes(topic.id) ? 'geom'
+    : 'quad';
+  const infVisualKind = ['inf-6', 'oge-inf-4'].includes(topic.id) ? 'graph'
+    : topic.id === 'oge-inf-7' ? 'venn'
+    : ['inf-10', 'oge-inf-8'].includes(topic.id) ? 'fano'
+    : ['inf-3', 'oge-inf-2'].includes(topic.id) ? 'truth'
+    : topic.id === 'oge-inf-12' ? 'robot'
+    : null;
   const quad = widgetKind === 'quad' ? renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c) : null;
   const trig = widgetKind === 'trig' ? renderUnitCircleSVG(state.trigDeg) : null;
   const funcF = widgetKind === 'func' ? renderFuncFitSVG(state.funcFit) : null;
   const geom = widgetKind === 'geom' ? renderGeometrySVG(state.geom.a, state.geom.b, state.geom.k) : null;
   const gridS = widgetKind === 'grid' ? renderGridShapeSVG(state.gridShape) : null;
+  const derivW = widgetKind === 'deriv' ? renderDerivSVG(state.derivX) : null;
+  const stereoW = widgetKind === 'stereo' ? renderStereoSVG(state.stereo.angle, state.stereo.k) : null;
+  const probW = widgetKind === 'prob' ? renderProbTreeSVG(state.probW.p1, state.probW.p2) : null;
   const graphW = infVisualKind === 'graph' ? renderGraphWidgetSVG(state.graphW) : null;
   const venn = infVisualKind === 'venn' ? renderVennWidgetSVG(state.venn.a, state.venn.b, state.venn.ab) : null;
   const fano = infVisualKind === 'fano' ? renderFanoTreeSVG(state.fanoUsed) : null;
@@ -3220,6 +3508,7 @@ function renderLecturePlayerView() {
         <div class="qa-quick">
           <button type="button" class="btn btn-soft btn-sm" data-qa-alt="simpler">Объяснить проще (0 ₽)</button>
           <button type="button" class="btn btn-soft btn-sm" data-qa-alt="example">Покажи на примере (0 ₽)</button>
+          <button type="button" class="btn btn-soft btn-sm" data-qa-steps>Разбери по шагам</button>
           ${faqs.map((f, fi) => `
             <button type="button" class="qa-faq-btn" data-qa-faq="${fi}">FAQ (0 ₽): ${esc(f.q || f.question)}</button>
           `).join('')}
@@ -3353,6 +3642,51 @@ function renderLecturePlayerView() {
           </div>
         </div>
       </section>
+    ` : infVisualKind === 'truth' ? `
+      <section class="widget-box">
+        <div class="card-head">
+          <h3 class="card-title">⚡ Интерактивная таблица истинности (ЕГЭ №2 / ОГЭ №3)</h3>
+          <span class="chip chip-lime">0 ₽ · без сервера</span>
+        </div>
+        <div class="widget-grid">
+          <div id="truth-tbl-wrap">${renderTruthTableHTML(state.truthW)}</div>
+          <div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+              ${[['imp', '→ Импликация'], ['eq', '≡ Эквивал.'], ['and', '∧ И'], ['or', '∨ ИЛИ'], ['nand', '¬(И)']].map(([op, lbl]) => `
+                <button type="button" class="btn btn-sm ${state.truthW.op === op ? 'btn-primary' : 'btn-ghost'}" data-truth-op="${op}">${lbl}</button>
+              `).join('')}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-sm ${state.truthW.a ? 'btn-teal' : 'btn-ghost'}" data-truth-toggle="a">A = ${state.truthW.a}</button>
+              <button type="button" class="btn btn-sm ${state.truthW.b ? 'btn-teal' : 'btn-ghost'}" data-truth-toggle="b">B = ${state.truthW.b}</button>
+            </div>
+            <p class="xs muted" style="margin-top:10px">Ловушка импликации: A → B ложно ТОЛЬКО в одной строке — когда A = 1 и B = 0!</p>
+          </div>
+        </div>
+      </section>
+    ` : infVisualKind === 'robot' ? `
+      <section class="widget-box">
+        <div class="card-head">
+          <h3 class="card-title">🤖 Пошаговый исполнитель Робот (ОГЭ №15.1)</h3>
+          <span class="chip chip-lime">0 ₽ · без сервера</span>
+        </div>
+        <div class="widget-grid">
+          <div>
+            <div id="robot-grid-wrap">${renderRobotGridHTML(state.robotW)}</div>
+            <p class="xs muted" id="robot-status" style="margin-top:8px;text-align:center">${esc(state.robotW.err || `Клетка (${state.robotW.r}; ${state.robotW.c}) · закрашено: ${(state.robotW.painted || []).length}`)}</p>
+          </div>
+          <div class="robot-pad">
+            <button type="button" class="btn btn-soft btn-sm" data-robot-move="-1,0">↑ Вверх</button>
+            <div class="robot-pad-row">
+              <button type="button" class="btn btn-soft btn-sm" data-robot-move="0,-1">← Влево</button>
+              <button type="button" class="btn btn-lime btn-sm" data-robot-paint>Закрасить</button>
+              <button type="button" class="btn btn-soft btn-sm" data-robot-move="0,1">→ Вправо</button>
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" data-robot-move="1,0">↓ Вниз</button>
+            <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px" data-robot-reset>Сброс поля</button>
+          </div>
+        </div>
+      </section>
     ` : ''}
 
     <!-- Interactive Widget: topic-aware Math SVG widget OR CS Python 3.12 Sandbox -->
@@ -3361,19 +3695,82 @@ function renderLecturePlayerView() {
         <h3 class="card-title">${
           widgetKind === 'python'
             ? '💻 Песочница Python 3.12 (ЕГЭ/ОГЭ)'
-            : widgetKind === 'trig'
-              ? '🧭 Интерактивная тригонометрическая окружность'
-              : widgetKind === 'func'
-                ? '📉 Графики функций по коэффициентам (ЕГЭ №11)'
-                : widgetKind === 'grid'
-                  ? '📏 Фигуры на квадратной решётке 1×1 (ОГЭ №18)'
-                  : widgetKind === 'geom'
-                    ? '📐 Чертёж: Пифагор и масштабирование k² / k³'
-                    : '📈 Интерактивный график y = ax² + bx + c'
+            : widgetKind === 'deriv'
+              ? '📉 Лаборатория производной и касательной (ЕГЭ №8, 12)'
+              : widgetKind === 'stereo'
+                ? '🧊 3D-стереометрия и масштаб k² / k³ (ЕГЭ №3)'
+                : widgetKind === 'prob'
+                  ? '🎲 Дерево вероятностей (ЕГЭ №4, 5 / ОГЭ №10)'
+                  : widgetKind === 'trig'
+                    ? '🧭 Интерактивная тригонометрическая окружность'
+                    : widgetKind === 'func'
+                      ? '📉 Графики функций по коэффициентам (ЕГЭ №11)'
+                      : widgetKind === 'grid'
+                        ? '📏 Фигуры на квадратной решётке 1×1 (ОГЭ №18)'
+                        : widgetKind === 'geom'
+                          ? '📐 Чертёж: Пифагор и масштабирование k² / k³'
+                          : '📈 Интерактивный график y = ax² + bx + c'
         }</h3>
         <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${inf ? 'Python 3.12 · песочница' : '0 ₽ · без сервера'}</span>
       </div>
-      ${widgetKind === 'python' ? `
+      ${widgetKind === 'deriv' ? `
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="deriv-svg-wrap">${derivW.svg}</div>
+            <p class="small muted" id="deriv-status" style="margin-top:8px;text-align:center">${esc(derivW.status)}</p>
+          </div>
+          <div>
+            <div class="stat-mini-grid">
+              <div class="stat-mini"><span class="xs muted">x₀</span><b id="deriv-x0">${state.derivX.toFixed(2)}</b></div>
+              <div class="stat-mini"><span class="xs muted">f(x₀)</span><b id="deriv-y0">${derivW.y0}</b></div>
+              <div class="stat-mini"><span class="xs muted">f'(x₀)</span><b id="deriv-k">${derivW.k}</b></div>
+            </div>
+            <div class="slider-row">
+              <label><span>Точка касания x₀</span><span class="mono" id="deriv-val-x">${state.derivX.toFixed(2)}</span></label>
+              <input type="range" min="-1" max="5" step="0.25" value="${state.derivX}" data-deriv-x>
+            </div>
+            <p class="xs muted">Кривая f(x) = x² − 4x + 3. В точке экстремума x₀ = 2 касательная строго горизонтальна, и f'(x₀) = 0!</p>
+          </div>
+        </div>
+      ` : widgetKind === 'stereo' ? `
+        <div class="widget-grid">
+          <div class="svg-graph-wrap" id="stereo-svg-wrap">${stereoW.svg}</div>
+          <div>
+            <div class="stat-mini-grid">
+              <div class="stat-mini"><span class="xs muted">Длины</span><b id="stereo-lin">${stereoW.lin}</b></div>
+              <div class="stat-mini"><span class="xs muted">Площадь</span><b id="stereo-area">${stereoW.area}</b></div>
+              <div class="stat-mini"><span class="xs muted">Объём</span><b id="stereo-vol">${stereoW.vol}</b></div>
+            </div>
+            <div class="slider-row">
+              <label><span>Угол обзора</span><span class="mono" id="stereo-val-angle">${state.stereo.angle}°</span></label>
+              <input type="range" min="10" max="70" step="2" value="${state.stereo.angle}" data-stereo="angle">
+            </div>
+            <div class="slider-row">
+              <label><span>Коэффициент подобия k</span><span class="mono" id="stereo-val-k">${state.stereo.k}</span></label>
+              <input type="range" min="1" max="4" step="1" value="${state.stereo.k}" data-stereo="k">
+            </div>
+          </div>
+        </div>
+      ` : widgetKind === 'prob' ? `
+        <div class="widget-grid">
+          <div class="svg-graph-wrap" id="prob-svg-wrap">${probW.svg}</div>
+          <div>
+            <div class="stat-mini-grid">
+              <div class="stat-mini"><span class="xs muted">P(оба)</span><b id="prob-both">${probW.both}</b></div>
+              <div class="stat-mini"><span class="xs muted">P(хотя бы 1)</span><b id="prob-atleast">${probW.atLeast}</b></div>
+              <div class="stat-mini"><span class="xs muted">P(ни одного)</span><b id="prob-none">${probW.none}</b></div>
+            </div>
+            <div class="slider-row">
+              <label><span>Шаг 1 (p₁)</span><span class="mono" id="prob-val-p1">${state.probW.p1}</span></label>
+              <input type="range" min="0.1" max="0.9" step="0.1" value="${state.probW.p1}" data-prob="p1">
+            </div>
+            <div class="slider-row">
+              <label><span>Шаг 2 (p₂)</span><span class="mono" id="prob-val-p2">${state.probW.p2}</span></label>
+              <input type="range" min="0.1" max="0.9" step="0.1" value="${state.probW.p2}" data-prob="p2">
+            </div>
+          </div>
+        </div>
+      ` : widgetKind === 'python' ? `
         <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px">
           ${DEFAULT_PYTHON_SNIPPETS.map((sn, si) => `
             <button type="button" class="btn btn-soft btn-sm" data-py-preset="${si}">${esc(sn.label)}</button>
@@ -5021,6 +5418,81 @@ document.addEventListener('click', async (e) => {
     state.qaAnswer = txt;
     state.mascotState = 'happy';
     render();
+    if (!state.lectureMuted && txt) speakQaText(txt);
+    return;
+  }
+  if (target.closest('[data-qa-steps]') && state.activeTopic) {
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    state.qaLoading = true;
+    state.mascotState = 'thinking';
+    render();
+    try {
+      const res = await api('/api/tutor/chat', {
+        method: 'POST',
+        body: {
+          subject: isInf(state.activeTopic.subject) ? 'inf' : 'math',
+          message: 'Разбери текущий блок лекции по шагам, не выдавая сразу конечный ответ.',
+          lecture_segment_id: seg.id
+        }
+      });
+      state.qaAnswer = res.reply || res.message || res.content || '';
+      state.mascotState = 'happy';
+    } catch (err) {
+      state.qaAnswer = `Не удалось получить ответ: ${err.message}`;
+      state.mascotState = 'strict';
+    } finally {
+      state.qaLoading = false;
+      render();
+      if (!state.lectureMuted && state.qaAnswer && state.mascotState === 'happy') speakQaText(state.qaAnswer);
+    }
+    return;
+  }
+  const truthOpBtn = target.closest('[data-truth-op]');
+  if (truthOpBtn) {
+    state.truthW.op = truthOpBtn.getAttribute('data-truth-op');
+    render();
+    return;
+  }
+  const truthTogBtn = target.closest('[data-truth-toggle]');
+  if (truthTogBtn) {
+    const k = truthTogBtn.getAttribute('data-truth-toggle');
+    state.truthW[k] = state.truthW[k] ? 0 : 1;
+    render();
+    return;
+  }
+  const robMoveBtn = target.closest('[data-robot-move]');
+  if (robMoveBtn) {
+    const [dr, dc] = robMoveBtn.getAttribute('data-robot-move').split(',').map(Number);
+    const nr = state.robotW.r + dr, nc = state.robotW.c + dc;
+    if (nr < 0 || nr >= 5 || nc < 0 || nc >= 6) {
+      state.robotW.err = 'Ой! Граница поля — Робот остановился.';
+    } else if (ROBOT_WALLS.has(`${nr},${nc}`)) {
+      state.robotW.err = 'Стоп! Впереди стена — используй условие «свободно»!';
+    } else {
+      state.robotW.r = nr; state.robotW.c = nc; state.robotW.err = '';
+    }
+    const gw = document.getElementById('robot-grid-wrap');
+    const st = document.getElementById('robot-status');
+    if (gw) gw.innerHTML = renderRobotGridHTML(state.robotW);
+    if (st) st.textContent = state.robotW.err || `Клетка (${state.robotW.r}; ${state.robotW.c}) · закрашено: ${(state.robotW.painted || []).length}`;
+    return;
+  }
+  if (target.closest('[data-robot-paint]')) {
+    const key = `${state.robotW.r},${state.robotW.c}`;
+    if (!state.robotW.painted.includes(key)) state.robotW.painted.push(key);
+    state.robotW.err = '';
+    const gw = document.getElementById('robot-grid-wrap');
+    const st = document.getElementById('robot-status');
+    if (gw) gw.innerHTML = renderRobotGridHTML(state.robotW);
+    if (st) st.textContent = `Клетка (${state.robotW.r}; ${state.robotW.c}) закрашена! Всего: ${state.robotW.painted.length}`;
+    return;
+  }
+  if (target.closest('[data-robot-reset]')) {
+    state.robotW = { r: 1, c: 1, painted: [], err: '' };
+    const gw = document.getElementById('robot-grid-wrap');
+    const st = document.getElementById('robot-status');
+    if (gw) gw.innerHTML = renderRobotGridHTML(state.robotW);
+    if (st) st.textContent = 'Клетка (1; 1) · закрашено: 0';
     return;
   }
   const qaFaq = target.closest('[data-qa-faq]');
@@ -5044,6 +5516,7 @@ document.addEventListener('click', async (e) => {
     const ok = String(oi) === String(correct) || String(chk.options[oi]) === String(correct);
     state.segCheckResult = { ok, msg: ok ? `Верно! ${chk.explanation || ''}` : `Пока не точно. ${chk.explanation || 'Попробуй другой вариант!'}` };
     state.mascotState = ok ? 'happy' : 'strict';
+    if (ok) fireConfetti();
     render();
     return;
   }
@@ -5373,6 +5846,38 @@ document.addEventListener('input', (e) => {
     if (info) info.textContent = v.info;
     return;
   }
+  if (t.matches('[data-deriv-x]')) {
+    state.derivX = Number(t.value) || 0;
+    const d = renderDerivSVG(state.derivX);
+    const w = document.getElementById('deriv-svg-wrap');
+    if (w) w.innerHTML = d.svg;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('deriv-val-x', state.derivX.toFixed(2)); set('deriv-x0', state.derivX.toFixed(2));
+    set('deriv-y0', d.y0); set('deriv-k', d.k); set('deriv-status', d.status);
+    return;
+  }
+  if (t.matches('[data-stereo]')) {
+    const k = t.getAttribute('data-stereo');
+    state.stereo[k] = Number(t.value) || 1;
+    const s = renderStereoSVG(state.stereo.angle, state.stereo.k);
+    const w = document.getElementById('stereo-svg-wrap');
+    if (w) w.innerHTML = s.svg;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('stereo-val-angle', `${state.stereo.angle}°`); set('stereo-val-k', state.stereo.k);
+    set('stereo-lin', s.lin); set('stereo-area', s.area); set('stereo-vol', s.vol);
+    return;
+  }
+  if (t.matches('[data-prob]')) {
+    const k = t.getAttribute('data-prob');
+    state.probW[k] = Number(t.value) || 0.1;
+    const p = renderProbTreeSVG(state.probW.p1, state.probW.p2);
+    const w = document.getElementById('prob-svg-wrap');
+    if (w) w.innerHTML = p.svg;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('prob-val-p1', state.probW.p1); set('prob-val-p2', state.probW.p2);
+    set('prob-both', p.both); set('prob-atleast', p.atLeast); set('prob-none', p.none);
+    return;
+  }
   if (t.matches('[data-trig-deg]')) {
     state.trigDeg = Number(t.value) || 0;
     const valEl = document.getElementById('trig-val-deg');
@@ -5581,6 +6086,7 @@ document.addEventListener('submit', async (e) => {
     } finally {
       state.qaLoading = false;
       render();
+      if (!state.lectureMuted && state.qaAnswer && state.mascotState === 'happy') speakQaText(state.qaAnswer);
     }
     return;
   }
@@ -5594,6 +6100,7 @@ document.addEventListener('submit', async (e) => {
     const ok = ans.toLowerCase().replace(',', '.') === expected;
     state.segCheckResult = { ok, msg: ok ? `Верно! ${chk.explanation || ''}` : `Пока неверно. ${chk.explanation || ''}` };
     state.mascotState = ok ? 'happy' : 'strict';
+    if (ok) fireConfetti();
     render();
     return;
   }
@@ -5610,6 +6117,7 @@ document.addEventListener('submit', async (e) => {
         body: { answers }
       });
       state.testResult = res;
+      if (res.passed) fireConfetti();
       toast(res.passed ? 'Контрольная сдана! 🎉' : 'Контрольная проверена — посмотри разбор ошибок', res.passed ? 'success' : 'warning');
       render();
     } catch (err) {
