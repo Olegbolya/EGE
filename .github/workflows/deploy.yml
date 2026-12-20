@@ -36,10 +36,14 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Check frontend JS syntax (ES modules)
+      - name: Check frontend JS syntax (classic + ES modules)
         run: |
+          node --check site/landing.js
           node --input-type=module --check < site/app/app.js
           node --input-type=module --check < site/app/mascots.js
+          for f in site/app/modules/*.js; do
+            node --input-type=module --check < "$f"
+          done
 
   deploy:
     name: Deploy to server
@@ -112,7 +116,12 @@ jobs:
           sudo rm -rf "${WEB}.new"
           sudo mkdir -p "${WEB}.new"
           sudo tar -xzf /tmp/ege-site.tgz -C "${WEB}.new"
+          sudo sed -i "s|\./landing\.css|./landing.css?v=${REV}|g; s|\./landing\.js|./landing.js?v=${REV}|g" "${WEB}.new/index.html"
           sudo sed -i "s|\./app\.css|./app.css?v=${REV}|g; s|\./app\.js|./app.js?v=${REV}|g" "${WEB}.new/app/index.html"
+          sudo sed -i "s|'\./mascots\.js'|'./mascots.js?v=${REV}'|g; s|'\./modules/\([^']*\)\.js'|'./modules/\1.js?v=${REV}'|g" "${WEB}.new/app/app.js"
+          for mf in "${WEB}.new/app/modules/"*.js; do
+            sudo sed -i "s|'\./\([^']*\)\.js'|'./\1.js?v=${REV}'|g" "$mf"
+          done
           echo "$REV" | sudo tee "${WEB}.new/version.txt" >/dev/null
           sudo chown -R root:root "${WEB}.new"
           sudo find "${WEB}.new" -type d -exec chmod 755 {} +
@@ -209,8 +218,8 @@ jobs:
             docker compose logs --tail 60 api
             exit 1
           fi
-          docker compose exec -T api python -m alembic current
-          docker compose exec -T api python -m pytest -q
+          docker compose exec -T api python -m alembic current </dev/null
+          docker compose exec -T api python -m pytest -q </dev/null
           EOF
 
       - name: External smoke check
@@ -223,9 +232,21 @@ jobs:
           test "$LIVE_VER" = "$REV"
           curl -sf --retry 5 --retry-delay 2 --retry-all-errors "${BASE_URL}/api/health"
           echo ""
+          LAND_STATUS="$(curl -s --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' "${BASE_URL}/")"
+          echo "/ HTTP ${LAND_STATUS}"
+          test "$LAND_STATUS" = "200"
+          LCSS_STATUS="$(curl -s --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' "${BASE_URL}/landing.css")"
+          echo "/landing.css HTTP ${LCSS_STATUS}"
+          test "$LCSS_STATUS" = "200"
+          LJS_STATUS="$(curl -s --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' "${BASE_URL}/landing.js")"
+          echo "/landing.js HTTP ${LJS_STATUS}"
+          test "$LJS_STATUS" = "200"
           STATUS="$(curl -s --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' "${BASE_URL}/app/")"
           echo "/app/ HTTP ${STATUS}"
           test "$STATUS" = "200"
+          MOD_STATUS="$(curl -s --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' "${BASE_URL}/app/modules/widgets.js")"
+          echo "/app/modules/widgets.js HTTP ${MOD_STATUS}"
+          test "$MOD_STATUS" = "200"
           FONT_STATUS="$(curl -s --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' "${BASE_URL}/vendor/fonts/manrope/cyrillic-400-normal.woff2")"
           echo "/vendor/fonts/manrope/cyrillic-400-normal.woff2 HTTP ${FONT_STATUS}"
           test "$FONT_STATUS" = "200"

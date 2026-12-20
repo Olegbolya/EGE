@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+import logging
+import secrets
+from datetime import date, timedelta
+from typing import Any, Literal
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import desc, func, select, text
+from sqlalchemy.orm import Session
+
+from app.code_sandbox import run_python_sandbox
+from app.config import settings
+from app.database import get_db
+from app.generators import generate_batch_for_topic, generate_task
+from app.helpers import (
+    _add_bonus,
+    _answers_match,
+    _build_student_summary,
+    _compute_topic_progress,
+    _create_notification,
+    _ensure_smart_notifications,
+    _ensure_test_tasks,
+    _get_active_subscription,
+    _get_quota,
+    _new_ticket_number,
+    _normalize_token,
+    _notify_linked_parents,
+    _serialize_order,
+    _serialize_subscription,
+    _serialize_task_admin,
+    _serialize_task_public,
+    _serialize_user,
+    _touch_streak,
+    _unique_code,
+    _unlock_achievement,
+)
+from app.lectures import get_lecture
+from app.llm_gateway import (
+    MASCOT_META,
+    answer_site_assistant,
+    ask_mascot,
+    check_part2_solution,
+    extract_text_from_image_b64,
+)
+from app.models import (
+    Achievement,
+    AnalyticsEvent,
+    Attempt,
+    BonusLedger,
+    Lead,
+    LectureCompletion,
+    MockExam,
+    Notification,
+    Order,
+    ParentLink,
+    SpacedReview,
+    Subscription,
+    Task,
+    TestSubmission,
+    Topic,
+    TutorMessage,
+    User,
+    UserAchievement,
+    utcnow,
+)
+from app.schemas import (
+    AdminGenerateIn,
+    AdminTaskCreateIn,
+    AdminTaskPatchIn,
+    AttemptIn,
+    BetaFeedbackIn,
+    CodeRunIn,
+    DemoLoginIn,
+    DiagnosticAnswerIn,
+    DiagnosticSubmitIn,
+    EventIn,
+    HintIn,
+    LeadIn,
+    LoginIn,
+    MockExamStartIn,
+    MockExamSubmitIn,
+    NotificationReadIn,
+    OrderCreateIn,
+    PROMO_CODES,
+    ParentLinkIn,
+    Part2CheckIn,
+    ProfilePatchIn,
+    REVIEW_INTERVALS,
+    RegisterIn,
+    SiteAssistantIn,
+    SprintSubmitIn,
+    TARIFFS,
+    TARIFF_MAP,
+    TestAnswerItem,
+    TestSubmitIn,
+    TtsIn,
+    TutorChatIn,
+)
+from app.security import (
+    check_rate_limit,
+    create_access_token,
+    generate_code,
+    get_current_user,
+    get_optional_user,
+    hash_password,
+    require_admin,
+    verify_password,
+)
+from app.tts_service import synthesize_speech
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+
+@router.get("/api/tutor/history")
+def tutor_history(
+    subject: Literal["math", "inf"] = Query(default="math"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    meta = MASCOT_META[subject]
+    msgs = list(
+        db.scalars(
+            select(TutorMessage)
+            .where(TutorMessage.user_id == user.id, TutorMessage.subject == subject)
+            .order_by(TutorMessage.id)
+            .limit(100)
+        )
+    )
+    return {
+        "mascot": meta["mascot"],
+        "mascot_name": meta["mascot_name"],
+        "messages": [
+            {
+                "id": m.id,
+                "role": m.role,
+                "mascot": m.mascot,
+                "content": m.content,
+                "topic_id": m.topic_id,
+                "task_id": m.task_id,
+                "lecture_segment_id": m.lecture_segment_id,
+                "cache_hit": m.cache_hit,
+                "blocked_cheatsheet": m.blocked_cheatsheet,
+                "lite_mode": m.lite_mode,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in msgs
+        ],
+    }
+
+
+@router.post("/api/tutor/chat")
+def tutor_chat(
+    payload: TutorChatIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_rate_limit(f"tutor_chat:{user.id}", 30, 60)
+    sub = _get_active_subscription(db, user.id)
+    quota = _get_quota(db, user)
+    lite_mode = quota["messages_used"] >= quota["messages_limit"]
+
+    task_statement: str | None = None
+    if payload.task_id:
+        task = db.get(Task, payload.task_id)
+        if task:
+            task_statement = task.statement_md
+
+    meta = MASCOT_META[payload.subject]
+    # Save user message
+    db.add(
+        TutorMessage(
+            user_id=user.id,
+            subject=payload.subject,
+            role="user",
+            mascot=meta["mascot"],
+            content=payload.message.strip(),
+            topic_id=payload.topic_id,
+            task_id=payload.task_id,
+            lecture_segment_id=payload.lecture_segment_id,
+        )
+    )
+
+    result = ask_mascot(
+        subject=payload.subject,
+        message=payload.message,
+        topic_id=payload.topic_id,
+        task_statement=task_statement,
+        lecture_segment_id=payload.lecture_segment_id,
+        lite_mode=lite_mode,
+    )
+
+    # Save assistant message
+    db.add(
+        TutorMessage(
+            user_id=user.id,
+            subject=payload.subject,
+            role="assistant",
+            mascot=result["mascot"],
+            content=result["reply"],
+            topic_id=payload.topic_id,
+            task_id=payload.task_id,
+            lecture_segment_id=payload.lecture_segment_id,
+            cache_hit=result["cache_hit"],
+            blocked_cheatsheet=result["blocked_cheatsheet"],
+            lite_mode=result["lite_mode"],
+        )
+    )
+
+    # Consume Fair Use quota only if not a Level-0 FAQ cache hit and not a blocked cheatsheet
+    if sub and not result["cache_hit"] and not result["blocked_cheatsheet"]:
+        sub.messages_used += 1
+
+    _touch_streak(user)
+    db.commit()
+
+    updated_quota = _get_quota(db, user)
+    return {
+        "mascot": result["mascot"],
+        "mascot_name": result["mascot_name"],
+        "reply": result["reply"],
+        "cache_hit": result["cache_hit"],
+        "blocked_cheatsheet": result["blocked_cheatsheet"],
+        "lite_mode": result["lite_mode"],
+        "quota": updated_quota,
+    }
+
+
+@router.post("/api/tutor/check-part2")
+def tutor_check_part2(
+    payload: Part2CheckIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_rate_limit(f"part2:{user.id}", 15, 60)
+    sub = _get_active_subscription(db, user.id)
+    free_demo = False
+    if sub:
+        if sub.part2_limit > 0 and sub.part2_used >= sub.part2_limit:
+            raise HTTPException(
+                status_code=429,
+                detail="Лимит проверок 2-й части по тарифу исчерпан. Подключите Бустер (+30 проверок).",
+            )
+    else:
+        demo_used = db.scalar(
+            select(func.count(AnalyticsEvent.id)).where(
+                AnalyticsEvent.user_id == user.id,
+                AnalyticsEvent.event == "part2_demo_check",
+            )
+        ) or 0
+        if demo_used >= 3:
+            raise HTTPException(
+                status_code=429,
+                detail="Бесплатные 3 демо-проверки 2-й части использованы. Оформите подписку для продолжения.",
+            )
+        free_demo = True
+
+    combined_sol = (payload.solution or "").strip()
+    ocr_provider: str | None = None
+    ocr_note: str | None = None
+    if payload.image_base64:
+        ocr_text, ocr_provider = extract_text_from_image_b64(payload.image_base64)
+        if ocr_text:
+            combined_sol = f"{combined_sol}\n\n[Распознано с фото]:\n{ocr_text}".strip()
+            ocr_note = "Текст решения успешно распознан с фото — проверь ниже и при желании дополни."
+        elif ocr_provider == "ocr-too-large":
+            return {
+                "score": 0,
+                "max_points": payload.max_points,
+                "verdict": "Файл слишком большой",
+                "criteria_md": "Фото должно быть не больше 5 МБ (JPG, PNG или WEBP). Сожми снимок или вставь решение текстом.",
+                "blocked_cheatsheet": False,
+                "provider": "ocr-validation",
+                "ocr_note": "Размер фото превышает 5 МБ.",
+                "free_demo": free_demo,
+                "quota": _get_quota(db, user),
+            }
+        elif ocr_provider in ("ocr-invalid-format", "ocr-invalid-base64"):
+            return {
+                "score": 0,
+                "max_points": payload.max_points,
+                "verdict": "Неподдерживаемый формат фото",
+                "criteria_md": "Загрузи фото решения в формате JPG, PNG или WEBP, либо введи шаги текстом.",
+                "blocked_cheatsheet": False,
+                "provider": "ocr-validation",
+                "ocr_note": "Неподдерживаемый формат изображения.",
+                "free_demo": free_demo,
+                "quota": _get_quota(db, user),
+            }
+        else:
+            ocr_note = "Не удалось автоматически распознать рукописный текст с фото — перепиши или поправь ключевые шаги текстом (квота не списана)."
+
+    if not combined_sol:
+        return {
+            "score": 0,
+            "max_points": payload.max_points,
+            "verdict": "Нужен текст или чёткое фото решения",
+            "criteria_md": ocr_note or "Приложи более чёткое фото тетради или впиши свои шаги решения текстом.",
+            "blocked_cheatsheet": False,
+            "provider": ocr_provider or "ocr-empty",
+            "ocr_note": ocr_note,
+            "free_demo": free_demo,
+            "quota": _get_quota(db, user),
+        }
+
+    result = check_part2_solution(
+        subject=payload.subject,
+        kim_number=payload.kim_number,
+        statement=payload.statement,
+        student_solution=combined_sol,
+        max_points=payload.max_points,
+    )
+
+    if not result["blocked_cheatsheet"] and result["provider"] != "policy-filter":
+        if sub:
+            sub.part2_used += 1
+        elif free_demo:
+            db.add(
+                AnalyticsEvent(
+                    user_id=user.id,
+                    event="part2_demo_check",
+                    meta={"subject": payload.subject, "kim_number": payload.kim_number, "has_photo": bool(payload.image_base64)},
+                )
+            )
+        _touch_streak(user)
+        db.commit()
+
+    quota = _get_quota(db, user)
+    return {
+        "score": result["score"],
+        "max_points": result["max_points"],
+        "verdict": result["verdict"],
+        "criteria_md": result["criteria_md"],
+        "blocked_cheatsheet": result["blocked_cheatsheet"],
+        "provider": result["provider"],
+        "ocr_provider": ocr_provider,
+        "ocr_note": ocr_note,
+        "free_demo": free_demo,
+        "quota": quota,
+    }
+
+
+@router.post("/api/code/run")
+def code_run(
+    payload: CodeRunIn,
+    _current_user: User = Depends(get_current_user),
+):
+    check_rate_limit(f"code_run:{_current_user.id}", 30, 60)
+    return run_python_sandbox(payload.code, payload.stdin)
+
+
+@router.post("/api/tts")
+def tts_synthesize(
+    payload: TtsIn,
+    _current_user: User = Depends(get_current_user),
+):
+    if _current_user.role != "admin":
+        check_rate_limit(f"tts:{_current_user.id}", 90, 60)
+    try:
+        audio, media_type, hit, voice = synthesize_speech(payload.text, payload.mascot)
+    except (RuntimeError, httpx.HTTPError) as exc:
+        logger.warning("TTS unavailable (%s): %s", payload.mascot, exc)
+        raise HTTPException(status_code=503, detail="Озвучка временно недоступна.")
+    return Response(
+        content=audio,
+        media_type=media_type,
+        headers={
+            "X-TTS-Cache": "HIT" if hit else "MISS",
+            "X-TTS-Voice": voice,
+            "Cache-Control": "private, max-age=86400",
+        },
+    )

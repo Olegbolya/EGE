@@ -1,0 +1,805 @@
+from __future__ import annotations
+
+import logging
+import secrets
+from datetime import date, timedelta
+from typing import Any, Literal
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import desc, func, select, text
+from sqlalchemy.orm import Session
+
+from app.code_sandbox import run_python_sandbox
+from app.config import settings
+from app.database import get_db
+from app.generators import generate_batch_for_topic, generate_task
+from app.helpers import (
+    _add_bonus,
+    _answers_match,
+    _build_student_summary,
+    _compute_topic_progress,
+    _create_notification,
+    _ensure_smart_notifications,
+    _ensure_test_tasks,
+    _get_active_subscription,
+    _get_quota,
+    _new_ticket_number,
+    _normalize_token,
+    _notify_linked_parents,
+    _serialize_order,
+    _serialize_subscription,
+    _serialize_task_admin,
+    _serialize_task_public,
+    _serialize_user,
+    _touch_streak,
+    _unique_code,
+    _unlock_achievement,
+)
+from app.lectures import get_lecture
+from app.llm_gateway import (
+    MASCOT_META,
+    answer_site_assistant,
+    ask_mascot,
+    check_part2_solution,
+    extract_text_from_image_b64,
+)
+from app.models import (
+    Achievement,
+    AnalyticsEvent,
+    Attempt,
+    BonusLedger,
+    Lead,
+    LectureCompletion,
+    MockExam,
+    Notification,
+    Order,
+    ParentLink,
+    SpacedReview,
+    Subscription,
+    Task,
+    TestSubmission,
+    Topic,
+    TutorMessage,
+    User,
+    UserAchievement,
+    utcnow,
+)
+from app.schemas import (
+    AdminGenerateIn,
+    AdminTaskCreateIn,
+    AdminTaskPatchIn,
+    AttemptIn,
+    BetaFeedbackIn,
+    CodeRunIn,
+    DemoLoginIn,
+    DiagnosticAnswerIn,
+    DiagnosticSubmitIn,
+    EventIn,
+    HintIn,
+    LeadIn,
+    LoginIn,
+    MockExamStartIn,
+    MockExamSubmitIn,
+    NotificationReadIn,
+    OrderCreateIn,
+    PROMO_CODES,
+    ParentLinkIn,
+    Part2CheckIn,
+    ProfilePatchIn,
+    REVIEW_INTERVALS,
+    RegisterIn,
+    SiteAssistantIn,
+    SprintSubmitIn,
+    TARIFFS,
+    TARIFF_MAP,
+    TestAnswerItem,
+    TestSubmitIn,
+    TtsIn,
+    TutorChatIn,
+)
+from app.security import (
+    check_rate_limit,
+    create_access_token,
+    generate_code,
+    get_current_user,
+    get_optional_user,
+    hash_password,
+    require_admin,
+    verify_password,
+)
+from app.tts_service import synthesize_speech
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+
+@router.get("/api/dashboard")
+def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    summary = _build_student_summary(db, user)
+    now = utcnow()
+    reviews = list(
+        db.scalars(
+            select(SpacedReview)
+            .where(SpacedReview.user_id == user.id)
+            .order_by(SpacedReview.next_review_at)
+        )
+    )
+    topic_map = {t.id: t for t in db.scalars(select(Topic))}
+    spaced_list = [
+        {
+            "topic_id": r.topic_id,
+            "title": topic_map[r.topic_id].title if r.topic_id in topic_map else r.topic_id,
+            "subject": topic_map[r.topic_id].subject if r.topic_id in topic_map else "math",
+            "interval_days": r.interval_days,
+            "stage": r.stage,
+            "last_score_pct": r.last_score_pct,
+            "next_review_at": r.next_review_at.isoformat(),
+            "due_now": r.next_review_at <= now,
+        }
+        for r in reviews
+    ]
+
+    # Build actionable today plan (diagnostic weak topics first, then current exam_type)
+    diag = user.diag if isinstance(user.diag, dict) else None
+    diag_weak = set(diag.get("weak_topics") or []) if diag else set()
+    user_exam = (user.exam_type or "ege").lower()
+
+    def _plan_sort_key(tp: dict[str, Any]) -> tuple[int, int, str]:
+        tid = tp["topic_id"]
+        in_weak = 0 if tid in diag_weak else 1
+        exam_match = 0 if (tp.get("exam_type") or "").lower() == user_exam else 1
+        return (in_weak, exam_match, tid)
+
+    today_plan: list[dict[str, Any]] = []
+    for r in spaced_list:
+        if r["due_now"]:
+            today_plan.append({
+                "kind": "review",
+                "topic_id": r["topic_id"],
+                "title": f"Повторить тему «{r['title']}»",
+                "subtitle": f"Интервал {r['interval_days']} дн. • прошлый результат {r['last_score_pct']}%",
+                "minutes": 10,
+                "priority": r["topic_id"] in diag_weak,
+            })
+    for tp in sorted(summary["topics_progress"], key=_plan_sort_key):
+        is_prio = tp["topic_id"] in diag_weak
+        prio_prefix = "Приоритет по диагностике • " if is_prio else ""
+        if not tp["lecture_completed"]:
+            today_plan.append({
+                "kind": "lecture",
+                "topic_id": tp["topic_id"],
+                "title": f"Лекция: {tp['title']}",
+                "subtitle": f"{prio_prefix}{'Кот Пифагор' if tp['subject'] == 'math' else 'Бобёр Байт'} • +{25} бонусов",
+                "minutes": tp["estimated_minutes"],
+                "priority": is_prio,
+            })
+        elif not tp["test_passed"]:
+            today_plan.append({
+                "kind": "test",
+                "topic_id": tp["topic_id"],
+                "title": f"Контрольная (9 задач): {tp['title']}",
+                "subtitle": f"{prio_prefix}Порог зачёта 70% • +40 бонусов за первый зачёт",
+                "minutes": 20,
+                "priority": is_prio,
+            })
+
+    return {
+        "stats": {
+            "solved_total": summary["solved_total"],
+            "accuracy_pct": summary["accuracy_pct"],
+            "tests_passed": summary["tests_passed"],
+            "mock_exams_count": summary["mock_exams_count"],
+            "streak_days": summary["streak_days"],
+            "bonus_points": summary["bonus_points"],
+            "predicted_scores": summary["predicted_scores"],
+        },
+        "today_plan": today_plan[:6],
+        "spaced_reviews": spaced_list,
+        "topics_progress": summary["topics_progress"],
+        "diagnostic": diag,
+    }
+
+
+@router.get("/api/topics")
+def list_topics(
+    subject: str | None = None,
+    exam_type: str | None = None,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    stmt = select(Topic).order_by(Topic.subject, Topic.order_index)
+    if subject:
+        stmt = stmt.where(Topic.subject == subject)
+    if exam_type:
+        stmt = stmt.where(Topic.exam_type == exam_type)
+    topics = list(db.scalars(stmt))
+    if user:
+        return [_compute_topic_progress(db, user.id, t) for t in topics]
+    return [
+        {
+            "topic_id": t.id,
+            "subject": t.subject,
+            "exam_type": t.exam_type,
+            "title": t.title,
+            "description": t.description,
+            "kim_number": t.kim_number,
+            "mascot": t.mascot,
+            "is_free_trial": t.is_free_trial,
+            "estimated_minutes": t.estimated_minutes,
+            "lecture_completed": False,
+            "solved_tasks": 0,
+            "attempts_total": 0,
+            "accuracy_pct": 0,
+            "best_test_score_pct": None,
+            "test_passed": False,
+            "progress_pct": 0,
+            "next_review_at": None,
+            "review_interval_days": None,
+        }
+        for t in topics
+    ]
+
+
+@router.get("/api/topics/{topic_id}")
+def get_topic_detail(topic_id: str, db: Session = Depends(get_db)):
+    topic = db.get(Topic, topic_id)
+    if not topic:
+        raise HTTPException(status_code=404, detail="Тема не найдена.")
+    counts = {}
+    for diff in (1, 2, 3):
+        counts[str(diff)] = db.scalar(
+            select(func.count(Task.id)).where(
+                Task.topic_id == topic_id,
+                Task.difficulty == diff,
+                Task.is_active.is_(True),
+            )
+        ) or 0
+    return {
+        "topic": {
+            "id": topic.id,
+            "subject": topic.subject,
+            "exam_type": topic.exam_type,
+            "title": topic.title,
+            "description": topic.description,
+            "kim_number": topic.kim_number,
+            "mascot": topic.mascot,
+            "is_free_trial": topic.is_free_trial,
+            "estimated_minutes": topic.estimated_minutes,
+        },
+        "lecture": get_lecture(topic_id),
+        "task_counts": counts,
+    }
+
+
+@router.post("/api/topics/{topic_id}/lecture-complete")
+def complete_lecture(
+    topic_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    topic = db.get(Topic, topic_id)
+    if not topic:
+        raise HTTPException(status_code=404, detail="Тема не найдена.")
+    existing = db.scalar(
+        select(LectureCompletion).where(
+            LectureCompletion.user_id == user.id,
+            LectureCompletion.topic_id == topic_id,
+        )
+    )
+    bonus_awarded = 0
+    if not existing:
+        db.add(LectureCompletion(user_id=user.id, topic_id=topic_id))
+        bonus_awarded = 25
+        _add_bonus(db, user, bonus_awarded, "lecture_complete", f"Лекция: {topic.title}")
+        _unlock_achievement(db, user.id, "first_lecture")
+        _touch_streak(user)
+        db.commit()
+        db.refresh(user)
+    return {
+        "ok": True,
+        "bonus_awarded": bonus_awarded,
+        "bonus_points": user.bonus_points,
+    }
+
+
+@router.get("/api/tasks")
+def list_tasks(
+    subject: str | None = None,
+    exam_type: str | None = None,
+    topic_id: str | None = None,
+    difficulty: int | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    stmt = select(Task).where(Task.is_active.is_(True))
+    if subject:
+        stmt = stmt.where(Task.subject == subject)
+    if exam_type:
+        stmt = stmt.where(Task.exam_type == exam_type)
+    if topic_id:
+        stmt = stmt.where(Task.topic_id == topic_id)
+    if difficulty is not None:
+        stmt = stmt.where(Task.difficulty == difficulty)
+    stmt = stmt.order_by(Task.difficulty, Task.id).limit(limit)
+    tasks = list(db.scalars(stmt))
+    return [_serialize_task_public(t) for t in tasks]
+
+
+@router.post("/api/tasks/{task_id}/hint")
+def get_task_hint(
+    task_id: int,
+    payload: HintIn,
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if not task or not task.is_active:
+        raise HTTPException(status_code=404, detail="Задача не найдена.")
+    hints = task.hints or []
+    if not hints:
+        raise HTTPException(status_code=404, detail="Для этой задачи нет подсказок.")
+    idx = min(payload.step, len(hints)) - 1
+    return {
+        "step": idx + 1,
+        "hint": hints[idx],
+        "total_hints": len(hints),
+    }
+
+
+@router.post("/api/tasks/{task_id}/attempt")
+def submit_attempt(
+    task_id: int,
+    payload: AttemptIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if not task or not task.is_active:
+        raise HTTPException(status_code=404, detail="Задача не найдена.")
+
+    used_hints_int = int(payload.used_hints) if not isinstance(payload.used_hints, bool) else (1 if payload.used_hints else 0)
+    is_correct = _answers_match(payload.answer, task.answer)
+
+    already_solved = db.scalar(
+        select(Attempt.id).where(
+            Attempt.user_id == user.id,
+            Attempt.task_id == task.id,
+            Attempt.correct.is_(True),
+        )
+    ) is not None
+
+    db.add(
+        Attempt(
+            user_id=user.id,
+            task_id=task.id,
+            topic_id=task.topic_id,
+            user_answer=payload.answer.strip(),
+            correct=is_correct,
+            used_hints=used_hints_int,
+        )
+    )
+    _touch_streak(user)
+
+    bonus_awarded = 0
+    if is_correct:
+        if not already_solved:
+            bonus_awarded = 5 if used_hints_int == 0 else 2
+            _add_bonus(
+                db,
+                user,
+                bonus_awarded,
+                "task_solve",
+                f"Верное решение задачи #{task.id}" + (" (без подсказок)" if used_hints_int == 0 else " (с подсказкой)"),
+            )
+        _unlock_achievement(db, user.id, "first_solve")
+        no_hints_solved = db.scalar(
+            select(func.count(func.distinct(Attempt.task_id))).where(
+                Attempt.user_id == user.id,
+                Attempt.correct.is_(True),
+                Attempt.used_hints == 0,
+            )
+        ) or 0
+        # Account for the current unflushed attempt
+        if not already_solved and used_hints_int == 0:
+            no_hints_solved += 1
+        if no_hints_solved >= 5:
+            _unlock_achievement(db, user.id, "no_hints_5")
+
+    db.commit()
+    db.refresh(user)
+
+    if task.subject == "math":
+        comment = (
+            "Мяу, чистое попадание! Знаки на месте, ОДЗ в порядке — так держать!"
+            if is_correct
+            else "Почти! Перепроверь знаки и посмотри разбор ниже — в следующий раз заберёшь этот балл."
+        )
+    else:
+        comment = (
+            "Блестяще! Алгоритм крепче плотины — ответ полностью сошёлся."
+            if is_correct
+            else "Спокойно! Проверь границы range() и остатки в разборе — и погнали дальше."
+        )
+
+    return {
+        "correct": is_correct,
+        "expected_answer": task.answer,
+        "solution_md": task.solution_md,
+        "mascot_comment": comment,
+        "bonus_awarded": bonus_awarded,
+        "bonus_points": user.bonus_points,
+    }
+
+
+@router.get("/api/topics/{topic_id}/test")
+def get_topic_test(topic_id: str, db: Session = Depends(get_db)):
+    topic = db.get(Topic, topic_id)
+    if not topic:
+        raise HTTPException(status_code=404, detail="Тема не найдена.")
+    tasks = _ensure_test_tasks(db, topic_id)
+    return {
+        "topic_id": topic_id,
+        "title": topic.title,
+        "threshold_pct": 70,
+        "total": len(tasks),
+        "tasks": [_serialize_task_public(t) for t in tasks],
+    }
+
+
+@router.post("/api/topics/{topic_id}/test/submit")
+def submit_topic_test(
+    topic_id: str,
+    payload: TestSubmitIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    topic = db.get(Topic, topic_id)
+    if not topic:
+        raise HTTPException(status_code=404, detail="Тема не найдена.")
+
+    seen_ids: set[int] = set()
+    items: list[dict[str, Any]] = []
+    correct_count = 0
+    for ans in payload.answers:
+        if ans.task_id in seen_ids or len(seen_ids) >= 9:
+            continue
+        seen_ids.add(ans.task_id)
+        task = db.get(Task, ans.task_id)
+        if not task or task.topic_id != topic_id:
+            continue
+        ok = _answers_match(ans.answer, task.answer)
+        if ok:
+            correct_count += 1
+        items.append({
+            "task_id": task.id,
+            "difficulty": task.difficulty,
+            "statement_md": task.statement_md,
+            "user_answer": ans.answer.strip(),
+            "expected_answer": task.answer,
+            "correct": ok,
+            "solution_md": task.solution_md,
+        })
+        db.add(
+            Attempt(
+                user_id=user.id,
+                task_id=task.id,
+                topic_id=topic_id,
+                user_answer=ans.answer.strip(),
+                correct=ok,
+                used_hints=0,
+            )
+        )
+
+    total = 9
+    score_pct = round(correct_count / total * 100)
+    passed = score_pct >= 70
+
+    already_passed = db.scalar(
+        select(TestSubmission.id).where(
+            TestSubmission.user_id == user.id,
+            TestSubmission.topic_id == topic_id,
+            TestSubmission.passed.is_(True),
+        )
+    ) is not None
+
+    bonus_awarded = 0
+    if passed and not already_passed:
+        bonus_awarded = 40
+        _add_bonus(db, user, bonus_awarded, "test_passed", f"Контрольная сдана: {topic.title}")
+        _unlock_achievement(db, user.id, "test_passed")
+
+    # Spaced repetition update: [1, 3, 7, 14, 30]
+    review = db.scalar(
+        select(SpacedReview).where(
+            SpacedReview.user_id == user.id,
+            SpacedReview.topic_id == topic_id,
+        )
+    )
+    now = utcnow()
+    if passed:
+        new_stage = min(len(REVIEW_INTERVALS) - 1, (review.stage + 1) if review else 0)
+    else:
+        new_stage = 0
+    next_days = REVIEW_INTERVALS[new_stage]
+    if not review:
+        review = SpacedReview(
+            user_id=user.id,
+            topic_id=topic_id,
+            stage=new_stage,
+            interval_days=next_days,
+            next_review_at=now + timedelta(days=next_days),
+            last_score_pct=score_pct,
+            updated_at=now,
+        )
+        db.add(review)
+    else:
+        review.stage = new_stage
+        review.interval_days = next_days
+        review.next_review_at = now + timedelta(days=next_days)
+        review.last_score_pct = score_pct
+        review.updated_at = now
+
+    db.add(
+        TestSubmission(
+            user_id=user.id,
+            topic_id=topic_id,
+            correct_count=correct_count,
+            total=total,
+            score_pct=score_pct,
+            passed=passed,
+            details=items,
+        )
+    )
+    _touch_streak(user)
+    if passed:
+        _notify_linked_parents(
+            db,
+            user,
+            "test_passed",
+            f"Зачтена контрольная: {user.name}",
+            f"Тема «{topic.title}» сдана на {score_pct}% ({correct_count}/{total}).",
+        )
+    db.commit()
+
+    if topic.subject == "math":
+        mascot_summary = (
+            f"Мяу, блестяще! {correct_count} из {total} ({score_pct}%) — тема зачтена. Повторим через {next_days} дн.!"
+            if passed
+            else f"{correct_count} из {total} ({score_pct}%). До зачёта чуть-чуть не хватило — разбери ошибки ниже и вернёмся завтра!"
+        )
+    else:
+        mascot_summary = (
+            f"Плотина выдержала! {correct_count} из {total} ({score_pct}%) — зачёт! Следующее повторение через {next_days} дн."
+            if passed
+            else f"{correct_count} из {total} ({score_pct}%). Не беда — изучи разборы ниже, подкрутим слабые шаги и пересдадим!"
+        )
+
+    return {
+        "correct_count": correct_count,
+        "total": total,
+        "score_pct": score_pct,
+        "threshold_pct": 70,
+        "passed": passed,
+        "next_review_days": next_days,
+        "bonus_awarded": bonus_awarded,
+        "mascot_summary": mascot_summary,
+        "items": items,
+    }
+
+
+@router.post("/api/sprint/start")
+def sprint_start(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    topic_map = {t.id: t for t in db.scalars(select(Topic))}
+    weak_tids: list[str] = []
+
+    # 1. Wrong attempts
+    wrong_rows = list(
+        db.scalars(
+            select(Attempt.topic_id)
+            .where(Attempt.user_id == user.id, Attempt.correct.is_(False))
+            .order_by(desc(Attempt.created_at))
+            .limit(40)
+        )
+    )
+    for tid in wrong_rows:
+        if tid in topic_map and tid not in weak_tids:
+            weak_tids.append(tid)
+
+    # 2. Diagnostic weak topics
+    if isinstance(user.diag, dict):
+        for tid in user.diag.get("weak_topics") or []:
+            if tid in topic_map and tid not in weak_tids:
+                weak_tids.append(tid)
+
+    # 3. Failed topic tests
+    failed_tests = list(
+        db.scalars(
+            select(TestSubmission.topic_id)
+            .where(TestSubmission.user_id == user.id, TestSubmission.passed.is_(False))
+            .order_by(desc(TestSubmission.created_at))
+            .limit(20)
+        )
+    )
+    for tid in failed_tests:
+        if tid in topic_map and tid not in weak_tids:
+            weak_tids.append(tid)
+
+    # Fallback to user's exam_type topics if fewer than 5 weak topics
+    ex = (user.exam_type or "ege").lower()
+    for t in sorted(topic_map.values(), key=lambda x: (x.exam_type != ex, x.order_index, x.id)):
+        if len(weak_tids) >= 5:
+            break
+        if t.id not in weak_tids:
+            weak_tids.append(t.id)
+
+    picked: list[Task] = []
+    picked_ids: set[int] = set()
+    for tid in weak_tids:
+        if len(picked) >= 5:
+            break
+        task = db.scalar(
+            select(Task)
+            .where(Task.topic_id == tid, Task.is_active.is_(True), Task.id.notin_(picked_ids or {-1}))
+            .order_by(Task.difficulty, Task.id)
+        )
+        if task:
+            picked.append(task)
+            picked_ids.add(task.id)
+
+    if len(picked) < 5:
+        extra = list(
+            db.scalars(
+                select(Task)
+                .where(Task.is_active.is_(True), Task.id.notin_(picked_ids or {-1}))
+                .order_by(Task.difficulty, Task.id)
+                .limit(5 - len(picked))
+            )
+        )
+        picked.extend(extra)
+
+    return {
+        "tasks": [
+            {
+                "id": t.id,
+                "topic_id": t.topic_id,
+                "topic_title": topic_map[t.topic_id].title if t.topic_id in topic_map else t.topic_id,
+                "subject": t.subject,
+                "kim_number": t.kim_number,
+                "difficulty": t.difficulty,
+                "statement_md": t.statement_md,
+            }
+            for t in picked
+        ]
+    }
+
+
+@router.post("/api/sprint/submit")
+def sprint_submit(
+    payload: SprintSubmitIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not payload.answers:
+        raise HTTPException(status_code=400, detail="Передайте ответы спринта.")
+    topic_map = {t.id: t for t in db.scalars(select(Topic))}
+    correct_count = 0
+    details: list[dict[str, Any]] = []
+    now = utcnow()
+    for ans in payload.answers[:5]:
+        task = db.get(Task, ans.task_id)
+        if not task:
+            continue
+        ok = _answers_match(ans.answer, task.answer) if ans.answer.strip() else False
+        if ok:
+            correct_count += 1
+        db.add(
+            Attempt(
+                user_id=user.id,
+                task_id=task.id,
+                topic_id=task.topic_id,
+                user_answer=ans.answer.strip(),
+                correct=ok,
+                used_hints=0,
+            )
+        )
+        if ok:
+            rev = db.scalar(
+                select(SpacedReview).where(SpacedReview.user_id == user.id, SpacedReview.topic_id == task.topic_id)
+            )
+            if rev and rev.next_review_at <= now:
+                rev.stage = min(len(REVIEW_INTERVALS) - 1, rev.stage + 1)
+                rev.interval_days = REVIEW_INTERVALS[rev.stage]
+                rev.next_review_at = now + timedelta(days=rev.interval_days)
+                rev.updated_at = now
+        details.append({
+            "task_id": task.id,
+            "topic_title": topic_map[task.topic_id].title if task.topic_id in topic_map else task.topic_id,
+            "correct": ok,
+            "expected_answer": task.answer,
+        })
+
+    total = len(details)
+    perfect = total >= 5 and correct_count == total
+    bonus_awarded = 0
+    if perfect:
+        bonus_awarded = 30
+        _add_bonus(db, user, bonus_awarded, "weak_sprint_perfect", "Спринт слабых мест 5/5 (100%)")
+        _notify_linked_parents(
+            db,
+            user,
+            "test_passed",
+            f"Спринт закрыт на 100%: {user.name}",
+            "Все 5 задач из слабых тем решены верно без подсказок!",
+        )
+    _touch_streak(user)
+    db.commit()
+    return {
+        "correct_count": correct_count,
+        "total": total,
+        "perfect": perfect,
+        "bonus_awarded": bonus_awarded,
+        "details": details,
+    }
+
+
+@router.get("/api/exam-memo")
+def get_exam_memo(user: User = Depends(get_current_user)):
+    """Short formula/algorithm memo unlocked strictly within 3 days of exam_date."""
+    if not user.exam_date:
+        return {
+            "unlocked": False,
+            "days_left": None,
+            "reason": "Укажи дату экзамена в «Профиле» — краткая памятка откроется ровно за 3 дня до экзамена (принцип «без шпор»).",
+        }
+    days_left = (user.exam_date - date.today()).days
+    if days_left > 3 or days_left < -1:
+        return {
+            "unlocked": False,
+            "days_left": days_left,
+            "reason": f"Без шпор! Краткая памятка откроется за 3 дня до экзамена (осталось {max(0, days_left)} дн.).",
+        }
+    return {
+        "unlocked": True,
+        "days_left": max(0, days_left),
+        "sections": [
+            {
+                "title": "Алгебра и анализ",
+                "items": [
+                    "D = b² − 4ac;  x₁,₂ = (−b ± √D) / (2a)",
+                    "Виет: x₁ + x₂ = −b/a,  x₁·x₂ = c/a",
+                    "logₐ(b·c) = logₐb + logₐc  (ОДЗ: a>0, a≠1, b>0)",
+                    "(u·v)' = u'v + uv';  экстремум: смена знака f'(x)",
+                ],
+            },
+            {
+                "title": "Геометрия и тригонометрия",
+                "items": [
+                    "sin²α + cos²α = 1;  sin 2α = 2 sin α cos α",
+                    "S△ = ½·a·h = ½·a·b·sin γ;  Sтрап = ½·(a+b)·h",
+                    "Подобие: площади как k², объёмы как k³",
+                    "Теорема косинусов: c² = a² + b² − 2ab cos γ",
+                ],
+            },
+            {
+                "title": "Python и алгоритмы",
+                "items": [
+                    "range(start, stop, step) — stop НЕ входит!",
+                    "n // k — целая часть;  n % k — остаток",
+                    "int(s, base) — в 10-чную;  bin(n).count('1') — единицы",
+                    "@lru_cache(None) — кэш рекурсии для теории игр №19–21",
+                ],
+            },
+            {
+                "title": "Логика, кодирование и графы",
+                "items": [
+                    "A → B ложно только при A=1, B=0",
+                    "НЕ(A И B) = НЕ A ИЛИ НЕ B (закон де Моргана)",
+                    "Условие Фано: ни один код не является началом другого",
+                    "|A ∪ B| = |A| + |B| − |A ∩ B|",
+                ],
+            },
+        ],
+    }
