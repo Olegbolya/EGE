@@ -544,3 +544,9 @@ def test_tts_endpoint_cache_and_auth(client: TestClient, monkeypatch, tmp_path):
     assert r2.content == fake_mp3
     assert calls["count"] == 1
 
+    norm = tts_service.normalize_speech_text("Дискриминант, range() в Python и cos(x)")
+    assert "дискримин+ант" in norm
+    assert "рэйндж" in norm
+    assert "Пит+он" in norm
+    assert "к+осинус" in norm
+
