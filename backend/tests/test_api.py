@@ -433,3 +433,49 @@ def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
     dash = client.get("/api/dashboard", headers=headers).json()
     assert dash["stats"]["mock_exams_count"] == 2
 
+
+def test_python_code_sandbox(client: TestClient):
+    # Unauthorized request must be rejected
+    unauth = client.post("/api/code/run", json={"code": "print(1)"})
+    assert unauth.status_code == 401
+
+    token = client.post("/api/auth/demo-login", json={"role": "student"}).json()["token"]
+    headers = _auth(token)
+
+    # Real Python 3.12 features: lru_cache, itertools, loops
+    ok_code = (
+        "from functools import lru_cache\n"
+        "import itertools\n"
+        "@lru_cache(None)\n"
+        "def fib(n):\n"
+        "    return n if n < 2 else fib(n-1) + fib(n-2)\n"
+        "print(fib(10), len(list(itertools.permutations('abc'))))\n"
+    )
+    r_ok = client.post("/api/code/run", headers=headers, json={"code": ok_code})
+    assert r_ok.status_code == 200
+    d_ok = r_ok.json()
+    assert d_ok["ok"] is True
+    assert d_ok["stdout"].strip() == "55 6"
+    assert d_ok["timed_out"] is False
+
+    # Dangerous import blocked
+    r_os = client.post("/api/code/run", headers=headers, json={"code": "import os\nprint(os.listdir('.'))"})
+    assert r_os.status_code == 200
+    d_os = r_os.json()
+    assert d_os["ok"] is False
+    assert "запрещ" in d_os["stderr"].lower()
+
+    # Dunder escape blocked
+    r_dunder = client.post("/api/code/run", headers=headers, json={"code": "print(().__class__.__bases__)"})
+    assert r_dunder.status_code == 200
+    d_dunder = r_dunder.json()
+    assert d_dunder["ok"] is False
+    assert "запрещ" in d_dunder["stderr"].lower()
+
+    # Infinite loop protection
+    r_loop = client.post("/api/code/run", headers=headers, json={"code": "while True:\n    pass"})
+    assert r_loop.status_code == 200
+    d_loop = r_loop.json()
+    assert d_loop["ok"] is False
+    assert d_loop["timed_out"] is True
+

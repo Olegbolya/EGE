@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select, text
 from sqlalchemy.orm import Session
 
+from app.code_sandbox import run_python_sandbox
 from app.config import settings
 from app.database import Base, SessionLocal, engine, get_db
 from app.generators import generate_batch_for_topic, generate_task
@@ -2315,3 +2316,16 @@ def admin_list_leads(
         }
         for l in leads
     ]
+
+
+class CodeRunIn(BaseModel):
+    code: str = Field(..., min_length=1, max_length=4000)
+    stdin: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/code/run")
+def code_run(
+    payload: CodeRunIn,
+    _current_user: User = Depends(get_current_user),
+):
+    return run_python_sandbox(payload.code, payload.stdin)

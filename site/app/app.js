@@ -112,6 +112,10 @@ const DEFAULT_PYTHON_SNIPPETS = [
   {
     label: '// и %',
     code: 'for x in range(10, 16):\n    print(x, "// 4 =", x // 4, "ост =", x % 4)'
+  },
+  {
+    label: 'Теория игр (@lru_cache)',
+    code: 'from functools import lru_cache\n\nT = 30\n@lru_cache(None)\ndef f(s):\n    if s >= T: return 0\n    nxt = [f(s + 1), f(s * 2)]\n    if any(x == 0 for x in nxt): return 1\n    if all(x == 1 for x in nxt): return -1\n    if any(x == -1 for x in nxt): return 2\n    return -2 if all(x in (1, 2) for x in nxt) else 0\n\nprint("L1:", [s for s in range(1, T) if f(s) == -1])\nprint("W2:", [s for s in range(1, T) if f(s) == 2])'
   }
 ];
 
@@ -1776,8 +1780,8 @@ function renderLecturePlayerView() {
     <!-- Interactive Widget: Math SVG Quadratic Plotter OR CS Mini-Python Runner -->
     <section class="widget-box">
       <div class="card-head">
-        <h3 class="card-title">${inf ? '💻 Мини-песочница Python (в браузере)' : '📈 Интерактивный график y = ax² + bx + c'}</h3>
-        <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">0 ₽ · без сервера</span>
+        <h3 class="card-title">${inf ? '💻 Песочница Python 3.12 (ЕГЭ/ОГЭ)' : '📈 Интерактивный график y = ax² + bx + c'}</h3>
+        <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${inf ? 'Python 3.12 · песочница' : '0 ₽ · без сервера'}</span>
       </div>
       ${inf ? `
         <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px">
@@ -1788,7 +1792,7 @@ function renderLecturePlayerView() {
         <textarea id="py-editor" class="py-editor" spellcheck="false">${esc(state.pyCode)}</textarea>
         <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
           <button type="button" class="btn btn-violet btn-sm" data-run-python>▶ Запустить код</button>
-          <span class="xs muted">Поддерживаются: range(), for, if, print(), bin(), int(s, 2), //, %, **</span>
+          <span class="xs muted">Поддерживается полный Python 3.12: def, while, list/dict, itertools, functools, math (лимит 2 сек).</span>
         </div>
         <div class="py-out ${state.pyError ? 'err' : ''}" id="py-out">${esc(state.pyOutput || 'Нажми «Запустить код», чтобы увидеть вывод.')}</div>
       ` : `
@@ -3089,14 +3093,41 @@ document.addEventListener('click', async (e) => {
   if (target.closest('[data-run-python]')) {
     const ed = document.getElementById('py-editor');
     if (ed) state.pyCode = ed.value;
-    try {
-      state.pyOutput = runMiniPython(state.pyCode);
-      state.pyError = false;
-    } catch (err) {
-      state.pyOutput = `Ошибка: ${err.message}`;
-      state.pyError = true;
-    }
     const out = document.getElementById('py-out');
+    if (state.token) {
+      if (out) {
+        out.textContent = 'Выполняем в Python 3.12…';
+        out.classList.remove('err');
+      }
+      try {
+        const res = await api('/api/code/run', {
+          method: 'POST',
+          body: { code: state.pyCode }
+        });
+        const parts = [];
+        if (res.stdout) parts.push(res.stdout.replace(/\s+$/, ''));
+        if (res.stderr) parts.push(res.stderr.replace(/\s+$/, ''));
+        const body = parts.length ? parts.join('\n') : '(вывод пуст)';
+        state.pyOutput = `${body}\n[${res.elapsed_ms ?? 0} мс]`;
+        state.pyError = !res.ok || Boolean(res.stderr);
+      } catch (_err) {
+        try {
+          state.pyOutput = runMiniPython(state.pyCode);
+          state.pyError = false;
+        } catch (err) {
+          state.pyOutput = `Ошибка: ${err.message}`;
+          state.pyError = true;
+        }
+      }
+    } else {
+      try {
+        state.pyOutput = runMiniPython(state.pyCode);
+        state.pyError = false;
+      } catch (err) {
+        state.pyOutput = `Ошибка: ${err.message}`;
+        state.pyError = true;
+      }
+    }
     if (out) {
       out.textContent = state.pyOutput;
       out.classList.toggle('err', state.pyError);
