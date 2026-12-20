@@ -174,7 +174,7 @@ def test_student_learning_flow(client: TestClient):
     assert "predicted_scores" in dash.json()["stats"]
 
     topics = client.get("/api/topics", headers=headers).json()
-    assert len(topics) == 40
+    assert len(topics) == 44
 
     detail = client.get("/api/topics/math-2", headers=headers).json()
     assert len(detail["lecture"]["segments"]) >= 12
@@ -267,11 +267,11 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
 
     ov = client.get("/api/admin/overview", headers=adm_h)
     assert ov.status_code == 200
-    assert ov.json()["tasks_total"] >= 480
+    assert ov.json()["tasks_total"] >= 528
 
     gen = client.post("/api/admin/tasks/generate", headers=adm_h, json={"subject": "math", "count_per_topic": 3})
     assert gen.status_code == 200
-    assert gen.json()["created_count"] >= 60
+    assert gen.json()["created_count"] >= 66
 
     created_id = gen.json()["tasks"][0]["id"]
     patched = client.patch(
@@ -288,8 +288,8 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
     assert len(leads.json()) >= 1
 
 
-def test_all_40_topics_generators_and_lectures():
-    assert len(TOPICS_SEED) == 40
+def test_all_44_topics_generators_and_lectures():
+    assert len(TOPICS_SEED) == 44
     tracks = {(t["subject"], t["exam_type"]) for t in TOPICS_SEED}
     assert tracks == {("math", "ege"), ("inf", "ege"), ("math", "oge"), ("inf", "oge")}
     for track in tracks:
@@ -318,6 +318,8 @@ def test_all_40_topics_generators_and_lectures():
             assert len(segs) >= 12, f"math-1 expected full lecture >= 12 segments, got {len(segs)}"
         if tid in ("math-1", "inf-1", "oge-math-1", "oge-inf-1"):
             assert len(segs) >= 6, f"{tid} intro lecture expected >= 6 segments, got {len(segs)}"
+        if tid in ("math-3", "math-7", "inf-5", "inf-7"):
+            assert len(segs) >= 10, f"{tid} deep lecture expected >= 10 segments, got {len(segs)}"
         for seg in segs:
             for field in ("id", "title", "speech", "formula_or_code", "kind", "widget", "alt_simpler", "alt_example", "faq", "check"):
                 assert field in seg, f"{tid}/{seg.get('id')} missing {field}"
