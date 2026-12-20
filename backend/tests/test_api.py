@@ -5,7 +5,7 @@ from pathlib import Path
 
 TEST_DB_PATH = Path("./test_ege.db")
 os.environ["DATABASE_URL"] = "sqlite:///./test_ege.db"
-os.environ["JWT_SECRET"] = "test-secret-key-for-pytest"
+os.environ["JWT_SECRET"] = "test-secret-key-for-pytest-32bytes-minimum-safe"
 os.environ["ENABLE_DEMO_LOGIN"] = "true"
 os.environ["LLM_BASE_URL"] = ""
 os.environ["LLM_API_KEY"] = ""
@@ -174,7 +174,7 @@ def test_student_learning_flow(client: TestClient):
     assert "predicted_scores" in dash.json()["stats"]
 
     topics = client.get("/api/topics", headers=headers).json()
-    assert len(topics) == 16
+    assert len(topics) == 24
 
     detail = client.get("/api/topics/math-2", headers=headers).json()
     assert len(detail["lecture"]["segments"]) == 3
@@ -267,11 +267,11 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
 
     ov = client.get("/api/admin/overview", headers=adm_h)
     assert ov.status_code == 200
-    assert ov.json()["tasks_total"] >= 192
+    assert ov.json()["tasks_total"] >= 288
 
     gen = client.post("/api/admin/tasks/generate", headers=adm_h, json={"subject": "math", "count_per_topic": 3})
     assert gen.status_code == 200
-    assert gen.json()["created_count"] >= 24
+    assert gen.json()["created_count"] >= 36
 
     created_id = gen.json()["tasks"][0]["id"]
     patched = client.patch(
@@ -288,8 +288,8 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
     assert len(leads.json()) >= 1
 
 
-def test_all_16_topics_generators_and_lectures():
-    assert len(TOPICS_SEED) == 16
+def test_all_24_topics_generators_and_lectures():
+    assert len(TOPICS_SEED) == 24
     tracks = {(t["subject"], t["exam_type"]) for t in TOPICS_SEED}
     assert tracks == {("math", "ege"), ("inf", "ege"), ("math", "oge"), ("inf", "oge")}
     for track in tracks:

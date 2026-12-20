@@ -704,6 +704,11 @@ def generate_task(topic_id: str, difficulty: int, seed: int | None = None) -> di
     extra = EXTRA_GENERATORS.get(topic_id)
     if extra is not None:
         return extra(difficulty, rng)
+    from app.generators_more import MORE_GENERATORS
+
+    more = MORE_GENERATORS.get(topic_id)
+    if more is not None:
+        return more(difficulty, rng)
     raise ValueError(f"Unknown topic_id: {topic_id}")
 
 
