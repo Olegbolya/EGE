@@ -1,0 +1,214 @@
+name: Test and Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run pytest
+        working-directory: backend
+        run: python -m pytest -q
+
+  deploy:
+    name: Deploy to server
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || vars.DEPLOY_HOST || '95.105.7.135' }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER || 'deploy' }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || vars.DEPLOY_PORT || '22' }}
+      LLM_BASE_URL: ${{ vars.LLM_BASE_URL || 'https://api.deepseek.com/v1' }}
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY_DEEPSEEK }}
+      LLM_MODEL: ${{ vars.LLM_MODEL || 'deepseek-chat' }}
+      LLM_FALLBACK_BASE_URL: ${{ vars.LLM_FALLBACK_BASE_URL || 'https://llm.api.cloud.yandex.net/v1' }}
+      LLM_FALLBACK_API_KEY: ${{ secrets.LLM_API_KEY_AI_STUDIO_YANDEX }}
+      LLM_FALLBACK_MODEL: ${{ vars.LLM_FALLBACK_MODEL }}
+      YANDEX_FOLDER_ID: ${{ vars.YANDEX_FOLDER_ID }}
+    steps:
+      - name: Check deploy SSH key
+        id: check
+        run: |
+          if [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "DEPLOY_SSH_KEY не задан — пропуск удалённого деплоя (используйте scripts/deploy.ps1 или добавьте DEPLOY_SSH_KEY в Repository secrets)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+
+      - name: Setup SSH
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$DEPLOY_PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Pack and upload artifacts
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          tar -czf /tmp/ege-site.tgz -C site .
+          tar -czf /tmp/ege-api.tgz --exclude="__pycache__" --exclude="*.pyc" --exclude="*.db" \
+            docker-compose.yml .env.example backend deploy scripts/vps-migrate.sh
+          scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -q /tmp/ege-site.tgz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/ege-site.tgz"
+          scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -q /tmp/ege-api.tgz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/ege-api.tgz"
+
+      - name: Deploy site, sync LLM keys into .env, rebuild API and verify
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          REV="$(git rev-parse --short HEAD)"
+          TS="$(date -u +%Y%m%d-%H%M%S)"
+          ssh -i ~/.ssh/id_deploy -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- "$REV" "$TS" <<'EOF'
+          set -e
+          REV="$1"
+          TS="$2"
+          WEB="/var/www/ege"
+          OPT="/opt/ege"
+
+          mkdir -p ~/backups
+          if [ -d "$WEB" ]; then
+            sudo tar -czf ~/backups/ege-"$TS".tgz -C "$WEB" .
+            sudo chown "$USER" ~/backups/ege-"$TS".tgz
+            ls -1t ~/backups/ege-*.tgz | tail -n +11 | xargs -r rm
+          fi
+
+          sudo rm -rf "${WEB}.new"
+          sudo mkdir -p "${WEB}.new"
+          sudo tar -xzf /tmp/ege-site.tgz -C "${WEB}.new"
+          echo "$REV" | sudo tee "${WEB}.new/version.txt" >/dev/null
+          sudo chown -R root:root "${WEB}.new"
+          sudo find "${WEB}.new" -type d -exec chmod 755 {} +
+          sudo find "${WEB}.new" -type f -exec chmod 644 {} +
+          sudo rm -rf "${WEB}.old"
+          if [ -d "$WEB" ]; then
+            sudo mv "$WEB" "${WEB}.old"
+          fi
+          sudo mv "${WEB}.new" "$WEB"
+          rm -f /tmp/ege-site.tgz
+
+          sudo mkdir -p "$OPT"
+          sudo chown "$USER:$USER" "$OPT"
+          rm -rf "$OPT/backend" "$OPT/deploy" "$OPT/scripts"
+          tar -xzf /tmp/ege-api.tgz -C "$OPT"
+          rm -f /tmp/ege-api.tgz
+          chmod +x "$OPT/scripts/vps-migrate.sh"
+
+          if [ ! -f "$OPT/.env" ]; then
+            PG="$(openssl rand -hex 24)"
+            JWT="$(openssl rand -hex 32)"
+            printf 'POSTGRES_USER=ege\nPOSTGRES_DB=ege\nPOSTGRES_PASSWORD=%s\nDATABASE_URL=postgresql+psycopg://ege:%s@db:5432/ege\nJWT_SECRET=%s\nENABLE_DEMO_LOGIN=true\nLLM_BASE_URL=\nLLM_API_KEY=\nLLM_MODEL=\nLLM_FALLBACK_BASE_URL=\nLLM_FALLBACK_API_KEY=\nLLM_FALLBACK_MODEL=\n' \
+              "$PG" "$PG" "$JWT" > "$OPT/.env"
+            chmod 600 "$OPT/.env"
+            echo "Created initial $OPT/.env"
+          fi
+          EOF
+
+          # Pass LLM settings securely via stdin JSON into a 0600 temp file, then merge into /opt/ege/.env.
+          python3 - <<'PY' | ssh -i ~/.ssh/id_deploy -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" 'umask 077 && cat > /tmp/ege_llm_env.json'
+          import json, os
+          fb_model = os.environ.get("LLM_FALLBACK_MODEL", "").strip()
+          folder_id = os.environ.get("YANDEX_FOLDER_ID", "").strip()
+          if not fb_model and folder_id:
+              fb_model = f"gpt://{folder_id}/yandexgpt-lite/latest"
+          print(json.dumps({
+              "LLM_BASE_URL": os.environ.get("LLM_BASE_URL", "").strip(),
+              "LLM_API_KEY": os.environ.get("LLM_API_KEY", "").strip(),
+              "LLM_MODEL": os.environ.get("LLM_MODEL", "").strip(),
+              "LLM_FALLBACK_BASE_URL": os.environ.get("LLM_FALLBACK_BASE_URL", "").strip(),
+              "LLM_FALLBACK_API_KEY": os.environ.get("LLM_FALLBACK_API_KEY", "").strip(),
+              "LLM_FALLBACK_MODEL": fb_model,
+          }))
+          PY
+
+          ssh -i ~/.ssh/id_deploy -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" python3 - <<'PY'
+          import json, os
+          tmp = "/tmp/ege_llm_env.json"
+          env_path = "/opt/ege/.env"
+          try:
+              with open(tmp, "r", encoding="utf-8") as f:
+                  updates = json.load(f)
+          finally:
+              if os.path.exists(tmp):
+                  os.remove(tmp)
+          with open(env_path, "r", encoding="utf-8") as f:
+              lines = f.read().splitlines()
+          seen = set()
+          out = []
+          for line in lines:
+              if "=" in line and not line.lstrip().startswith("#"):
+                  k = line.split("=", 1)[0].strip()
+                  if k in updates:
+                      out.append(f"{k}={updates[k]}")
+                      seen.add(k)
+                      continue
+              out.append(line)
+          for k, v in updates.items():
+              if k not in seen:
+                  out.append(f"{k}={v}")
+          with open(env_path, "w", encoding="utf-8") as f:
+              f.write("\n".join(out) + "\n")
+          os.chmod(env_path, 0o600)
+          print("Updated LLM keys in /opt/ege/.env (values hidden)")
+          PY
+
+          ssh -i ~/.ssh/id_deploy -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<'EOF'
+          set -e
+          sudo cp /opt/ege/deploy/nginx/ege.conf /etc/nginx/conf.d/ege.conf
+          sudo nginx -t && sudo systemctl reload nginx
+          cd /opt/ege && docker compose up -d --build
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8089/api/health >/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "API failed healthcheck"
+            docker compose logs --tail 60 api
+            exit 1
+          fi
+          docker compose exec -T api python -m pytest -q
+          EOF
+
+      - name: External smoke check
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          REV="$(git rev-parse --short HEAD)"
+          BASE_URL="http://${DEPLOY_HOST}:8088"
+          LIVE_VER="$(curl -sf "${BASE_URL}/version.txt" | tr -d '[:space:]')"
+          echo "version.txt=${LIVE_VER} (expected ${REV})"
+          test "$LIVE_VER" = "$REV"
+          curl -sf "${BASE_URL}/api/health"
+          echo ""
+          STATUS="$(curl -s -o /dev/null -w '%{http_code}' "${BASE_URL}/app/")"
+          echo "/app/ HTTP ${STATUS}"
+          test "$STATUS" = "200"

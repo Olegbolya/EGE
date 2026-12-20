@@ -51,9 +51,26 @@ powershell -File scripts/deploy.ps1 -Rollback   # откат на последн
 Скрипт: упаковывает `site/` → `scp` → бэкап текущей версии → распаковка в `/var/www/ege.new` → подмена каталога → проверка `version.txt`.
 Перезапуск nginx для статики не нужен. При изменении конфига nginx: `ssh bst "sudo nginx -t && sudo systemctl reload nginx"`.
 
+## GitHub Secrets и автодеплой (GitHub Actions)
+Секреты хранятся в **GitHub → Settings → Secrets and variables → Actions → Repository secrets** (ключи никогда не коммитятся):
+- Подключённые ключи LLM:
+  - `LLM_API_KEY_DEEPSEEK` → основной провайдер (`LLM_API_KEY`, по умолчанию `https://api.deepseek.com/v1` / `deepseek-chat`).
+  - `LLM_API_KEY_AI_STUDIO_YANDEX` → резервный провайдер (`LLM_FALLBACK_API_KEY`, по умолчанию `https://llm.api.cloud.yandex.net/v1`).
+- Опционально для удалённого автодеплоя (и автоматического переноса ключей при смене VPS):
+  - `DEPLOY_SSH_KEY` (приватный SSH-ключ деплоя; если не задан, CI прогоняет тесты и пропускает шаг SSH-деплоя);
+  - `DEPLOY_HOST` (по умолчанию `95.105.7.135`), `DEPLOY_USER` (`deploy`), `DEPLOY_PORT` (`22`).
+- Несекретные переменные (**Variables**):
+  - `LLM_BASE_URL`, `LLM_MODEL` — переопределить основной эндпоинт/модель;
+  - `LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_MODEL` — переопределить резерв;
+  - `YANDEX_FOLDER_ID` — если задан и `LLM_FALLBACK_MODEL` пуст, автоматически подставится `gpt://<folder_id>/yandexgpt-lite/latest`.
+
+Workflows:
+- `.github/workflows/deploy.yml` — при `push` в `main` прогоняет `pytest`, а при наличии `DEPLOY_SSH_KEY` деплоит `site/` и `backend/`, безопасно обновляет только `LLM_*` строки в `/opt/ege/.env` (не трогая `POSTGRES_PASSWORD`/`JWT_SECRET`), перезапускает Docker и проверяет `/version.txt`, `/api/health`, `/app/`.
+- `.github/workflows/benchmark-llm.yml` — ручной запуск (`workflow_dispatch`) сравнения провайдеров через `scripts/benchmark_llm.py` с выгрузкой отчёта в Summary и артефакты.
+
 ## Открытые вопросы
 - [ ] Домен + HTTPS (certbot на сервере уже есть) — отложено на этап после обкатки.
 - [x] Где физически находится сервер — г. Уфа, РФ (АО «Уфанет», `AS57128`), требование первичной локализации БД по 152-ФЗ выполнено.
 - [x] Статичность IP `95.105.7.135` — подтверждено Олегом (статический, 2026-12-19).
 - [ ] Переезд с `bst-server` на отдельный российский VPS перед масштабированием (переносимая сборка `docker-compose.yml` + `deploy/nginx/ege.conf` + `scripts/vps-migrate.sh`).
-- [ ] Когда появится бэкенд — перейти на Docker Compose + CI-деплой (GitHub Actions).
+- [x] Переход на Docker Compose + CI-деплой (GitHub Actions: `.github/workflows/deploy.yml`, `.github/workflows/benchmark-llm.yml`; для включения удалённого SSH-шага достаточно добавить `DEPLOY_SSH_KEY`).
