@@ -469,6 +469,7 @@ LECTURES: dict[str, dict[str, Any]] = {
 
 from app.lecture_math1_full import MATH1_FULL_LECTURE
 from app.lectures_extra import EXTRA_LECTURES
+from app.lectures_intro_full import INTRO_FULL_LECTURES
 from app.lectures_kim32 import KIM32_LECTURES
 from app.lectures_kim40 import KIM40_LECTURES
 from app.lectures_more import MORE_LECTURES
@@ -477,6 +478,7 @@ LECTURES.update(EXTRA_LECTURES)
 LECTURES.update(MORE_LECTURES)
 LECTURES.update(KIM32_LECTURES)
 LECTURES.update(KIM40_LECTURES)
+LECTURES.update(INTRO_FULL_LECTURES)
 LECTURES["math-1"] = MATH1_FULL_LECTURE
 
 

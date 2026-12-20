@@ -316,6 +316,8 @@ def test_all_40_topics_generators_and_lectures():
         assert 2 <= len(segs) <= 30, f"{tid}: unexpected segment count {len(segs)}"
         if tid == "math-1":
             assert len(segs) >= 12, f"math-1 expected full lecture >= 12 segments, got {len(segs)}"
+        if tid in ("math-1", "inf-1", "oge-math-1", "oge-inf-1"):
+            assert len(segs) >= 6, f"{tid} intro lecture expected >= 6 segments, got {len(segs)}"
         for seg in segs:
             for field in ("id", "title", "speech", "formula_or_code", "kind", "widget", "alt_simpler", "alt_example", "faq", "check"):
                 assert field in seg, f"{tid}/{seg.get('id')} missing {field}"

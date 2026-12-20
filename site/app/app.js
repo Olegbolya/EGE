@@ -157,6 +157,8 @@ const state = {
   // Informatics widgets
   graphW: { ab: 3, bc: 2, ac: 7, cd: 3, bd: 6 },
   venn: { a: 220, b: 180, ab: 60 },
+  fanoUsed: ['0', '10', '110'],
+  gridShape: { kind: 'tri', a: 6, b: 4, h: 4 },
   // CS widget
   pyCode: DEFAULT_PYTHON_SNIPPETS[0].code,
   pyOutput: '',
@@ -1565,6 +1567,151 @@ function renderVennWidgetSVG(aRaw, bRaw, abRaw) {
   };
 }
 
+// =========================================================================
+// SVG Fano Prefix Tree Widget (for inf-10)
+// =========================================================================
+function _fanoCleanSet(codes) {
+  const out = [];
+  for (const raw of (Array.isArray(codes) ? codes : [])) {
+    const c = String(raw || '').trim();
+    if (!/^[01]{1,3}$/.test(c)) continue;
+    const cleaned = out.filter((x) => !x.startsWith(c) && !c.startsWith(x));
+    cleaned.push(c);
+    out.length = 0;
+    out.push(...cleaned);
+  }
+  return out;
+}
+
+function renderFanoTreeSVG(usedRaw) {
+  const used = _fanoCleanSet(usedRaw);
+  const usedSet = new Set(used);
+  const pos = {
+    '': [190, 26],
+    '0': [100, 82], '1': [280, 82],
+    '00': [54, 144], '01': [146, 144], '10': [234, 144], '11': [326, 144],
+    '000': [30, 206], '001': [78, 206], '010': [122, 206], '011': [170, 206],
+    '100': [210, 206], '101': [258, 206], '110': [302, 206], '111': [350, 206]
+  };
+  const allCodes = Object.keys(pos).filter((k) => k !== '');
+  const isBlocked = (c) => used.some((u) => c.length > u.length && c.startsWith(u));
+  const hasDesc = (c) => used.some((u) => u.length > c.length && u.startsWith(c));
+  const isFreeLeaf = (c) => !usedSet.has(c) && !isBlocked(c) && !hasDesc(c);
+
+  let bestCode = '—';
+  for (const len of [1, 2, 3]) {
+    const found = allCodes.filter((c) => c.length === len && isFreeLeaf(c)).sort()[0];
+    if (found) { bestCode = found; break; }
+  }
+  const kraftNum = used.reduce((acc, c) => acc + (8 >> c.length), 0);
+
+  const edgeSvg = allCodes.map((c) => {
+    const p = c.slice(0, -1);
+    const [x1, y1] = pos[p];
+    const [x2, y2] = pos[c];
+    const dead = isBlocked(c) || isBlocked(p);
+    const bit = c[c.length - 1];
+    const mx = (x1 + x2) / 2 + (bit === '0' ? -7 : 7);
+    const my = (y1 + y2) / 2 - 2;
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${dead ? 'rgba(255,255,255,.16)' : c === bestCode ? '#C5F467' : '#6E7AAE'}" stroke-width="${c === bestCode ? 2.8 : 1.7}" ${dead ? 'stroke-dasharray="3 3"' : ''}/>`
+      + `<text x="${mx}" y="${my}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${dead ? '#5A6385' : '#CFD6F8'}" font-family="monospace">${bit}</text>`;
+  }).join('');
+
+  const nodeSvg = Object.entries(pos).map(([c, [x, y]]) => {
+    if (c === '') {
+      return `<circle cx="${x}" cy="${y}" r="11" fill="#1C2957" stroke="#7EA4FF" stroke-width="2"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">★</text>`;
+    }
+    const u = usedSet.has(c);
+    const b = isBlocked(c);
+    const d = hasDesc(c);
+    const best = c === bestCode;
+    const fill = u ? '#FF6B6B' : best ? '#C5F467' : b ? '#1B223D' : d ? '#1A2B5E' : '#122942';
+    const stroke = u ? '#FFA8A8' : best ? '#C5F467' : b ? 'rgba(255,255,255,.18)' : d ? '#7EA4FF' : '#4DE2B3';
+    const tcol = u ? '#FFFFFF' : best ? '#0B1230' : b ? '#657096' : '#E9ECFF';
+    const r = c.length === 3 ? 13 : 15;
+    return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${best || u ? 2.4 : 1.6}"/>`
+      + `<text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="${c.length === 3 ? 8.5 : 10}" font-weight="800" fill="${tcol}" font-family="monospace">${c}</text>`;
+  }).join('');
+
+  const svg = `<svg viewBox="0 0 380 236" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Двоичное дерево условия Фано">
+    ${edgeSvg}
+    ${nodeSvg}
+  </svg>`;
+  const info = used.length
+    ? `Заняты: ${used.join(', ')} · Сумма Крафта: ${kraftNum}/8 · Мин. свободный код: ${bestCode}`
+    : 'Кодов нет — свободен любой 1-битный код: 0 или 1';
+  return { svg, info, bestCode, used };
+}
+
+// =========================================================================
+// SVG Grid Shape Widget (for oge-math-9, КИМ 18)
+// =========================================================================
+function renderGridShapeSVG(gsRaw) {
+  const kind = ['tri', 'trap', 'rhomb'].includes(gsRaw?.kind) ? gsRaw.kind : 'tri';
+  let a = Math.max(2, Math.min(10, Math.round(Number(gsRaw?.a) || 6)));
+  const b = Math.max(2, Math.min(10, Math.round(Number(gsRaw?.b) || 4)));
+  let h = Math.max(2, Math.min(6, Math.round(Number(gsRaw?.h) || 4)));
+  if (kind === 'rhomb') {
+    if (a % 2 !== 0) a = Math.max(2, a - 1);
+    if (h % 2 !== 0) h = Math.max(2, h - 1);
+  }
+  const cols = 12, rows = 8, cell = 28, ox = 22, oy = 12;
+  const px = (gx) => ox + gx * cell;
+  const py = (gy) => oy + (rows - gy) * cell;
+  const lines = [];
+  for (let x = 0; x <= cols; x++) {
+    lines.push(`<line x1="${px(x)}" y1="${py(0)}" x2="${px(x)}" y2="${py(rows)}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>`);
+  }
+  for (let y = 0; y <= rows; y++) {
+    lines.push(`<line x1="${px(0)}" y1="${py(y)}" x2="${px(cols)}" y2="${py(y)}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>`);
+  }
+
+  let shapeSvg = '';
+  let info = '';
+  let formulaChip = '';
+  if (kind === 'tri') {
+    const xL = Math.floor((cols - a) / 2);
+    const xR = xL + a;
+    const xTop = xL + Math.max(1, Math.floor(a * 0.6));
+    const y0 = 1, y1 = y0 + h;
+    const area = (a * h) / 2;
+    shapeSvg = `<polygon points="${px(xL)},${py(y0)} ${px(xR)},${py(y0)} ${px(xTop)},${py(y1)}" fill="rgba(49,92,255,.30)" stroke="#7EA4FF" stroke-width="2.6" stroke-linejoin="round"/>`
+      + `<line x1="${px(xTop)}" y1="${py(y1)}" x2="${px(xTop)}" y2="${py(y0)}" stroke="#C5F467" stroke-width="2.2" stroke-dasharray="4 3"/>`
+      + `<text x="${px((xL + xR) / 2)}" y="${py(y0) + 17}" text-anchor="middle" font-size="12" font-weight="800" fill="#7EA4FF">a = ${a}</text>`
+      + `<text x="${px(xTop) + 8}" y="${py((y0 + y1) / 2) + 4}" font-size="12" font-weight="800" fill="#C5F467">h = ${h}</text>`;
+    info = `Треугольник: S = (a · h) / 2 = (${a} · ${h}) / 2 = ${area % 1 === 0 ? area : area.toFixed(1)}`;
+    formulaChip = `S = ${area % 1 === 0 ? area : area.toFixed(1)}`;
+  } else if (kind === 'trap') {
+    const y0 = 1, y1 = y0 + h;
+    const axL = Math.floor((cols - a) / 2), axR = axL + a;
+    const bxL = Math.floor((cols - b) / 2), bxR = bxL + b;
+    const area = ((a + b) * h) / 2;
+    shapeSvg = `<polygon points="${px(axL)},${py(y0)} ${px(axR)},${py(y0)} ${px(bxR)},${py(y1)} ${px(bxL)},${py(y1)}" fill="rgba(18,184,134,.28)" stroke="#4DE2B3" stroke-width="2.6" stroke-linejoin="round"/>`
+      + `<line x1="${px(bxL)}" y1="${py(y1)}" x2="${px(bxL)}" y2="${py(y0)}" stroke="#C5F467" stroke-width="2.2" stroke-dasharray="4 3"/>`
+      + `<text x="${px((axL + axR) / 2)}" y="${py(y0) + 17}" text-anchor="middle" font-size="12" font-weight="800" fill="#4DE2B3">a = ${a}</text>`
+      + `<text x="${px((bxL + bxR) / 2)}" y="${py(y1) - 6}" text-anchor="middle" font-size="12" font-weight="800" fill="#4DE2B3">b = ${b}</text>`
+      + `<text x="${px(bxL) - 8}" y="${py((y0 + y1) / 2) + 4}" text-anchor="end" font-size="12" font-weight="800" fill="#C5F467">h = ${h}</text>`;
+    info = `Трапеция: S = (a + b) · h / 2 = (${a} + ${b}) · ${h} / 2 = ${area % 1 === 0 ? area : area.toFixed(1)}`;
+    formulaChip = `S = ${area % 1 === 0 ? area : area.toFixed(1)}`;
+  } else {
+    const cx = cols / 2, cy = rows / 2;
+    const d1 = a, d2 = h;
+    const area = (d1 * d2) / 2;
+    shapeSvg = `<polygon points="${px(cx)},${py(cy + d2 / 2)} ${px(cx + d1 / 2)},${py(cy)} ${px(cx)},${py(cy - d2 / 2)} ${px(cx - d1 / 2)},${py(cy)}" fill="rgba(197,244,103,.20)" stroke="#C5F467" stroke-width="2.6" stroke-linejoin="round"/>`
+      + `<line x1="${px(cx - d1 / 2)}" y1="${py(cy)}" x2="${px(cx + d1 / 2)}" y2="${py(cy)}" stroke="#7EA4FF" stroke-width="2" stroke-dasharray="4 3"/>`
+      + `<line x1="${px(cx)}" y1="${py(cy - d2 / 2)}" x2="${px(cx)}" y2="${py(cy + d2 / 2)}" stroke="#FF9E64" stroke-width="2" stroke-dasharray="4 3"/>`
+      + `<text x="${px(cx + d1 / 4)}" y="${py(cy) - 6}" text-anchor="middle" font-size="12" font-weight="800" fill="#7EA4FF">d₁ = ${d1}</text>`
+      + `<text x="${px(cx) + 8}" y="${py(cy + d2 / 4) + 4}" font-size="12" font-weight="800" fill="#FF9E64">d₂ = ${d2}</text>`;
+    info = `Ромб: S = (d₁ · d₂) / 2 = (${d1} · ${d2}) / 2 = ${area % 1 === 0 ? area : area.toFixed(1)}`;
+    formulaChip = `S = ${area % 1 === 0 ? area : area.toFixed(1)}`;
+  }
+  const svg = `<svg viewBox="0 0 380 248" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Фигура на квадратной решётке 1 на 1">
+    ${lines.join('')}
+    ${shapeSvg}
+  </svg>`;
+  return { svg, info, formulaChip, kind, a, b, h };
+}
+
 // SVG Quadratic Graph Widget (for Math lectures)
 // =========================================================================
 function renderQuadraticSVG(a, b, c) {
@@ -2502,13 +2649,15 @@ function renderLecturePlayerView() {
   const altExample = seg.alt?.example || seg.alt_example || 'Пример: подставь конкретное число и проследи результат — так формула запомнится сразу.';
   const faqs = seg.faq || seg.faqs || [];
   const check = seg.check || seg.mini_check || null;
-  const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
-  const infVisualKind = ['inf-6', 'oge-inf-4'].includes(topic.id) ? 'graph' : topic.id === 'oge-inf-7' ? 'venn' : null;
+  const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : topic.id === 'oge-math-9' ? 'grid' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
+  const infVisualKind = ['inf-6', 'oge-inf-4'].includes(topic.id) ? 'graph' : topic.id === 'oge-inf-7' ? 'venn' : topic.id === 'inf-10' ? 'fano' : null;
   const quad = widgetKind === 'quad' ? renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c) : null;
   const trig = widgetKind === 'trig' ? renderUnitCircleSVG(state.trigDeg) : null;
   const geom = widgetKind === 'geom' ? renderGeometrySVG(state.geom.a, state.geom.b, state.geom.k) : null;
+  const gridS = widgetKind === 'grid' ? renderGridShapeSVG(state.gridShape) : null;
   const graphW = infVisualKind === 'graph' ? renderGraphWidgetSVG(state.graphW) : null;
   const venn = infVisualKind === 'venn' ? renderVennWidgetSVG(state.venn.a, state.venn.b, state.venn.ab) : null;
+  const fano = infVisualKind === 'fano' ? renderFanoTreeSVG(state.fanoUsed) : null;
   const tl = getLectureTimeline();
   const speechText = _segSpeechText(seg);
   const stepIdx = Math.max(0, Math.min(2, Number(state.lectureBoardStep) || 0));
@@ -2733,6 +2882,36 @@ function renderLecturePlayerView() {
           </div>
         </div>
       </section>
+    ` : infVisualKind === 'fano' ? `
+      <section class="widget-box">
+        <div class="card-head">
+          <h3 class="card-title">🌳 Двоичное дерево: условие Фано (ЕГЭ №4)</h3>
+          <span class="chip chip-lime">0 ₽ · без сервера</span>
+        </div>
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="fano-svg-wrap">${fano.svg}</div>
+            <p class="small muted" id="fano-info" style="margin-top:8px;text-align:center">${esc(fano.info)}</p>
+          </div>
+          <div>
+            <div class="chip chip-lime" id="fano-best-chip" style="margin-bottom:12px;font-family:var(--fm);font-size:.92rem">Свободный код: ${esc(fano.bestCode)}</div>
+            <div class="xs muted" style="margin-bottom:6px;font-weight:700">Пресеты из ЕГЭ:</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+              <button type="button" class="btn btn-soft btn-sm" data-fano-preset="0,10,110">0, 10, 110</button>
+              <button type="button" class="btn btn-soft btn-sm" data-fano-preset="00,01,10">00, 01, 10</button>
+              <button type="button" class="btn btn-soft btn-sm" data-fano-preset="1,00,010">1, 00, 010</button>
+              <button type="button" class="btn btn-soft btn-sm" data-fano-preset="0,100,101">0, 100, 101</button>
+            </div>
+            <div class="xs muted" style="margin-bottom:6px;font-weight:700">Занять / освободить узел:</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap" id="fano-toggles">
+              ${['0','1','00','01','10','11','000','001','010','011','100','101','110','111'].map((code) => `
+                <button type="button" class="btn btn-sm ${fano.used.includes(code) ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 8px;font-family:var(--fm);font-size:.78rem" data-fano-toggle="${code}">${code}</button>
+              `).join('')}
+            </div>
+            <p class="xs muted" style="margin-top:10px">Красные узлы заняты, их поддеревья закрыты. Лаймовый узел — самый короткий и минимальный свободный код.</p>
+          </div>
+        </div>
+      </section>
     ` : ''}
 
     <!-- Interactive Widget: topic-aware Math SVG widget OR CS Python 3.12 Sandbox -->
@@ -2743,9 +2922,11 @@ function renderLecturePlayerView() {
             ? '💻 Песочница Python 3.12 (ЕГЭ/ОГЭ)'
             : widgetKind === 'trig'
               ? '🧭 Интерактивная тригонометрическая окружность'
-              : widgetKind === 'geom'
-                ? '📐 Чертёж: Пифагор и масштабирование k² / k³'
-                : '📈 Интерактивный график y = ax² + bx + c'
+              : widgetKind === 'grid'
+                ? '📏 Фигуры на квадратной решётке 1×1 (ОГЭ №18)'
+                : widgetKind === 'geom'
+                  ? '📐 Чертёж: Пифагор и масштабирование k² / k³'
+                  : '📈 Интерактивный график y = ax² + bx + c'
         }</h3>
         <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${inf ? 'Python 3.12 · песочница' : '0 ₽ · без сервера'}</span>
       </div>
@@ -2774,6 +2955,35 @@ function renderLecturePlayerView() {
               <input type="range" min="0" max="360" step="15" value="${state.trigDeg}" data-trig-deg>
             </div>
             <p class="xs muted">Двигай ползунок и смотри, как меняются знаки cos (ось X, оранжевая линия) и sin (ось Y, зелёная линия) в каждой четверти.</p>
+          </div>
+        </div>
+      ` : widgetKind === 'grid' ? `
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="grid-svg-wrap">${gridS.svg}</div>
+            <p class="small muted" id="grid-info" style="margin-top:8px;text-align:center">${esc(gridS.info)}</p>
+          </div>
+          <div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+              <button type="button" class="btn btn-sm ${gridS.kind === 'tri' ? 'btn-primary' : 'btn-ghost'}" data-grid-kind="tri">Треугольник</button>
+              <button type="button" class="btn btn-sm ${gridS.kind === 'trap' ? 'btn-primary' : 'btn-ghost'}" data-grid-kind="trap">Трапеция</button>
+              <button type="button" class="btn btn-sm ${gridS.kind === 'rhomb' ? 'btn-primary' : 'btn-ghost'}" data-grid-kind="rhomb">Ромб</button>
+            </div>
+            <div class="chip chip-lime" id="grid-formula-chip" style="margin-bottom:14px;font-family:var(--fm);font-size:.92rem">${esc(gridS.formulaChip)}</div>
+            <div class="slider-row">
+              <label><span>${gridS.kind === 'rhomb' ? 'Диагональ d₁' : 'Основание a'}</span><span class="mono" id="grid-val-a">${gridS.a}</span></label>
+              <input type="range" min="2" max="10" step="${gridS.kind === 'rhomb' ? 2 : 1}" value="${gridS.a}" data-grid-param="a">
+            </div>
+            ${gridS.kind === 'trap' ? `
+              <div class="slider-row">
+                <label><span>Основание b</span><span class="mono" id="grid-val-b">${gridS.b}</span></label>
+                <input type="range" min="2" max="10" step="1" value="${gridS.b}" data-grid-param="b">
+              </div>
+            ` : ''}
+            <div class="slider-row">
+              <label><span>${gridS.kind === 'rhomb' ? 'Диагональ d₂' : 'Высота h'}</span><span class="mono" id="grid-val-h">${gridS.h}</span></label>
+              <input type="range" min="2" max="6" step="${gridS.kind === 'rhomb' ? 2 : 1}" value="${gridS.h}" data-grid-param="h">
+            </div>
           </div>
         </div>
       ` : widgetKind === 'geom' ? `
@@ -4129,6 +4339,30 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  const fanoPreset = target.closest('[data-fano-preset]');
+  if (fanoPreset) {
+    state.fanoUsed = _fanoCleanSet(fanoPreset.getAttribute('data-fano-preset').split(','));
+    render();
+    return;
+  }
+  const fanoToggle = target.closest('[data-fano-toggle]');
+  if (fanoToggle) {
+    const code = fanoToggle.getAttribute('data-fano-toggle');
+    if (state.fanoUsed.includes(code)) {
+      state.fanoUsed = state.fanoUsed.filter((c) => c !== code);
+    } else {
+      state.fanoUsed = _fanoCleanSet([...state.fanoUsed, code]);
+    }
+    render();
+    return;
+  }
+  const gridKindBtn = target.closest('[data-grid-kind]');
+  if (gridKindBtn) {
+    state.gridShape.kind = gridKindBtn.getAttribute('data-grid-kind') || 'tri';
+    render();
+    return;
+  }
+
   // Python presets & runner
   const pyPreset = target.closest('[data-py-preset]');
   if (pyPreset) {
@@ -4326,6 +4560,20 @@ document.addEventListener('click', async (e) => {
 // Live input events (sliders, bonus cap)
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.matches('[data-grid-param]')) {
+    const k = t.getAttribute('data-grid-param');
+    state.gridShape[k] = Number(t.value) || 2;
+    const gs = renderGridShapeSVG(state.gridShape);
+    const valEl = document.getElementById(`grid-val-${k}`);
+    if (valEl) valEl.textContent = gs[k];
+    const wrap = document.getElementById('grid-svg-wrap');
+    const info = document.getElementById('grid-info');
+    const chip = document.getElementById('grid-formula-chip');
+    if (wrap) wrap.innerHTML = gs.svg;
+    if (info) info.textContent = gs.info;
+    if (chip) chip.textContent = gs.formulaChip;
+    return;
+  }
   if (t.matches('[data-graph-w]')) {
     const k = t.getAttribute('data-graph-w');
     state.graphW[k] = Number(t.value) || 1;
