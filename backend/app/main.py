@@ -1825,7 +1825,7 @@ def tutor_check_part2(
         demo_used = db.scalar(
             select(func.count(AnalyticsEvent.id)).where(
                 AnalyticsEvent.user_id == user.id,
-                AnalyticsEvent.event_name == "part2_demo_check",
+                AnalyticsEvent.event == "part2_demo_check",
             )
         ) or 0
         if demo_used >= 3:
@@ -1850,8 +1850,8 @@ def tutor_check_part2(
             db.add(
                 AnalyticsEvent(
                     user_id=user.id,
-                    event_name="part2_demo_check",
-                    payload={"subject": payload.subject, "kim_number": payload.kim_number},
+                    event="part2_demo_check",
+                    meta={"subject": payload.subject, "kim_number": payload.kim_number},
                 )
             )
         _touch_streak(user)
