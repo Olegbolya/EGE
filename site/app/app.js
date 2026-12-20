@@ -399,7 +399,6 @@ function _attachLipSync(audioEl) {
   } catch {
     // Graceful fallback to CSS talking animation
   }
-    .replace(/'/g, '&#39;');
 }
 
 function fmtMd(str) {
