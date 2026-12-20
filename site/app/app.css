@@ -1,22 +1,22 @@
 /* «без Шпор» — личный кабинет и платформа обкатки */
-@font-face{font-family:'Unbounded';font-style:normal;font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/unbounded@latest/cyrillic-700-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'Unbounded';font-style:normal;font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/unbounded@latest/latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
-@font-face{font-family:'Unbounded';font-style:normal;font-weight:800;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/unbounded@latest/cyrillic-800-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'Unbounded';font-style:normal;font-weight:800;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/unbounded@latest/latin-800-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:400;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/cyrillic-400-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:400;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:500;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/cyrillic-500-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:500;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/latin-500-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:600;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/cyrillic-600-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:600;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/latin-600-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/cyrillic-700-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:800;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/cyrillic-800-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'Manrope';font-style:normal;font-weight:800;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/manrope@latest/latin-800-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/jetbrains-mono@latest/cyrillic-400-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/jetbrains-mono@latest/latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:600;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/jetbrains-mono@latest/cyrillic-600-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:600;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/jetbrains-mono@latest/latin-600-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'Unbounded';font-style:normal;font-weight:700;font-display:swap;src:url(../vendor/fonts/unbounded/cyrillic-700-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Unbounded';font-style:normal;font-weight:700;font-display:swap;src:url(../vendor/fonts/unbounded/latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'Unbounded';font-style:normal;font-weight:800;font-display:swap;src:url(../vendor/fonts/unbounded/cyrillic-800-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Unbounded';font-style:normal;font-weight:800;font-display:swap;src:url(../vendor/fonts/unbounded/latin-800-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:400;font-display:swap;src:url(../vendor/fonts/manrope/cyrillic-400-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:400;font-display:swap;src:url(../vendor/fonts/manrope/latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:500;font-display:swap;src:url(../vendor/fonts/manrope/cyrillic-500-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:500;font-display:swap;src:url(../vendor/fonts/manrope/latin-500-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:600;font-display:swap;src:url(../vendor/fonts/manrope/cyrillic-600-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:600;font-display:swap;src:url(../vendor/fonts/manrope/latin-600-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:700;font-display:swap;src:url(../vendor/fonts/manrope/cyrillic-700-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:700;font-display:swap;src:url(../vendor/fonts/manrope/latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:800;font-display:swap;src:url(../vendor/fonts/manrope/cyrillic-800-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Manrope';font-style:normal;font-weight:800;font-display:swap;src:url(../vendor/fonts/manrope/latin-800-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400;font-display:swap;src:url(../vendor/fonts/jetbrains-mono/cyrillic-400-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400;font-display:swap;src:url(../vendor/fonts/jetbrains-mono/latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:600;font-display:swap;src:url(../vendor/fonts/jetbrains-mono/cyrillic-600-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:600;font-display:swap;src:url(../vendor/fonts/jetbrains-mono/latin-600-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+2116,U+2212}
 
 :root{
   --blue:#315CFF;--blue2:#2447E0;--blue-soft:#E8EDFF;
@@ -618,7 +618,8 @@ code,pre{font-family:var(--fm)}
   .seg-filter{width:100%;justify-content:space-between}
   .seg-filter button{flex:1;padding:6px 8px;text-align:center}
   .auth-hero,.auth-card{padding:20px;border-radius:20px}
-  .assistant-fab{padding:11px 14px;right:12px;bottom:12px}
+  .assistant-fab{width:46px;height:46px;padding:0;justify-content:center;right:12px;bottom:14px}
+  .assistant-fab-dot{top:7px;left:auto;right:7px}
   .assistant-fab-label{display:none}
   .assistant-panel{right:12px;bottom:72px;width:calc(100vw - 24px)}
   .toast-root{top:auto;bottom:76px;right:12px;width:calc(100vw - 24px)}
@@ -745,5 +746,5 @@ code,pre{font-family:var(--fm)}
   .plan-item{flex-wrap:wrap;gap:8px}
   .plan-item .btn{margin-left:auto}
   .card-head{gap:8px}
-  .content{padding-bottom:100px}
+  .content{padding-bottom:112px}
 }

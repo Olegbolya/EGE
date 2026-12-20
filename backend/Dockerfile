@@ -11,6 +11,8 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 
 COPY app ./app
 COPY tests ./tests
+COPY alembic.ini .
+COPY alembic ./alembic
 
 RUN useradd -m -u 10001 appuser && mkdir -p /app/media && chown -R appuser:appuser /app
 

@@ -912,6 +912,37 @@ def test_audit_p0_p1_security_fixes(client: TestClient, monkeypatch):
     assert cd_res.status_code == 403
 
 
+def test_alembic_upgrade_head_on_fresh_sqlite(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine, inspect, text
+
+    backend_root = Path(__file__).resolve().parents[1]
+    db_file = tmp_path / "alembic_test.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+
+    cfg = Config(str(backend_root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_root / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+
+    # First run creates schema and stamps revision; second run confirms idempotency.
+    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "head")
+
+    engine = create_engine(db_url)
+    try:
+        tables = set(inspect(engine).get_table_names())
+        for required in ("alembic_version", "users", "topics", "tasks", "mock_exams", "notifications"):
+            assert required in tables, f"Missing table: {required}"
+        with engine.connect() as conn:
+            ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+        assert ver == "0001_initial_baseline"
+    finally:
+        engine.dispose()
+
+
 
 
 

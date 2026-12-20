@@ -4477,7 +4477,7 @@ function renderTutorTab() {
     </div>
 
     <form id="tutor-form" class="tutor-input">
-      <textarea name="message" rows="1" required placeholder="Напиши вопрос ${esc(mascot.shortName)}… (Enter — отправить)"></textarea>
+      <textarea name="message" rows="1" required placeholder="Вопрос ${esc(mascot.shortName)}… (Enter)"></textarea>
       <button type="button" class="btn btn-lime" data-tutor-send ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
     </form>
   </section>
