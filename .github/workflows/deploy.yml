@@ -76,7 +76,7 @@ jobs:
         run: |
           tar -czf /tmp/ege-site.tgz -C site .
           tar -czf /tmp/ege-api.tgz --exclude="__pycache__" --exclude="*.pyc" --exclude="*.db" \
-            docker-compose.yml .env.example backend deploy scripts/vps-migrate.sh
+            docker-compose.yml backend deploy scripts/vps-migrate.sh
           scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -q /tmp/ege-site.tgz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/ege-site.tgz"
           scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -q /tmp/ege-api.tgz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/ege-api.tgz"
 
