@@ -65,6 +65,7 @@ def _serialize_user(user: User) -> dict[str, Any]:
         "bonus_points": user.bonus_points,
         "streak_days": user.streak_days,
         "diag": user.diag,
+        "route_prefs": user.route_prefs or {},
         "created_at": user.created_at.isoformat(),
     }
 

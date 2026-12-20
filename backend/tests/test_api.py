@@ -944,9 +944,11 @@ def test_alembic_upgrade_head_on_fresh_sqlite(tmp_path):
             "rate_limit_events",
         ):
             assert required in tables, f"Missing table: {required}"
+        user_cols = {c["name"] for c in inspect(engine).get_columns("users")}
+        assert "route_prefs" in user_cols
         with engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert ver == "0002_rate_limit_events"
+        assert ver == "0003_user_route_prefs"
     finally:
         engine.dispose()
 
@@ -973,6 +975,99 @@ def test_persistent_db_rate_limiter(client: TestClient):
     with pytest.raises(HTTPException) as exc_info:
         check_rate_limit(bucket, 2, 60)
     assert exc_info.value.status_code == 429
+
+
+def test_personal_route_and_transition_advice(client: TestClient):
+    import uuid
+    from datetime import date, timedelta
+
+    uniq = uuid.uuid4().hex[:6]
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Ученик Маршрут",
+            "email": f"route_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "student",
+            "grade": 11,
+            "exam_type": "ege",
+            "consent_pdn": True,
+            "consent_parent": True,
+        },
+    )
+    assert reg.status_code == 200
+    h = _auth(reg.json()["token"])
+
+    # 1. Dashboard contains personal_route
+    dash = client.get("/api/dashboard", headers=h)
+    assert dash.status_code == 200
+    route = dash.json()["personal_route"]
+    assert route["enabled"] is True
+    assert route["intensity"] == "normal"
+    assert len(route["today_steps"]) >= 3
+    assert len(route["sequence"]) >= 3
+    assert "Твоя цель" in route["mascot_intro"]
+
+    # 2. Update goal, date (+143 days), and intensity=intense
+    exam_d = (date.today() + timedelta(days=143)).isoformat()
+    pref = client.patch(
+        "/api/route/preferences",
+        headers=h,
+        json={"target_score": 85, "exam_date": exam_d, "intensity": "intense"},
+    )
+    assert pref.status_code == 200
+    r2 = pref.json()["personal_route"]
+    assert r2["target_score"] == 85
+    assert r2["days_left"] == 143
+    assert r2["intensity"] == "intense"
+    assert len(r2["today_steps"]) == 5
+    assert "143 дня" in r2["mascot_intro"]
+
+    # 3. Anti-cheat guard blocks jumping exam_date to tomorrow
+    bad_d = (date.today() + timedelta(days=1)).isoformat()
+    assert client.patch("/api/route/preferences", headers=h, json={"exam_date": bad_d}).status_code == 400
+
+    # 4. Skip & unskip topic
+    first_tid = r2["sequence"][0]["topic_id"]
+    sk = client.post("/api/route/skip", headers=h, json={"topic_id": first_tid, "skip": True})
+    assert sk.status_code == 200
+    assert any(x["topic_id"] == first_tid for x in sk.json()["personal_route"]["skipped_topics"])
+    assert all(x["topic_id"] != first_tid for x in sk.json()["personal_route"]["sequence"])
+
+    unsk = client.post("/api/route/skip", headers=h, json={"topic_id": first_tid, "skip": False})
+    assert unsk.status_code == 200
+    assert all(x["topic_id"] != first_tid for x in unsk.json()["personal_route"]["skipped_topics"])
+
+    # 5. Swap step_practice topic
+    alt_tid = unsk.json()["personal_route"]["available_alternatives"][1]["topic_id"]
+    sw = client.post("/api/route/swap-step", headers=h, json={"step_id": "step_practice", "topic_id": alt_tid})
+    assert sw.status_code == 200
+    prac = next(s for s in sw.json()["personal_route"]["today_steps"] if s["id"] == "step_practice")
+    assert prac["topic_id"] == alt_tid
+
+    # 6. Reorder sequence
+    seq_ids = [x["topic_id"] for x in sw.json()["personal_route"]["sequence"]]
+    reversed_head = [seq_ids[1], seq_ids[0]] + seq_ids[2:]
+    ro = client.post("/api/route/reorder", headers=h, json={"topic_ids": reversed_head})
+    assert ro.status_code == 200
+    assert ro.json()["personal_route"]["sequence"][0]["topic_id"] == seq_ids[1]
+
+    # 7. Disable and re-enable recommendations
+    dis = client.patch("/api/route/preferences", headers=h, json={"enabled": False})
+    assert dis.status_code == 200
+    assert dis.json()["personal_route"]["enabled"] is False
+    assert dis.json()["personal_route"]["today_steps"] == []
+
+    # 8. AI transition confirmation advice
+    adv = client.post("/api/route/transition-advice", headers=h, json={"current_topic_id": "math-1"})
+    assert adv.status_code == 200
+    body = adv.json()
+    assert body["mascot"] == "pifagor"
+    assert "уверен" in body["headline"].lower()
+    assert len(body["science_bullets"]) == 3
+    assert body["current_topic"]["id"] == "math-1"
+    assert body["next_topic"] is not None
+    assert len(body["advice_md"]) >= 40
 
 
 

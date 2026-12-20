@@ -260,3 +260,31 @@ class CodeRunIn(BaseModel):
 class TtsIn(BaseModel):
     text: str = Field(..., min_length=1, max_length=2500)
     mascot: Literal["pifagor", "bayt"] = "pifagor"
+
+
+class RoutePrefsPatchIn(BaseModel):
+    enabled: bool | None = None
+    intensity: Literal["light", "normal", "intense"] | None = None
+    target_score: int | None = Field(default=None, ge=2, le=100)
+    exam_date: str | None = None
+    pinned_order: list[str] | None = None
+    reset_skipped: bool | None = None
+
+
+class RouteSkipIn(BaseModel):
+    topic_id: str = Field(..., min_length=1, max_length=60)
+    skip: bool = True
+
+
+class RouteSwapStepIn(BaseModel):
+    step_id: str = Field(..., min_length=1, max_length=60)
+    topic_id: str = Field(..., min_length=1, max_length=60)
+
+
+class RouteReorderIn(BaseModel):
+    topic_ids: list[str]
+
+
+class RouteTransitionAdviceIn(BaseModel):
+    current_topic_id: str = Field(..., min_length=1, max_length=60)
+    next_topic_id: str | None = None

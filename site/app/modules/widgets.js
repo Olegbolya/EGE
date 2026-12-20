@@ -179,7 +179,7 @@ export function renderVennWidgetSVG(aRaw, bRaw, abRaw) {
 // =========================================================================
 // SVG Fano Prefix Tree Widget (for inf-10)
 // =========================================================================
-function _fanoCleanSet(codes) {
+export function _fanoCleanSet(codes) {
   const out = [];
   for (const raw of (Array.isArray(codes) ? codes : [])) {
     const c = String(raw || '').trim();

@@ -54,6 +54,7 @@ class User(Base):
     last_active_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     diag: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    route_prefs: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 

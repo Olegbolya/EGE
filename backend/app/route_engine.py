@@ -1,0 +1,498 @@
+from __future__ import annotations
+
+import logging
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import desc, select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.helpers import _compute_topic_progress
+from app.llm_gateway import MASCOT_META, ask_mascot
+from app.models import Attempt, MockExam, Task, Topic, User, utcnow
+from app.security import anonymize_text
+
+logger = logging.getLogger(__name__)
+
+INTENSITY_CONFIG: dict[str, dict[str, Any]] = {
+    "light": {
+        "label": "Лёгкий",
+        "target_min": 15,
+        "practice_count": 3,
+        "practice_min": 6,
+    },
+    "normal": {
+        "label": "Обычный",
+        "target_min": 25,
+        "practice_count": 5,
+        "practice_min": 10,
+    },
+    "intense": {
+        "label": "Интенсивный",
+        "target_min": 45,
+        "practice_count": 8,
+        "practice_min": 15,
+    },
+}
+
+
+def _ru_plural(n: int, form1: str, form2: str, form5: str) -> str:
+    n_abs = abs(int(n))
+    if 11 <= (n_abs % 100) <= 14:
+        return form5
+    r = n_abs % 10
+    if r == 1:
+        return form1
+    if 2 <= r <= 4:
+        return form2
+    return form5
+
+
+def normalize_route_prefs(raw: dict[str, Any] | None) -> dict[str, Any]:
+    src = raw if isinstance(raw, dict) else {}
+    intensity = str(src.get("intensity") or "normal").lower()
+    if intensity not in INTENSITY_CONFIG:
+        intensity = "normal"
+    skipped = [str(x) for x in (src.get("skipped_topics") or []) if x]
+    pinned = [str(x) for x in (src.get("pinned_order") or []) if x]
+    custom_raw = src.get("custom_tasks") if isinstance(src.get("custom_tasks"), dict) else {}
+    custom_tasks = {str(k): str(v) for k, v in custom_raw.items() if k and v}
+    return {
+        "enabled": bool(src.get("enabled", True)),
+        "intensity": intensity,
+        "skipped_topics": list(dict.fromkeys(skipped)),
+        "pinned_order": list(dict.fromkeys(pinned)),
+        "custom_tasks": custom_tasks,
+    }
+
+
+def _collect_recent_mistake(db: Session, user_id: int) -> dict[str, Any] | None:
+    since = utcnow() - timedelta(days=14)
+    row = db.execute(
+        select(Attempt, Task, Topic)
+        .join(Task, Attempt.task_id == Task.id)
+        .join(Topic, Task.topic_id == Topic.id)
+        .where(
+            Attempt.user_id == user_id,
+            Attempt.is_correct.is_(False),
+            Attempt.created_at >= since,
+        )
+        .order_by(desc(Attempt.created_at))
+        .limit(1)
+    ).first()
+    if not row:
+        return None
+    attempt, task, topic = row
+    days_ago = (utcnow().date() - attempt.created_at.date()).days
+    return {
+        "task_id": task.id,
+        "topic_id": topic.id,
+        "topic_title": topic.title,
+        "kim_number": topic.kim_number,
+        "subject": topic.subject,
+        "is_yesterday": days_ago == 1,
+        "days_ago": days_ago,
+    }
+
+
+def build_personal_route(
+    db: Session,
+    user: User,
+    summary: dict[str, Any],
+    spaced_list: list[dict[str, Any]],
+) -> dict[str, Any]:
+    prefs = normalize_route_prefs(user.route_prefs)
+    intensity_key = prefs["intensity"]
+    cfg = INTENSITY_CONFIG[intensity_key]
+
+    diag = user.diag if isinstance(user.diag, dict) else None
+    diag_weak_ids = [
+        (w.get("topic_id") if isinstance(w, dict) else str(w))
+        for w in (diag.get("weak_topics") or [])
+        if w
+    ] if diag else []
+    diag_weak_set = set(diag_weak_ids)
+
+    # Weak topics from latest finished mock exams
+    recent_exams = list(
+        db.scalars(
+            select(MockExam)
+            .where(MockExam.user_id == user.id, MockExam.finished_at.is_not(None))
+            .order_by(desc(MockExam.finished_at))
+            .limit(4)
+        )
+    )
+    mock_weak_ids: list[str] = []
+    for ex in recent_exams:
+        for tid in (ex.weak_topic_ids or []):
+            if tid and tid not in mock_weak_ids:
+                mock_weak_ids.append(str(tid))
+    mock_weak_set = set(mock_weak_ids)
+
+    has_diag = bool(diag and diag.get("completed_at"))
+    has_mock = bool(recent_exams)
+    if has_diag and has_mock:
+        source = "diagnostic+mock"
+        source_label = "по результатам диагностики и пробника"
+    elif has_diag:
+        source = "diagnostic"
+        source_label = "по результатам диагностики"
+    elif has_mock:
+        source = "mock_exam"
+        source_label = "по результатам пробника"
+    else:
+        source = "baseline"
+        source_label = "стартовый маршрут по кодификатору ФИПИ"
+
+    due_review_ids = {r["topic_id"] for r in spaced_list if r.get("due_now")}
+    recent_mistake = _collect_recent_mistake(db, user.id)
+
+    exam_type = (user.exam_type or "ege").lower()
+    user_subjects = set(user.subjects or ["math", "inf"])
+    all_progress = list(summary.get("topics_progress") or [])
+    prog_by_id = {tp["topic_id"]: tp for tp in all_progress}
+
+    db_topics = list(db.scalars(select(Topic).order_by(Topic.subject, Topic.order_index)))
+    topic_by_id = {t.id: t for t in db_topics}
+
+    candidate_topics = [
+        t for t in db_topics
+        if (t.exam_type or "").lower() == exam_type and t.subject in user_subjects
+    ]
+    if not candidate_topics:
+        candidate_topics = [t for t in db_topics if (t.exam_type or "").lower() == exam_type]
+    if not candidate_topics:
+        candidate_topics = db_topics
+
+    skipped_set = set(prefs["skipped_topics"])
+    pinned_index = {tid: idx for idx, tid in enumerate(prefs["pinned_order"])}
+
+    def _sort_key(t: Topic) -> tuple[int, int, int, int, int, int, int]:
+        tp = prog_by_id.get(t.id, {})
+        pin_rank = pinned_index.get(t.id, 10_000)
+        is_pinned = 0 if t.id in pinned_index else 1
+        is_weak = 0 if (t.id in mock_weak_set or t.id in diag_weak_set) else 1
+        is_due = 0 if t.id in due_review_ids else 1
+        is_done = 1 if tp.get("test_passed") else 0
+        return (is_pinned, pin_rank, is_weak, is_due, is_done, t.order_index, 0 if t.subject == "math" else 1)
+
+    active_topics = [t for t in candidate_topics if t.id not in skipped_set]
+    active_topics.sort(key=_sort_key)
+
+    skipped_list = [
+        {
+            "topic_id": tid,
+            "title": topic_by_id[tid].title if tid in topic_by_id else tid,
+            "kim_number": topic_by_id[tid].kim_number if tid in topic_by_id else "",
+            "subject": topic_by_id[tid].subject if tid in topic_by_id else "math",
+        }
+        for tid in prefs["skipped_topics"]
+        if tid in topic_by_id
+    ]
+
+    sequence: list[dict[str, Any]] = []
+    first_next_assigned = False
+    for t in active_topics:
+        tp = prog_by_id.get(t.id, {})
+        lec_done = bool(tp.get("lecture_completed"))
+        test_done = bool(tp.get("test_passed"))
+        solved_cnt = int(tp.get("solved_count") or 0)
+        if t.id in mock_weak_set:
+            reason = "Слабая тема по пробнику"
+        elif t.id in diag_weak_set:
+            reason = "Слабая тема по диагностике"
+        elif t.id in due_review_ids:
+            reason = "Интервальное повторение SM-2"
+        elif lec_done and not test_done:
+            reason = "Пора закрепить контрольной"
+        else:
+            reason = "Следующий шаг по КИМ"
+
+        if test_done:
+            st_label = "done"
+        elif lec_done or solved_cnt > 0:
+            st_label = "in_progress"
+        elif not first_next_assigned:
+            st_label = "next"
+            first_next_assigned = True
+        else:
+            st_label = "upcoming"
+
+        sequence.append({
+            "topic_id": t.id,
+            "title": t.title,
+            "subject": t.subject,
+            "exam_type": t.exam_type,
+            "kim_number": t.kim_number,
+            "mascot": t.mascot,
+            "reason": reason,
+            "status": st_label,
+            "lecture_completed": lec_done,
+            "solved_count": solved_cnt,
+            "test_passed": test_done,
+            "estimated_minutes": int(t.estimated_minutes or 20),
+        })
+
+    # Pick topics for today's timed steps
+    def _pick_override(step_id: str, fallback: Topic | None) -> Topic | None:
+        oid = prefs["custom_tasks"].get(step_id)
+        if oid and oid in topic_by_id:
+            return topic_by_id[oid]
+        return fallback
+
+    first_active = active_topics[0] if active_topics else (candidate_topics[0] if candidate_topics else None)
+    second_active = active_topics[1] if len(active_topics) > 1 else first_active
+    due_topic = next((topic_by_id[r["topic_id"]] for r in spaced_list if r.get("due_now") and r["topic_id"] in topic_by_id and r["topic_id"] not in skipped_set), None)
+    weak_topic = next((t for t in active_topics if t.id in mock_weak_set or t.id in diag_weak_set), first_active)
+    check_topic = next((t for t in active_topics if prog_by_id.get(t.id, {}).get("lecture_completed") and not prog_by_id.get(t.id, {}).get("test_passed")), weak_topic or first_active)
+
+    today_steps: list[dict[str, Any]] = []
+    if prefs["enabled"] and first_active:
+        t_rev = _pick_override("step_review", due_topic or first_active)
+        if t_rev:
+            today_steps.append({
+                "id": "step_review",
+                "kind": "review",
+                "icon": "🔁",
+                "topic_id": t_rev.id,
+                "subject": t_rev.subject,
+                "kim_number": t_rev.kim_number,
+                "title": f"Повторить «{t_rev.title}»",
+                "subtitle": "Короткое освежение ключевых формул и ловушек" if due_topic and t_rev.id == due_topic.id else "Быстрый проход по опорным правилам темы",
+                "minutes": 5,
+                "action": "lecture",
+            })
+
+        t_prac = _pick_override("step_practice", weak_topic or first_active)
+        if t_prac:
+            n_tasks = cfg["practice_count"]
+            kim_lbl = f"№ {t_prac.kim_number}" if t_prac.kim_number else t_prac.title
+            t_word = _ru_plural(n_tasks, "задание", "задания", "заданий")
+            today_steps.append({
+                "id": "step_practice",
+                "kind": "practice",
+                "icon": "✍️",
+                "topic_id": t_prac.id,
+                "subject": t_prac.subject,
+                "kim_number": t_prac.kim_number,
+                "title": f"Решить {n_tasks} {t_word} {kim_lbl} ({t_prac.title})",
+                "subtitle": "Целевая практика в банке задач с подсказками",
+                "minutes": cfg["practice_min"],
+                "action": "bank",
+            })
+
+        if intensity_key in ("normal", "intense"):
+            mistake_override = prefs["custom_tasks"].get("step_mistake")
+            if mistake_override and mistake_override in topic_by_id:
+                tm = topic_by_id[mistake_override]
+                today_steps.append({
+                    "id": "step_mistake",
+                    "kind": "mistake",
+                    "icon": "🛠️",
+                    "topic_id": tm.id,
+                    "subject": tm.subject,
+                    "kim_number": tm.kim_number,
+                    "title": f"Разобрать ошибки по теме «{tm.title}»",
+                    "subtitle": "Заменено вручную • точечная тренировка",
+                    "minutes": 5,
+                    "action": "bank",
+                })
+            elif recent_mistake:
+                when_lbl = "вчерашнюю" if recent_mistake["is_yesterday"] else "недавнюю"
+                today_steps.append({
+                    "id": "step_mistake",
+                    "kind": "mistake",
+                    "icon": "🛠️",
+                    "topic_id": recent_mistake["topic_id"],
+                    "subject": recent_mistake["subject"],
+                    "kim_number": recent_mistake["kim_number"],
+                    "title": f"Разобрать {when_lbl} ошибку: «{recent_mistake['topic_title']}»",
+                    "subtitle": f"КИМ № {recent_mistake['kim_number']} • спринт закрытия ошибок",
+                    "minutes": 5,
+                    "action": "sprint",
+                })
+            else:
+                today_steps.append({
+                    "id": "step_mistake",
+                    "kind": "mistake",
+                    "icon": "⚡",
+                    "topic_id": (weak_topic or first_active).id,
+                    "subject": (weak_topic or first_active).subject,
+                    "kim_number": (weak_topic or first_active).kim_number,
+                    "title": "Мини-разминка по слабым местам (Спринт)",
+                    "subtitle": "5 коротких задач для проверки внимательности",
+                    "minutes": 5,
+                    "action": "sprint",
+                })
+
+        t_chk = _pick_override("step_check", check_topic or first_active)
+        if t_chk:
+            today_steps.append({
+                "id": "step_check",
+                "kind": "check",
+                "icon": "✅",
+                "topic_id": t_chk.id,
+                "subject": t_chk.subject,
+                "kim_number": t_chk.kim_number,
+                "title": f"Пройти проверку знаний: «{t_chk.title}»",
+                "subtitle": "Контрольная закрепления темы • +40 бонусов за первый зачёт",
+                "minutes": 5,
+                "action": "test",
+            })
+
+        if intensity_key == "intense":
+            t_next = _pick_override("step_next_lecture", second_active)
+            if t_next:
+                today_steps.append({
+                    "id": "step_next_lecture",
+                    "kind": "lecture",
+                    "icon": "🎬",
+                    "topic_id": t_next.id,
+                    "subject": t_next.subject,
+                    "kim_number": t_next.kim_number,
+                    "title": f"Изучить следующую тему: «{t_next.title}»",
+                    "subtitle": "Интерактивная лекция • интенсивный темп",
+                    "minutes": 15,
+                    "action": "lecture",
+                })
+
+    days_left = max(0, (user.exam_date - date.today()).days) if user.exam_date else None
+    target_score = user.target_score or (5 if exam_type == "oge" else 80)
+
+    if exam_type == "oge":
+        goal_phrase = f"Твоя цель — оценка {target_score}." if target_score <= 5 else f"Твоя цель — {target_score} {_ru_plural(target_score, 'балл', 'балла', 'баллов')}."
+    else:
+        goal_phrase = f"Твоя цель — {target_score} {_ru_plural(target_score, 'балл', 'балла', 'баллов')}."
+
+    if days_left is not None:
+        d_word = _ru_plural(days_left, "день", "дня", "дней")
+        left_verb = "остался" if (days_left % 10 == 1 and days_left % 100 != 11) else "осталось"
+        days_phrase = f"До экзамена {left_verb} {days_left} {d_word}."
+    else:
+        days_phrase = "Укажи дату экзамена в настройках плана, чтобы точно считать дни."
+
+    mascot_intro = (
+        f"{goal_phrase} {days_phrase} Сегодня рекомендую:"
+        if prefs["enabled"]
+        else f"{goal_phrase} {days_phrase} Рекомендации маршрута сейчас отключены."
+    )
+
+    alternatives = [
+        {
+            "topic_id": t.id,
+            "title": t.title,
+            "subject": t.subject,
+            "kim_number": t.kim_number,
+        }
+        for t in candidate_topics
+    ]
+
+    return {
+        "enabled": prefs["enabled"],
+        "intensity": intensity_key,
+        "intensity_label": cfg["label"],
+        "daily_minutes_target": cfg["target_min"],
+        "total_minutes": sum(s["minutes"] for s in today_steps) if prefs["enabled"] else 0,
+        "target_score": target_score,
+        "exam_type": exam_type,
+        "exam_date": user.exam_date.isoformat() if user.exam_date else None,
+        "days_left": days_left,
+        "source": source,
+        "source_label": source_label,
+        "mascot_intro": mascot_intro,
+        "today_steps": today_steps,
+        "sequence": sequence[:12],
+        "skipped_topics": skipped_list,
+        "available_alternatives": alternatives[:30],
+    }
+
+
+def generate_transition_advice(
+    db: Session,
+    user: User,
+    current_topic: Topic,
+    next_topic: Topic | None,
+) -> dict[str, Any]:
+    prog = _compute_topic_progress(db, user.id, current_topic)
+    mascot = "bayt" if current_topic.subject == "inf" else "pifagor"
+    subj_key = "inf" if current_topic.subject == "inf" else "math"
+    mascot_name = MASCOT_META.get(subj_key, {}).get("name", "Кот Пифагор" if mascot == "pifagor" else "Бобёр Байт")
+
+    next_label = f"«{next_topic.title}» (№ {next_topic.kim_number})" if next_topic else "следующему заданию"
+    if not prog["test_passed"]:
+        fallback_advice = (
+            f"Ты уже проделал отличную работу с темой «{current_topic.title}» — лекция и практика дали тебе прочную базу. "
+            f"Но если прямо сейчас без паузы прыгнуть к теме {next_label}, свежие правила могут перемешаться в памяти, "
+            f"и через пару дней часть деталей сотрётся. "
+            f"Я советую сначала закрепить результат короткой контрольной (это займёт около 10 минут) "
+            f"или дать мозгу отдохнуть 10–15 минут — так знания улягутся намного надёжнее."
+        )
+    else:
+        fallback_advice = (
+            f"Ты уверенно закрыл тему «{current_topic.title}» и прошёл проверку — этим правда можно гордиться! "
+            f"Тем не менее резкий переход подряд к {next_label} снижает концентрацию и продуктивность: "
+            f"оперативная память ещё перерабатывает свежие шаблоны решений. "
+            f"Короткая перезагрузка на 10–15 минут (вода, разминка, взгляд в окно) поможет усвоить материал "
+            f"и зайти в новую тему со свежей головой."
+        )
+
+    advice_md = fallback_advice
+    provider = "coach-local"
+
+    if settings.LLM_API_KEY:
+        try:
+            prompt = anonymize_text(
+                f"Ученик только что изучил тему «{current_topic.title}» (решено задач: {prog['solved_count']}, "
+                f"лекция пройдена: {prog['lecture_completed']}, контрольная сдана: {prog['test_passed']}) "
+                f"и хочет сразу перейти к {next_label}. "
+                "Напиши тепло и по-человечески в 3 коротких предложениях, почему резкий переход без закрепления "
+                "или паузы может снизить усвоение знаний и продуктивность, и мягко предложи оптимальный следующий шаг. "
+                "Без шпаргалок, без эмодзи-спама."
+            )
+            res = ask_mascot(
+                subject=subj_key,
+                message=prompt,
+                topic_id=current_topic.id,
+                lite_mode=True,
+            )
+            txt = (res.get("reply") or "").strip()
+            if len(txt) >= 40:
+                advice_md = txt
+                provider = str(res.get("provider") or "llm")
+        except Exception as exc:  # pragma: no cover - defensive fallback
+            logger.warning("transition advice LLM fallback: %s", exc)
+
+    return {
+        "mascot": mascot,
+        "mascot_name": mascot_name,
+        "headline": "Ты уверен, что хочешь сразу перейти к освоению следующего задания?",
+        "subheadline": "Резкий переход без закрепления может снизить усвоение знаний и продуктивность",
+        "advice_md": advice_md,
+        "science_bullets": [
+            "Мозгу нужно 10–15 минут, чтобы перевести новые формулы и приёмы из кратковременной памяти в долговременную.",
+            "Смешивание двух тем подряд создаёт интерференцию — на экзамене шаги решений начинают путаться.",
+            "Короткое закрепление или перерыв сейчас дают до +35% к сохранению материала через неделю.",
+        ],
+        "current_topic": {
+            "id": current_topic.id,
+            "title": current_topic.title,
+            "kim_number": current_topic.kim_number,
+            "subject": current_topic.subject,
+            "lecture_completed": bool(prog["lecture_completed"]),
+            "solved_count": int(prog["solved_count"]),
+            "test_passed": bool(prog["test_passed"]),
+        },
+        "next_topic": (
+            {
+                "id": next_topic.id,
+                "title": next_topic.title,
+                "kim_number": next_topic.kim_number,
+                "subject": next_topic.subject,
+            }
+            if next_topic
+            else None
+        ),
+        "recommended_action": "test" if not prog["test_passed"] else "break",
+        "provider": provider,
+    }

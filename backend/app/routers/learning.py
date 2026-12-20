@@ -89,6 +89,11 @@ from app.schemas import (
     ProfilePatchIn,
     REVIEW_INTERVALS,
     RegisterIn,
+    RoutePrefsPatchIn,
+    RouteReorderIn,
+    RouteSkipIn,
+    RouteSwapStepIn,
+    RouteTransitionAdviceIn,
     SiteAssistantIn,
     SprintSubmitIn,
     TARIFFS,
@@ -97,6 +102,11 @@ from app.schemas import (
     TestSubmitIn,
     TtsIn,
     TutorChatIn,
+)
+from app.route_engine import (
+    build_personal_route,
+    generate_transition_advice,
+    normalize_route_prefs,
 )
 from app.security import (
     check_rate_limit,
@@ -184,6 +194,8 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
                 "priority": is_prio,
             })
 
+    personal_route = build_personal_route(db, user, summary, spaced_list)
+
     return {
         "stats": {
             "solved_total": summary["solved_total"],
@@ -195,6 +207,7 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
             "predicted_scores": summary["predicted_scores"],
         },
         "today_plan": today_plan[:6],
+        "personal_route": personal_route,
         "spaced_reviews": spaced_list,
         "topics_progress": summary["topics_progress"],
         "diagnostic": diag,
@@ -803,3 +816,162 @@ def get_exam_memo(user: User = Depends(get_current_user)):
             },
         ],
     }
+
+
+def _load_route_for_user(db: Session, user: User) -> dict[str, Any]:
+    summary = _build_student_summary(db, user)
+    now = utcnow()
+    reviews = list(
+        db.scalars(
+            select(SpacedReview)
+            .where(SpacedReview.user_id == user.id)
+            .order_by(SpacedReview.next_review_at)
+        )
+    )
+    topic_map = {t.id: t for t in db.scalars(select(Topic))}
+    spaced_list = [
+        {
+            "topic_id": r.topic_id,
+            "title": topic_map[r.topic_id].title if r.topic_id in topic_map else r.topic_id,
+            "subject": topic_map[r.topic_id].subject if r.topic_id in topic_map else "math",
+            "interval_days": r.interval_days,
+            "stage": r.stage,
+            "last_score_pct": r.last_score_pct,
+            "next_review_at": r.next_review_at.isoformat(),
+            "due_now": r.next_review_at <= now,
+        }
+        for r in reviews
+    ]
+    return build_personal_route(db, user, summary, spaced_list)
+
+
+@router.get("/api/route")
+def get_personal_route(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _load_route_for_user(db, user)
+
+
+@router.patch("/api/route/preferences")
+def patch_route_preferences(
+    payload: RoutePrefsPatchIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    prefs = normalize_route_prefs(user.route_prefs)
+    if payload.enabled is not None:
+        prefs["enabled"] = payload.enabled
+    if payload.intensity is not None:
+        prefs["intensity"] = payload.intensity
+    if payload.pinned_order is not None:
+        prefs["pinned_order"] = [str(x) for x in payload.pinned_order if x]
+    if payload.reset_skipped:
+        prefs["skipped_topics"] = []
+    user.route_prefs = dict(prefs)
+
+    if payload.target_score is not None:
+        user.target_score = payload.target_score
+
+    if payload.exam_date is not None:
+        try:
+            new_date = date.fromisoformat(payload.exam_date) if payload.exam_date else None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Некорректный формат exam_date (ожидается YYYY-MM-DD).") from exc
+        if new_date is not None and user.role != "admin":
+            days_left = (new_date - date.today()).days
+            prev_far = (user.exam_date is None) or ((user.exam_date - date.today()).days > 14)
+            if days_left <= 3 and prev_far:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Без шпор! Нельзя перенести дату экзамена на ближайшие 3 дня ради досрочного открытия памятки.",
+                )
+        user.exam_date = new_date
+
+    db.commit()
+    db.refresh(user)
+    return {"user": _serialize_user(user), "personal_route": _load_route_for_user(db, user)}
+
+
+@router.post("/api/route/skip")
+def skip_route_topic(
+    payload: RouteSkipIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not db.get(Topic, payload.topic_id):
+        raise HTTPException(status_code=404, detail="Тема не найдена.")
+    prefs = normalize_route_prefs(user.route_prefs)
+    skipped = list(prefs["skipped_topics"])
+    if payload.skip:
+        if payload.topic_id not in skipped:
+            skipped.append(payload.topic_id)
+    else:
+        skipped = [tid for tid in skipped if tid != payload.topic_id]
+    prefs["skipped_topics"] = skipped
+    user.route_prefs = dict(prefs)
+    db.commit()
+    db.refresh(user)
+    return {"personal_route": _load_route_for_user(db, user)}
+
+
+@router.post("/api/route/swap-step")
+def swap_route_step(
+    payload: RouteSwapStepIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not db.get(Topic, payload.topic_id):
+        raise HTTPException(status_code=404, detail="Тема для замены не найдена.")
+    prefs = normalize_route_prefs(user.route_prefs)
+    custom = dict(prefs["custom_tasks"])
+    custom[payload.step_id] = payload.topic_id
+    prefs["custom_tasks"] = custom
+    user.route_prefs = dict(prefs)
+    db.commit()
+    db.refresh(user)
+    return {"personal_route": _load_route_for_user(db, user)}
+
+
+@router.post("/api/route/reorder")
+def reorder_route(
+    payload: RouteReorderIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    prefs = normalize_route_prefs(user.route_prefs)
+    prefs["pinned_order"] = list(dict.fromkeys(str(x) for x in payload.topic_ids if x))
+    user.route_prefs = dict(prefs)
+    db.commit()
+    db.refresh(user)
+    return {"personal_route": _load_route_for_user(db, user)}
+
+
+@router.post("/api/route/transition-advice")
+def route_transition_advice(
+    payload: RouteTransitionAdviceIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_rate_limit(f"transition_advice:{user.id}", 30, 60)
+    current_topic = db.get(Topic, payload.current_topic_id)
+    if not current_topic:
+        raise HTTPException(status_code=404, detail="Текущая тема не найдена.")
+    next_topic: Topic | None = None
+    if payload.next_topic_id:
+        next_topic = db.get(Topic, payload.next_topic_id)
+    else:
+        route = _load_route_for_user(db, user)
+        for item in route.get("sequence") or []:
+            if item["topic_id"] != current_topic.id and not item.get("test_passed"):
+                next_topic = db.get(Topic, item["topic_id"])
+                break
+        if next_topic is None:
+            next_topic = db.scalar(
+                select(Topic)
+                .where(
+                    Topic.exam_type == current_topic.exam_type,
+                    Topic.subject == current_topic.subject,
+                    Topic.order_index > current_topic.order_index,
+                )
+                .order_by(Topic.order_index)
+                .limit(1)
+            )
+    return generate_transition_advice(db, user, current_topic, next_topic)

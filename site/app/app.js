@@ -7,7 +7,7 @@ import {
 import { runMiniPython } from './modules/mini_python.js';
 import {
   renderUnitCircleSVG, renderGeometrySVG, renderGraphWidgetSVG, renderVennWidgetSVG,
-  renderFanoTreeSVG, renderGridShapeSVG, renderFuncFitSVG, renderQuadraticSVG,
+  renderFanoTreeSVG, _fanoCleanSet, renderGridShapeSVG, renderFuncFitSVG, renderQuadraticSVG,
   renderDerivSVG, renderStereoSVG, renderProbTreeSVG, evalTruthOp,
   renderTruthTableHTML, ROBOT_WALLS, renderRobotGridHTML
 } from './modules/widgets.js';
@@ -163,6 +163,11 @@ const state = {
   examMemo: null,
   part2PhotoB64: null,
   part2PhotoName: '',
+  // Personal route & AI transition guard
+  routeEditOpen: false,
+  routeSwapStepId: null,
+  transitionModal: null,
+  transitionPromptedTopics: {},
   // Control work / test
   activeTest: null,
   testAnswers: {},
@@ -1730,6 +1735,8 @@ function renderTodayTab() {
     </div>
   </div>
 
+  ${renderPersonalRouteCard(d.personal_route)}
+
   <div class="kpi-grid">
     <div class="kpi">
       <span class="kpi-label">Прогноз · Математика</span>
@@ -2383,6 +2390,7 @@ function renderLecturePlayerView() {
             <button type="button" class="btn btn-dark-ghost btn-sm" data-seg-idx="0">↻ Повторить сначала</button>
             <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+25)</button>
             <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9) →</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-request-next-topic="${esc(topic.id)}" style="color:#E9ECFF;border-color:rgba(255,255,255,.25)">Следующая тема →</button>
           </div>
         </div>
       ` : ''}
@@ -2908,6 +2916,7 @@ function renderControlTestView() {
           `).join('')}
         </div>
         ${!passed ? `<button type="button" class="btn btn-primary" style="margin-top:14px" data-start-test="${esc(test.topicId)}">Пройти контрольную снова</button>` : ''}
+        <button type="button" class="btn btn-soft" style="margin-top:14px;margin-left:8px" data-request-next-topic="${esc(test.topicId)}">Перейти к следующей теме маршрута →</button>
       </section>
     </div>`;
   }
@@ -3216,6 +3225,13 @@ function renderBankTab() {
     </div>
     <button type="button" class="btn btn-primary" data-apply-bank-filter>Найти</button>
   </div>
+
+  ${state.bankFilters.topic_id ? `
+    <div class="notice notice-info" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+      <span>Показаны задачи по выбранной теме маршрута.</span>
+      <button type="button" class="btn btn-soft btn-sm" data-request-next-topic="${esc(state.bankFilters.topic_id)}">Перейти к следующей теме →</button>
+    </div>
+  ` : ''}
 
   ${tasks.length ? tasks.map((task) => {
     const hints = state.bankHints[task.id] || [];
@@ -3936,6 +3952,229 @@ function renderAdminTab() {
   </section>`;
 }
 
+function renderPersonalRouteCard(route) {
+  if (!route) return '';
+  if (!route.enabled) {
+    return `
+    <section class="card route-card disabled" style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div>
+        <b>🧭 Рекомендации маршрута отключены</b>
+        <div class="xs muted">Вы занимаетесь в свободном режиме. Можно вернуть персональный план в любой момент.</div>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" data-route-toggle="on">Включить рекомендации</button>
+    </section>`;
+  }
+
+  const steps = route.today_steps || [];
+  const seq = route.sequence || [];
+  const skipped = route.skipped_topics || [];
+  const alts = route.available_alternatives || [];
+  const goalLbl = route.exam_type === 'oge' && Number(route.target_score) <= 5
+    ? `Оценка ${route.target_score}`
+    : `${route.target_score} баллов`;
+
+  return `
+  <section class="card route-card" id="personal-route-card">
+    <div class="card-head" style="align-items:flex-start;gap:12px">
+      <div>
+        <div class="route-meta-pills">
+          <span class="chip chip-blue">🧭 Персональный маршрут</span>
+          <span class="chip chip-lime">🎯 Цель — ${esc(goalLbl)}</span>
+          ${route.days_left !== null && route.days_left !== undefined
+            ? `<span class="chip chip-amber">⏳ До экзамена: ${route.days_left} дн.</span>`
+            : `<button type="button" class="chip" data-route-edit-toggle style="cursor:pointer">📅 Указать дату экзамена</button>`}
+          <span class="chip chip-violet">⚡ ${esc(route.intensity_label || 'Обычный')} · ~${route.total_minutes || 0} мин</span>
+        </div>
+        <h3 class="card-title" style="margin-top:10px">${esc(route.mascot_intro || 'Сегодня рекомендую:')}</h3>
+        <span class="xs muted">Сформировано ИИ ${esc(route.source_label || 'по кодификатору ФИПИ')}</span>
+      </div>
+      <button type="button" class="btn ${state.routeEditOpen ? 'btn-primary' : 'btn-soft'} btn-sm" data-route-edit-toggle>
+        ${state.routeEditOpen ? 'Готово' : '⚙️ Настроить план'}
+      </button>
+    </div>
+
+    ${state.routeEditOpen ? `
+      <div class="route-editor">
+        <div class="route-editor-grid">
+          <form id="route-goal-form" class="route-editor-box">
+            <div class="xs" style="font-weight:800;margin-bottom:8px">Цель и дата экзамена</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+              <label class="xs muted" style="display:flex;flex-direction:column;gap:4px">
+                Цель (${route.exam_type === 'oge' ? '2–5 или баллы' : 'баллы ЕГЭ'})
+                <input type="number" name="target_score" min="2" max="100" value="${esc(route.target_score || 80)}" class="route-inp" style="width:110px">
+              </label>
+              <label class="xs muted" style="display:flex;flex-direction:column;gap:4px">
+                Дата экзамена
+                <input type="date" name="exam_date" value="${esc(route.exam_date || '')}" class="route-inp">
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+            </div>
+          </form>
+
+          <div class="route-editor-box">
+            <div class="xs" style="font-weight:800;margin-bottom:8px">Интенсивность занятий</div>
+            <div class="seg-filter" style="flex-wrap:wrap">
+              <button type="button" class="${route.intensity === 'light' ? 'on' : ''}" data-route-intensity="light">Лёгкий · 15м</button>
+              <button type="button" class="${route.intensity === 'normal' ? 'on' : ''}" data-route-intensity="normal">Обычный · 25м</button>
+              <button type="button" class="${route.intensity === 'intense' ? 'on' : ''}" data-route-intensity="intense">Интенсив · 45м</button>
+            </div>
+            <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-ghost btn-sm" data-route-toggle="off">Отключить рекомендации</button>
+            </div>
+          </div>
+        </div>
+
+        ${skipped.length ? `
+          <div style="margin-top:10px">
+            <div class="xs muted" style="font-weight:800;margin-bottom:6px">Пропущенные темы (${skipped.length}):</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${skipped.map((sk) => `
+                <button type="button" class="chip" data-route-unskip="${esc(sk.topic_id)}" style="cursor:pointer">↩ ${esc(sk.title)}</button>
+              `).join('')}
+              <button type="button" class="btn btn-ghost btn-sm" data-route-reset-skipped>Вернуть все</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    ` : ''}
+
+    <div class="route-steps-list">
+      ${steps.map((st) => `
+        <div class="route-step">
+          <div class="route-step-main">
+            <span class="route-step-ic">${st.icon || '▸'}</span>
+            <div class="route-step-body">
+              <b>${esc(st.title)} <span class="route-min">— ${st.minutes} мин</span></b>
+              <span class="xs muted">${esc(st.subtitle || '')}</span>
+            </div>
+          </div>
+          <div class="route-step-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-route-run-step="${esc(st.id)}" data-route-action="${esc(st.action)}" data-route-topic="${esc(st.topic_id)}">Начать</button>
+            <button type="button" class="btn btn-soft btn-sm" data-route-swap-open="${esc(st.id)}">Другое задание</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-route-skip="${esc(st.topic_id)}" title="Пропустить эту тему">Пропустить</button>
+          </div>
+          ${state.routeSwapStepId === st.id ? `
+            <form class="route-swap-form" data-route-swap-form="${esc(st.id)}">
+              <select name="topic_id" class="route-inp" style="flex:1;min-width:180px">
+                ${alts.map((a) => `<option value="${esc(a.topic_id)}" ${a.topic_id === st.topic_id ? 'selected' : ''}>${esc(a.title)} (№ ${esc(a.kim_number || '—')})</option>`).join('')}
+              </select>
+              <button type="submit" class="btn btn-lime btn-sm">Заменить</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-route-swap-cancel>Отмена</button>
+            </form>
+          ` : ''}
+        </div>
+      `).join('')}
+    </div>
+
+    ${seq.length ? `
+      <details class="route-seq-details" ${state.routeEditOpen ? 'open' : ''}>
+        <summary class="small" style="cursor:pointer;font-weight:800;color:var(--ink)">Последовательность тем маршрута (${seq.length})</summary>
+        <div class="route-seq">
+          ${seq.slice(0, 8).map((item, idx) => `
+            <div class="route-seq-item ${esc(item.status)}">
+              <span class="route-seq-num">${item.status === 'done' ? '✓' : idx + 1}</span>
+              <div class="route-seq-body">
+                <b>${esc(item.title)} <span class="xs muted">· № ${esc(item.kim_number || '—')}</span></b>
+                <span class="xs muted">${esc(item.reason)}</span>
+              </div>
+              <div class="route-seq-acts">
+                ${state.routeEditOpen ? `
+                  <button type="button" class="btn btn-ghost btn-sm" data-route-move="up" data-route-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="Поднять выше">↑</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-route-move="down" data-route-idx="${idx}" ${idx === Math.min(seq.length, 8) - 1 ? 'disabled' : ''} title="Опустить ниже">↓</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-route-skip="${esc(item.topic_id)}" title="Пропустить">✕</button>
+                ` : `
+                  <button type="button" class="btn btn-soft btn-sm" data-open-topic="${esc(item.topic_id)}">Открыть</button>
+                `}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </details>
+    ` : ''}
+  </section>`;
+}
+
+function renderTransitionModal() {
+  const m = state.transitionModal;
+  if (!m) return '';
+  const data = m.data;
+  const mascot = data?.mascot || (isInf(state.activeTopic?.subject) ? 'bayt' : 'pifagor');
+  const nextTopic = data?.next_topic;
+  const curTopic = data?.current_topic;
+
+  return `
+  <div class="modal-backdrop" id="transition-modal-backdrop">
+    <div class="transition-modal" role="dialog" aria-modal="true" aria-labelledby="tm-title">
+      <button type="button" class="tm-close" data-transition-close aria-label="Закрыть">✕</button>
+      <div class="tm-head">
+        ${mascotSVG(mascot, 'strict', 72)}
+        <div>
+          <span class="chip chip-amber">🧠 Совет ИИ-репетитора</span>
+          <h3 id="tm-title" style="font-family:var(--fd);font-size:1.12rem;margin-top:8px;line-height:1.3">
+            ${esc(data?.headline || 'Ты уверен, что хочешь сразу перейти к освоению следующего задания?')}
+          </h3>
+          <p class="xs muted" style="margin-top:4px">${esc(data?.subheadline || 'Резкий переход без закрепления может снизить усвоение знаний и продуктивность.')}</p>
+        </div>
+      </div>
+
+      ${m.loading ? `
+        <div class="notice notice-info" style="margin:14px 0"><span>${mascot === 'bayt' ? 'Бобёр Байт' : 'Кот Пифагор'} анализирует твой прогресс по теме…</span></div>
+      ` : `
+        ${curTopic ? `
+          <div class="tm-pills">
+            <span class="chip ${curTopic.lecture_completed ? 'chip-teal' : ''}">${curTopic.lecture_completed ? '✓ Лекция пройдена' : '○ Лекция в процессе'}</span>
+            <span class="chip ${curTopic.solved_count > 0 ? 'chip-blue' : ''}">Решено задач: ${curTopic.solved_count}</span>
+            <span class="chip ${curTopic.test_passed ? 'chip-lime' : 'chip-amber'}">${curTopic.test_passed ? '✓ Контрольная сдана' : '○ Контрольная ещё не сдана'}</span>
+          </div>
+        ` : ''}
+
+        <div class="tm-advice">${fmtMd(data?.advice_md || '')}</div>
+
+        ${(data?.science_bullets || []).length ? `
+          <ul class="tm-bullets">
+            ${data.science_bullets.map((b) => `<li>${esc(b)}</li>`).join('')}
+          </ul>
+        ` : ''}
+
+        <div class="tm-actions">
+          <button type="button" class="btn btn-primary" data-transition-reinforce="${esc(m.currentTopicId)}" data-transition-rec="${esc(data?.recommended_action || 'test')}">
+            ${curTopic && !curTopic.test_passed ? 'Закрепить контрольной (10 мин)' : 'Сделать паузу и открыть маршрут'}
+          </button>
+          <button type="button" class="btn btn-soft" data-transition-close-home>К маршруту на сегодня</button>
+          ${nextTopic ? `
+            <button type="button" class="btn btn-ghost" data-transition-confirm="${esc(nextTopic.id)}">
+              Всё равно перейти к «${esc(nextTopic.title)}» →
+            </button>
+          ` : `
+            <button type="button" class="btn btn-ghost" data-transition-close>Остаться здесь</button>
+          `}
+        </div>
+      `}
+    </div>
+  </div>`;
+}
+
+async function openTransitionGuard(currentTopicId, nextTopicId = null) {
+  if (!currentTopicId) return;
+  state.transitionModal = { loading: true, data: null, currentTopicId, nextTopicId };
+  render();
+  try {
+    const data = await api('/api/route/transition-advice', {
+      method: 'POST',
+      body: { current_topic_id: currentTopicId, next_topic_id: nextTopicId },
+    });
+    if (state.transitionModal && state.transitionModal.currentTopicId === currentTopicId) {
+      state.transitionModal.loading = false;
+      state.transitionModal.data = data;
+      render();
+    }
+  } catch (err) {
+    state.transitionModal = null;
+    toast(err.message || 'Не удалось получить рекомендацию репетитора', 'error');
+    render();
+  }
+}
+
 // =========================================================================
 // Main Render
 // =========================================================================
@@ -3960,7 +4199,7 @@ function render() {
       case 'admin': view = renderAdminTab(); break;
       default: view = renderTodayTab();
     }
-    root.innerHTML = renderShell(view);
+    root.innerHTML = renderShell(view) + renderTransitionModal();
     if (state.tab === 'tutor') {
       const box = document.getElementById('tutor-msgs');
       if (box) box.scrollTop = box.scrollHeight;
@@ -4247,6 +4486,188 @@ document.addEventListener('click', async (e) => {
     state.part2PhotoB64 = null;
     state.part2PhotoName = '';
     render();
+    return;
+  }
+
+  // Personal route controls
+  if (target.closest('[data-route-edit-toggle]')) {
+    state.routeEditOpen = !state.routeEditOpen;
+    state.routeSwapStepId = null;
+    render();
+    return;
+  }
+  const routeToggle = target.closest('[data-route-toggle]');
+  if (routeToggle) {
+    const enable = routeToggle.getAttribute('data-route-toggle') === 'on';
+    try {
+      const res = await api('/api/route/preferences', { method: 'PATCH', body: { enabled: enable } });
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      if (res.user) state.user = res.user;
+      toast(enable ? 'Рекомендации маршрута включены' : 'Рекомендации маршрута отключены', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось обновить настройки маршрута', 'error');
+    }
+    return;
+  }
+  const routeInt = target.closest('[data-route-intensity]');
+  if (routeInt) {
+    const intensity = routeInt.getAttribute('data-route-intensity');
+    try {
+      const res = await api('/api/route/preferences', { method: 'PATCH', body: { intensity } });
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      if (res.user) state.user = res.user;
+      toast(`Интенсивность изменена: ${res.personal_route?.intensity_label || intensity}`, 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось изменить интенсивность', 'error');
+    }
+    return;
+  }
+  const routeSkip = target.closest('[data-route-skip]');
+  if (routeSkip) {
+    const topicId = routeSkip.getAttribute('data-route-skip');
+    try {
+      const res = await api('/api/route/skip', { method: 'POST', body: { topic_id: topicId, skip: true } });
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      toast('Тема пропущена и убрана из маршрута', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось пропустить тему', 'error');
+    }
+    return;
+  }
+  const routeUnskip = target.closest('[data-route-unskip]');
+  if (routeUnskip) {
+    const topicId = routeUnskip.getAttribute('data-route-unskip');
+    try {
+      const res = await api('/api/route/skip', { method: 'POST', body: { topic_id: topicId, skip: false } });
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      toast('Тема возвращена в маршрут', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось вернуть тему', 'error');
+    }
+    return;
+  }
+  if (target.closest('[data-route-reset-skipped]')) {
+    try {
+      const res = await api('/api/route/preferences', { method: 'PATCH', body: { reset_skipped: true } });
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      toast('Все пропущенные темы возвращены', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось вернуть темы', 'error');
+    }
+    return;
+  }
+  const routeSwapOpen = target.closest('[data-route-swap-open]');
+  if (routeSwapOpen) {
+    const sid = routeSwapOpen.getAttribute('data-route-swap-open');
+    state.routeSwapStepId = state.routeSwapStepId === sid ? null : sid;
+    render();
+    return;
+  }
+  if (target.closest('[data-route-swap-cancel]')) {
+    state.routeSwapStepId = null;
+    render();
+    return;
+  }
+  const routeMove = target.closest('[data-route-move]');
+  if (routeMove) {
+    const dir = routeMove.getAttribute('data-route-move');
+    const idx = Number(routeMove.getAttribute('data-route-idx'));
+    const seq = (state.dashboard?.personal_route?.sequence || []).map((x) => x.topic_id);
+    const swapWith = dir === 'up' ? idx - 1 : idx + 1;
+    if (swapWith >= 0 && swapWith < seq.length) {
+      [seq[idx], seq[swapWith]] = [seq[swapWith], seq[idx]];
+      try {
+        const res = await api('/api/route/reorder', { method: 'POST', body: { topic_ids: seq } });
+        if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+        render();
+      } catch (err) {
+        toast(err.message || 'Не удалось изменить порядок тем', 'error');
+      }
+    }
+    return;
+  }
+  const routeRun = target.closest('[data-route-run-step]');
+  if (routeRun) {
+    const act = routeRun.getAttribute('data-route-action');
+    const tid = routeRun.getAttribute('data-route-topic');
+    if (act === 'lecture' && tid) {
+      await openTopicLecture(tid);
+    } else if (act === 'test' && tid) {
+      await startTopicTest(tid);
+    } else if (act === 'bank' && tid) {
+      state.bankFilters.topic_id = tid;
+      state.bankFilters.exam_type = '';
+      state.bankFilters.subject = '';
+      state.tab = 'bank';
+      render();
+      await loadCurrentTabData();
+    } else if (act === 'sprint') {
+      state.sprintLoading = true;
+      state.sprintResult = null;
+      state.sprintAnswers = {};
+      render();
+      try {
+        state.activeSprint = await api('/api/sprint/start', { method: 'POST', body: {} });
+      } catch (err) {
+        toast(err.message || 'Не удалось собрать спринт', 'error');
+      } finally {
+        state.sprintLoading = false;
+        render();
+      }
+    }
+    return;
+  }
+
+  // AI Transition Guard Modal controls
+  const reqNext = target.closest('[data-request-next-topic]');
+  if (reqNext) {
+    await openTransitionGuard(reqNext.getAttribute('data-request-next-topic'));
+    return;
+  }
+  if (target.closest('[data-transition-close]') || (target.id === 'transition-modal-backdrop')) {
+    state.transitionModal = null;
+    render();
+    return;
+  }
+  if (target.closest('[data-transition-close-home]')) {
+    state.transitionModal = null;
+    state.activeTopic = null;
+    state.activeTest = null;
+    state.testResult = null;
+    state.tab = 'today';
+    render();
+    await loadCurrentTabData();
+    return;
+  }
+  const tmReinforce = target.closest('[data-transition-reinforce]');
+  if (tmReinforce) {
+    const tid = tmReinforce.getAttribute('data-transition-reinforce');
+    const rec = tmReinforce.getAttribute('data-transition-rec');
+    state.transitionModal = null;
+    if (rec === 'test' && tid) {
+      await startTopicTest(tid);
+    } else {
+      state.activeTopic = null;
+      state.activeTest = null;
+      state.testResult = null;
+      state.tab = 'today';
+      render();
+      await loadCurrentTabData();
+    }
+    return;
+  }
+  const tmConfirm = target.closest('[data-transition-confirm]');
+  if (tmConfirm) {
+    const nextTid = tmConfirm.getAttribute('data-transition-confirm');
+    state.transitionModal = null;
+    state.activeTest = null;
+    state.testResult = null;
+    await openTopicLecture(nextTid);
     return;
   }
 
@@ -4620,7 +5041,13 @@ document.addEventListener('click', async (e) => {
       if (state.dashboard?.stats && res.bonus_awarded) {
         state.dashboard.stats.bonus_points = (Number(state.dashboard.stats.bonus_points) || 0) + Number(res.bonus_awarded);
       }
+      const tp = (state.dashboard?.topics_progress || []).find((x) => x.topic_id === tid);
+      if (tp) tp.lecture_completed = true;
       render();
+      if (tp && Number(tp.solved_count || 0) >= 1 && !state.transitionPromptedTopics[tid]) {
+        state.transitionPromptedTopics[tid] = true;
+        openTransitionGuard(tid);
+      }
     } catch (err) {
       toast(err.message || 'Не удалось отметить завершение лекции', 'error');
     }
@@ -5229,6 +5656,16 @@ document.addEventListener('submit', async (e) => {
         msg: res.feedback || res.message || (ok ? '✅ Верно! Отличная работа.' : '❌ Пока не сходится — попробуй подсказку.')
       };
       render();
+      if (ok) {
+        const taskObj = (state.bankTasks || []).find((x) => String(x.id) === String(tid));
+        const topicId = taskObj?.topic_id || state.bankFilters.topic_id;
+        const tp = topicId ? (state.dashboard?.topics_progress || []).find((x) => x.topic_id === topicId) : null;
+        if (tp) tp.solved_count = Number(tp.solved_count || 0) + 1;
+        if (topicId && tp?.lecture_completed && !state.transitionPromptedTopics[topicId]) {
+          state.transitionPromptedTopics[topicId] = true;
+          openTransitionGuard(topicId);
+        }
+      }
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -5355,6 +5792,49 @@ document.addEventListener('submit', async (e) => {
       toast(`Спасибо за отзыв (#${res.ticket_number})!`, 'success');
     } catch (err) {
       toast(err.message || 'Не удалось отправить отзыв', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'route-goal-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const targetScore = Number(fd.get('target_score') || 80);
+    const examDateRaw = String(fd.get('exam_date') || '').trim();
+    try {
+      const res = await api('/api/route/preferences', {
+        method: 'PATCH',
+        body: {
+          target_score: targetScore,
+          exam_date: examDateRaw || null
+        }
+      });
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      if (res.user) state.user = res.user;
+      toast('Цель и дата экзамена сохранены', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось сохранить цель', 'error');
+    }
+    return;
+  }
+
+  if (form.matches('[data-route-swap-form]')) {
+    e.preventDefault();
+    const stepId = form.getAttribute('data-route-swap-form');
+    const topicId = String(new FormData(form).get('topic_id') || '').trim();
+    if (!topicId) return;
+    try {
+      const res = await api('/api/route/swap-step', {
+        method: 'POST',
+        body: { step_id: stepId, topic_id: topicId }
+      });
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      state.routeSwapStepId = null;
+      toast('Задание в маршруте заменено', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось заменить задание', 'error');
     }
     return;
   }
