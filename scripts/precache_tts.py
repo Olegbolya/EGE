@@ -75,7 +75,7 @@ def _collect_segments(
 def _warm_remote(base_url: str, items: list[tuple[str, str, str, str]]) -> int:
     base = base_url.rstrip("/")
     login_url = f"{base}/api/auth/demo-login"
-    status, _, body = _http_json(login_url, {"role": "student"}, timeout=20)
+    status, _, body = _http_json(login_url, {"role": "admin"}, timeout=20)
     if status != 200:
         print(f"[ERR] demo-login -> HTTP {status}: {body.decode('utf-8', 'replace')}", file=sys.stderr)
         return 1

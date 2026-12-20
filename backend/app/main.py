@@ -3565,7 +3565,8 @@ def tts_synthesize(
     payload: TtsIn,
     _current_user: User = Depends(get_current_user),
 ):
-    check_rate_limit(f"tts:{_current_user.id}", 90, 60)
+    if _current_user.role != "admin":
+        check_rate_limit(f"tts:{_current_user.id}", 90, 60)
     try:
         audio, media_type, hit, voice = synthesize_speech(payload.text, payload.mascot)
     except (RuntimeError, httpx.HTTPError) as exc:
