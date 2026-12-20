@@ -2061,9 +2061,16 @@ def get_gamification(user: User = Depends(get_current_user), db: Session = Depen
         return cur_c, tgt, round(cur_c / max(1, tgt) * 100)
 
     ach_items = []
+    auto_unlocked = False
     for a in all_ach:
         unlocked = a.id in unlocked_rows
         pc, pt, pp = _ach_progress(a.code, unlocked)
+        if not unlocked and pc >= pt and pt > 0:
+            if _unlock_achievement(db, user.id, a.code):
+                unlocked = True
+                unlocked_rows[a.id] = utcnow()
+                pp = 100
+                auto_unlocked = True
         ach_items.append({
             "code": a.code,
             "title": a.title,
@@ -2075,6 +2082,8 @@ def get_gamification(user: User = Depends(get_current_user), db: Session = Depen
             "progress_target": pt,
             "progress_pct": pp,
         })
+    if auto_unlocked:
+        db.commit()
 
     return {
         "bonus_points": user.bonus_points,

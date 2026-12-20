@@ -2337,7 +2337,7 @@ function renderParentDynamicsSVG(weeks) {
   const W = 420;
   const H = 148;
   const padL = 32;
-  const padR = 16;
+  const padR = 38;
   const padT = 16;
   const padB = 34;
   const plotW = W - padL - padR;
@@ -4915,7 +4915,7 @@ function renderParentTab() {
           <div class="notice notice-ok" style="margin-bottom:12px;display:flex;flex-direction:column;gap:8px">
             <span class="small"><b>Еженедельный отчёт на сайте:</b> ${esc(wrText)}</span>
             ${wr ? `
-              <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0">
+              <div class="kpi-grid parent-wr-kpis" style="grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0">
                 <div class="kpi" style="box-shadow:none;background:var(--sur);padding:6px 8px">
                   <span class="xs muted">Попыток</span>
                   <b class="small">${wr.attempts ?? 0}</b>
