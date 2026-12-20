@@ -2390,7 +2390,7 @@ function renderLecturePlayerView() {
             <button type="button" class="btn btn-dark-ghost btn-sm" data-seg-idx="0">↻ Повторить сначала</button>
             <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+25)</button>
             <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9) →</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-request-next-topic="${esc(topic.id)}" style="color:#E9ECFF;border-color:rgba(255,255,255,.25)">Следующая тема →</button>
+            <button type="button" class="btn btn-soft btn-sm" data-request-next-topic="${esc(topic.id)}">Следующая тема →</button>
           </div>
         </div>
       ` : ''}
@@ -3969,9 +3969,15 @@ function renderPersonalRouteCard(route) {
   const seq = route.sequence || [];
   const skipped = route.skipped_topics || [];
   const alts = route.available_alternatives || [];
+  const _ruPts = (n) => {
+    const a = Math.abs(Math.floor(Number(n) || 0));
+    if (a % 100 >= 11 && a % 100 <= 14) return 'баллов';
+    const r = a % 10;
+    return r === 1 ? 'балл' : (r >= 2 && r <= 4 ? 'балла' : 'баллов');
+  };
   const goalLbl = route.exam_type === 'oge' && Number(route.target_score) <= 5
     ? `Оценка ${route.target_score}`
-    : `${route.target_score} баллов`;
+    : `${route.target_score} ${_ruPts(route.target_score)}`;
 
   return `
   <section class="card route-card" id="personal-route-card">
