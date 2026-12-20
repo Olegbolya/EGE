@@ -2847,8 +2847,8 @@ function renderLecturePlayerView() {
   const altExample = seg.alt?.example || seg.alt_example || 'Пример: подставь конкретное число и проследи результат — так формула запомнится сразу.';
   const faqs = seg.faq || seg.faqs || [];
   const check = seg.check || seg.mini_check || null;
-  const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : topic.id === 'math-11' ? 'func' : topic.id === 'oge-math-9' ? 'grid' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
-  const infVisualKind = ['inf-6', 'oge-inf-4'].includes(topic.id) ? 'graph' : topic.id === 'oge-inf-7' ? 'venn' : topic.id === 'inf-10' ? 'fano' : null;
+  const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : ['math-11', 'oge-math-7'].includes(topic.id) ? 'func' : topic.id === 'oge-math-9' ? 'grid' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
+  const infVisualKind = ['inf-6', 'oge-inf-4'].includes(topic.id) ? 'graph' : topic.id === 'oge-inf-7' ? 'venn' : ['inf-10', 'oge-inf-8'].includes(topic.id) ? 'fano' : null;
   const quad = widgetKind === 'quad' ? renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c) : null;
   const trig = widgetKind === 'trig' ? renderUnitCircleSVG(state.trigDeg) : null;
   const funcF = widgetKind === 'func' ? renderFuncFitSVG(state.funcFit) : null;
@@ -4082,6 +4082,12 @@ function renderParentTab() {
   <div class="grid-even">
     ${children.length ? children.map((c) => {
       const weak = c.weak_topics || [];
+      const wr = c.weekly_report && typeof c.weekly_report === 'object' ? c.weekly_report : null;
+      const wrText = typeof c.weekly_report === 'string' ? c.weekly_report : (wr?.summary_text || '');
+      const sub = c.subscription;
+      const subLabel = sub ? (sub.tariff_code === 'pro_both' || (Array.isArray(sub.subjects) && sub.subjects.length >= 2) ? 'PRO · 2 предмета' : 'PRO · 1 предмет') : 'Бесплатный тариф';
+      const tpList = Array.isArray(c.topics_progress) ? c.topics_progress : [];
+      const doneTopics = tpList.filter((t) => t.progress_pct > 0 || t.attempts_total > 0 || t.lecture_completed);
       return `
       <article class="card">
         <div class="card-head">
@@ -4089,7 +4095,10 @@ function renderParentTab() {
             <h3 class="card-title">${esc(c.name || 'Ученик')}</h3>
             <span class="xs muted">${c.grade ? `${c.grade} класс · ` : ''}${String(c.exam_type || 'ЕГЭ').toUpperCase()}</span>
           </div>
-          <span class="chip chip-coral">🔥 ${c.stats?.streak_days ?? 0} дн.</span>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+            <span class="chip ${sub ? 'chip-teal' : ''}">${esc(subLabel)}</span>
+            <span class="chip chip-coral">🔥 ${c.stats?.streak_days ?? 0} дн.</span>
+          </div>
         </div>
         <div class="kpi-grid" style="grid-template-columns:1fr 1fr;margin-bottom:12px">
           <div class="kpi" style="box-shadow:none;background:var(--bg)">
@@ -4111,9 +4120,42 @@ function renderParentTab() {
         ` : ''}
         ${c.weekly_report ? `
           <div class="notice notice-ok" style="margin-bottom:12px;display:flex;flex-direction:column;gap:8px">
-            <span class="small"><b>Недельный отчёт:</b> ${esc(typeof c.weekly_report === 'string' ? c.weekly_report : (c.weekly_report.summary_text || JSON.stringify(c.weekly_report)))}</span>
-            <button type="button" class="btn btn-soft btn-sm" style="align-self:flex-start" data-copy-parent-report="${esc(c.id)}">📋 Скопировать отчёт для Telegram</button>
+            <span class="small"><b>Еженедельный отчёт на сайте:</b> ${esc(wrText)}</span>
+            ${wr ? `
+              <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0">
+                <div class="kpi" style="box-shadow:none;background:var(--card);padding:6px 8px">
+                  <span class="xs muted">Попыток</span>
+                  <b class="small">${wr.attempts ?? 0}</b>
+                </div>
+                <div class="kpi" style="box-shadow:none;background:var(--card);padding:6px 8px">
+                  <span class="xs muted">Верных</span>
+                  <b class="small">${wr.correct ?? 0}</b>
+                </div>
+                <div class="kpi" style="box-shadow:none;background:var(--card);padding:6px 8px">
+                  <span class="xs muted">Точность</span>
+                  <b class="small">${wr.accuracy_pct ?? 0}%</b>
+                </div>
+                <div class="kpi" style="box-shadow:none;background:var(--card);padding:6px 8px">
+                  <span class="xs muted">Контрольн.</span>
+                  <b class="small">${wr.tests_taken ?? 0}</b>
+                </div>
+              </div>
+            ` : ''}
+            <button type="button" class="btn btn-soft btn-sm" style="align-self:flex-start" data-copy-parent-report="${esc(c.id)}">📋 Скопировать сводку</button>
           </div>
+        ` : ''}
+        ${doneTopics.length ? `
+          <details style="margin-bottom:12px;background:var(--bg);border-radius:12px;padding:10px 12px">
+            <summary class="small" style="cursor:pointer;font-weight:700">Прогресс по темам (${doneTopics.length} из ${tpList.length})</summary>
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:220px;overflow:auto">
+              ${doneTopics.map((t) => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:0.84rem">
+                  <span>${t.test_passed ? '✅' : t.lecture_completed ? '📘' : '🔄'} ${esc(t.title || t.topic_id)}</span>
+                  <span class="xs muted" style="white-space:nowrap">${t.progress_pct ?? 0}% · ${t.accuracy_pct ?? 0}% точн.</span>
+                </div>
+              `).join('')}
+            </div>
+          </details>
         ` : ''}
         <button type="button" class="btn btn-lime btn-block" data-pay-for-child="${esc(c.id)}">Оплатить подписку за ребёнка</button>
       </article>`;
@@ -4395,7 +4437,7 @@ document.addEventListener('click', async (e) => {
       ].filter(Boolean).join('\n');
       try {
         await navigator.clipboard.writeText(lines);
-        toast('Отчёт скопирован — можно вставить в Telegram!', 'success');
+        toast('Сводка отчёта скопирована.', 'success');
       } catch {
         toast('Не удалось скопировать автоматически.', 'warning');
       }

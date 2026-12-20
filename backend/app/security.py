@@ -128,7 +128,7 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 
 
 def anonymize_text(text: str) -> str:
-    """Strip personal data (emails, phone numbers, telegram handles) before sending to external LLMs."""
+    """Strip personal data (emails, phone numbers, social handles) before sending to external LLMs."""
     if not text:
         return ""
     cleaned = _EMAIL_RE.sub("[email]", text)

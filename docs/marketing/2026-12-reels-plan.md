@@ -68,5 +68,5 @@
 
 ## Чеклист публикации
 - [ ] Проверить правила площадки (можно ли рекламу / нужна ли маркировка `erid`).
-- [ ] Добавить UTM-метки: `https://<домен>/?utm_source=<vk|yt|tg>&utm_medium=video&utm_campaign=reels_dec2026&utm_content=<id>`.
+- [ ] Добавить UTM-метки: `https://<домен>/?utm_source=<vk|yt|dzen>&utm_medium=video&utm_campaign=reels_dec2026&utm_content=<id>`.
 - [ ] Сверять переходы и заявки в `/api/events` (воронка «заявка → пробный урок»).
