@@ -44,6 +44,22 @@ FORBIDDEN_NAMES = frozenset({
     "breakpoint",
     "help",
     "memoryview",
+    "format",
+})
+
+FORBIDDEN_ATTRS = frozenset({
+    "format",
+    "format_map",
+    "mro",
+    "subclasses",
+    "globals",
+    "builtins",
+    "code",
+    "closure",
+    "frame",
+    "back",
+    "gi_frame",
+    "cr_frame",
 })
 
 _RUNNER_SCRIPT = r"""
@@ -62,6 +78,15 @@ try:
         pass
     try:
         resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    except Exception:
+        pass
+    try:
+        mem_limit = 256 * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (mem_limit, mem_limit))
+    except Exception:
+        pass
+    try:
+        resource.setrlimit(resource.RLIMIT_NPROC, (16, 16))
     except Exception:
         pass
 except Exception:
@@ -84,7 +109,7 @@ def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
 SAFE_BUILTIN_NAMES = (
     "abs", "all", "any", "bin", "bool", "bytearray", "bytes", "callable",
     "chr", "complex", "dict", "divmod", "enumerate", "filter", "float",
-    "format", "frozenset", "hash", "hex", "int", "isinstance", "issubclass",
+    "frozenset", "hash", "hex", "int", "isinstance", "issubclass",
     "iter", "len", "list", "map", "max", "min", "next", "oct", "ord",
     "pow", "print", "range", "repr", "reversed", "round", "set", "slice",
     "sorted", "str", "sum", "tuple", "type", "zip",
@@ -175,7 +200,7 @@ def _validate_ast(code: str) -> str | None:
                     f"Доступны: {', '.join(sorted(ALLOWED_MODULES))}."
                 )
         elif isinstance(node, ast.Attribute):
-            if node.attr.startswith("__"):
+            if node.attr.startswith("__") or node.attr in FORBIDDEN_ATTRS:
                 return f"Доступ к служебному атрибуту «{node.attr}» запрещён."
         elif isinstance(node, ast.Name):
             if node.id in FORBIDDEN_NAMES:

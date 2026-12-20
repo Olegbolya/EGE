@@ -296,14 +296,24 @@ function renderMathHTML(raw, { displayMode = false, auto = false } = {}) {
   if (typeof window === 'undefined' || !window.katex) return esc(txt);
 
   if (txt.includes('$')) {
-    return txt.replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g, (_m, blk, inl) => {
+    const mathRe = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+    let out = '';
+    let lastIdx = 0;
+    let m;
+    while ((m = mathRe.exec(txt)) !== null) {
+      if (m.index > lastIdx) out += esc(txt.slice(lastIdx, m.index));
+      const blk = m[1];
+      const inl = m[2];
       const code = blk ?? inl;
       try {
-        return window.katex.renderToString(code, { throwOnError: false, displayMode: Boolean(blk) });
+        out += window.katex.renderToString(code, { throwOnError: false, displayMode: Boolean(blk) });
       } catch {
-        return esc(_m);
+        out += esc(m[0]);
       }
-    }).replace(/([^<]+)(?=<|$)/g, (seg) => seg);
+      lastIdx = mathRe.lastIndex;
+    }
+    if (lastIdx < txt.length) out += esc(txt.slice(lastIdx));
+    return out;
   }
 
   if (!auto) return esc(txt);

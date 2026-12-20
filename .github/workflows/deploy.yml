@@ -32,6 +32,15 @@ jobs:
         working-directory: backend
         run: python -m pytest -q
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check frontend JS syntax (ES modules)
+        run: |
+          node --input-type=module --check < site/app/app.js
+          node --input-type=module --check < site/app/mascots.js
+
   deploy:
     name: Deploy to server
     needs: test
@@ -77,7 +86,7 @@ jobs:
         run: |
           tar -czf /tmp/ege-site.tgz -C site .
           tar -czf /tmp/ege-api.tgz --exclude="__pycache__" --exclude="*.pyc" --exclude="*.db" \
-            docker-compose.yml backend deploy scripts/vps-migrate.sh
+            docker-compose.yml backend deploy scripts/vps-migrate.sh scripts/backup_db.sh
           scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -q /tmp/ege-site.tgz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/ege-site.tgz"
           scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -q /tmp/ege-api.tgz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/ege-api.tgz"
 
@@ -103,6 +112,7 @@ jobs:
           sudo rm -rf "${WEB}.new"
           sudo mkdir -p "${WEB}.new"
           sudo tar -xzf /tmp/ege-site.tgz -C "${WEB}.new"
+          sudo sed -i "s|\./app\.css|./app.css?v=${REV}|g; s|\./app\.js|./app.js?v=${REV}|g" "${WEB}.new/app/index.html"
           echo "$REV" | sudo tee "${WEB}.new/version.txt" >/dev/null
           sudo chown -R root:root "${WEB}.new"
           sudo find "${WEB}.new" -type d -exec chmod 755 {} +
@@ -119,7 +129,7 @@ jobs:
           rm -rf "$OPT/backend" "$OPT/deploy" "$OPT/scripts"
           tar -xzf /tmp/ege-api.tgz -C "$OPT"
           rm -f /tmp/ege-api.tgz
-          chmod +x "$OPT/scripts/vps-migrate.sh"
+          chmod +x "$OPT/scripts/vps-migrate.sh" "$OPT/scripts/backup_db.sh"
 
           if [ ! -f "$OPT/.env" ]; then
             PG="$(openssl rand -hex 24)"
@@ -185,7 +195,7 @@ jobs:
           set -e
           sudo cp /opt/ege/deploy/nginx/ege.conf /etc/nginx/conf.d/ege.conf
           sudo nginx -t && sudo systemctl reload nginx
-          cd /opt/ege && docker compose up -d --build
+          cd /opt/ege && docker compose build && docker compose run --rm --user root --entrypoint sh api -c "mkdir -p /app/media && chown -R 10001:10001 /app/media" && docker compose up -d
           ok=0
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8089/api/health >/dev/null; then

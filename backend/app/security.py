@@ -22,6 +22,8 @@ _PBKDF2_ITERATIONS = 120_000
 _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+7|8|7)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}(?!\d)")
 _TELEGRAM_RE = re.compile(r"(?<!\w)@[a-zA-Z][a-zA-Z0-9_]{4,31}")
+_NAME_INTRO_RE = re.compile(r"(?i)(меня\s+зовут)\s+[А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+)?")
+_SCHOOL_RE = re.compile(r"(?i)\b(?:школ[аыеу]|гимнази[яию]|лице[йяю]|сош|мбоу)\s*(?:№\s*)?\d+")
 
 
 def hash_password(password: str) -> str:
@@ -134,6 +136,8 @@ def anonymize_text(text: str) -> str:
     cleaned = _EMAIL_RE.sub("[email]", text)
     cleaned = _PHONE_RE.sub("[phone]", cleaned)
     cleaned = _TELEGRAM_RE.sub("[handle]", cleaned)
+    cleaned = _NAME_INTRO_RE.sub(r"\1 [name]", cleaned)
+    cleaned = _SCHOOL_RE.sub("[school]", cleaned)
     return cleaned
 
 

@@ -584,7 +584,7 @@ def extract_text_from_image_b64(image_b64: str) -> tuple[str | None, str]:
     if len(decoded) > 5 * 1024 * 1024:
         return None, "ocr-too-large"
 
-    api_key = settings.YANDEX_API_KEY
+    api_key = settings.YANDEX_TTS_API_KEY or settings.LLM_FALLBACK_API_KEY
     folder_id = settings.YANDEX_FOLDER_ID
     if not (api_key and folder_id):
         return None, "ocr-unconfigured"

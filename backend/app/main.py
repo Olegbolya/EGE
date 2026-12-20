@@ -584,7 +584,7 @@ class SiteAssistantIn(BaseModel):
 class RegisterIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: str = Field(min_length=3, max_length=255)
-    password: str = Field(min_length=4, max_length=128)
+    password: str = Field(min_length=6, max_length=128)
     role: Literal["student", "parent"] = "student"
     grade: int | None = 11
     exam_type: Literal["ege", "oge"] = "ege"
@@ -770,6 +770,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
             detail="Необходимо согласие на обработку персональных данных (152-ФЗ).",
         )
     email_norm = payload.email.strip().lower()
+    check_rate_limit(f"auth_reg:{email_norm}", 10, 60)
     if db.scalar(select(User).where(User.email == email_norm)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -818,6 +819,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
 @app.post("/api/auth/login")
 def login(payload: LoginIn, db: Session = Depends(get_db)):
     email_norm = payload.email.strip().lower()
+    check_rate_limit(f"auth_login:{email_norm}", 15, 60)
     user = db.scalar(select(User).where(User.email == email_norm))
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
@@ -880,9 +882,18 @@ def update_profile(
         user.target_score = payload.target_score
     if payload.exam_date is not None:
         try:
-            user.exam_date = date.fromisoformat(payload.exam_date) if payload.exam_date else None
+            new_date = date.fromisoformat(payload.exam_date) if payload.exam_date else None
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Некорректный формат exam_date (ожидается YYYY-MM-DD).") from exc
+        if new_date is not None and user.role != "admin":
+            days_left = (new_date - date.today()).days
+            prev_far = (user.exam_date is None) or ((user.exam_date - date.today()).days > 14)
+            if days_left <= 3 and prev_far:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Без шпор! Нельзя перенести дату экзамена на ближайшие 3 дня ради досрочного открытия памятки.",
+                )
+        user.exam_date = new_date
     if payload.consent_parent is not None:
         user.consent_parent = payload.consent_parent
     db.commit()
@@ -2184,6 +2195,11 @@ def confirm_order_demo(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if not settings.ENABLE_DEMO_LOGIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Демо-подтверждение заказов отключено в боевом режиме.",
+        )
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Заказ не найден.")

@@ -787,9 +787,15 @@ def test_sprint_exam_memo_and_parent_pace(client: TestClient):
     assert memo_locked["unlocked"] is False
 
     far_date = (date.today() + timedelta(days=30)).isoformat()
-    client.put("/api/auth/me", headers=s_headers, json={"exam_date": far_date})
+    r_far = client.patch("/api/profile", headers=s_headers, json={"exam_date": far_date})
+    assert r_far.status_code == 200
     memo_far = client.get("/api/exam-memo", headers=s_headers).json()
     assert memo_far["unlocked"] is False
+
+    # Attempt to cheat exam_date into <= 3 days window is rejected (anti-cheatsheet)
+    cheat_date = (date.today() + timedelta(days=1)).isoformat()
+    r_cheat = client.patch("/api/profile", headers=s_headers, json={"exam_date": cheat_date})
+    assert r_cheat.status_code == 400
 
     # 4. Unlocked within 3 days via DB update (test both endpoint contract)
     from app.database import SessionLocal
@@ -864,6 +870,47 @@ def test_tts_audit_funnel_and_feedback(client: TestClient):
     )
     assert fb.status_code == 200
     assert fb.json()["ok"] is True
+
+
+def test_audit_p0_p1_security_fixes(client: TestClient, monkeypatch):
+    from app.config import settings
+
+    # 1. Valid PNG photo upload in check-part2 must NOT crash with HTTP 500
+    st_tok = client.post("/api/auth/demo-login", json={"role": "student"}).json()["token"]
+    st_h = _auth(st_tok)
+    tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    p_res = client.post(
+        "/api/tutor/check-part2",
+        headers=st_h,
+        json={"subject": "math", "kim_number": "13", "image_base64": tiny_png},
+    )
+    assert p_res.status_code == 200
+    assert p_res.json()["blocked_cheatsheet"] is False
+
+    # 2. Sandbox blocks format() / .format() / .mro() escapes
+    s1 = client.post("/api/code/run", headers=st_h, json={"code": 'print("{0.__class__}".format(1))'}).json()
+    assert s1["ok"] is False
+    s2 = client.post("/api/code/run", headers=st_h, json={"code": "print(int.mro())"}).json()
+    assert s2["ok"] is False
+
+    # 3. 152-FZ anonymizer masks intro names and schools
+    masked = anonymize_text("Меня зовут Иванов Пётр, школа №1543, пиши test@mail.ru")
+    assert "Иванов" not in masked
+    assert "1543" not in masked
+    assert "test@mail.ru" not in masked
+
+    # 4. confirm-demo strictly blocked when ENABLE_DEMO_LOGIN=False
+    ord_res = client.post(
+        "/api/orders",
+        headers=st_h,
+        json={"tariff_code": "math_1m", "payment_method": "sbp"},
+    )
+    assert ord_res.status_code == 200
+    oid = ord_res.json()["order"]["id"]
+    monkeypatch.setattr(settings, "ENABLE_DEMO_LOGIN", False)
+    cd_res = client.post(f"/api/orders/{oid}/confirm-demo", headers=st_h)
+    assert cd_res.status_code == 403
+
 
 
 
