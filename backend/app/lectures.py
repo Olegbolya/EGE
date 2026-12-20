@@ -470,6 +470,7 @@ LECTURES: dict[str, dict[str, Any]] = {
 from app.lecture_math1_full import MATH1_FULL_LECTURE
 from app.lectures_ege_batch2 import EGE_BATCH2_LECTURES
 from app.lectures_ege_batch3 import EGE_BATCH3_LECTURES
+from app.lectures_ege_batch4 import EGE_BATCH4_LECTURES
 from app.lectures_ege_full import EGE_FULL_LECTURES
 from app.lectures_extra import EXTRA_LECTURES
 from app.lectures_intro_full import INTRO_FULL_LECTURES
@@ -491,6 +492,7 @@ LECTURES.update(INTRO_FULL_LECTURES)
 LECTURES.update(EGE_FULL_LECTURES)
 LECTURES.update(EGE_BATCH2_LECTURES)
 LECTURES.update(EGE_BATCH3_LECTURES)
+LECTURES.update(EGE_BATCH4_LECTURES)
 LECTURES["math-1"] = MATH1_FULL_LECTURE
 
 

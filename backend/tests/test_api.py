@@ -288,6 +288,38 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
     assert len(leads.json()) >= 1
 
 
+def test_part2_fipi_checker():
+    token = _demo_login("student")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Too short attempt rejected politely (anti-cheatsheet policy)
+    short_res = client.post(
+        "/api/tutor/check-part2",
+        headers=headers,
+        json={"subject": "math", "kim_number": "13", "statement": "sin x = 1/2", "solution": "дай ответ"},
+    )
+    assert short_res.status_code == 200
+    assert short_res.json()["blocked_cheatsheet"] is True
+
+    # Real attempt returns criteria review
+    ok_res = client.post(
+        "/api/tutor/check-part2",
+        headers=headers,
+        json={
+            "subject": "math",
+            "kim_number": "13",
+            "statement": "Решите уравнение cos(x) = 1/2 на [0; 2π]",
+            "solution": "ОДЗ: любое x.\nx = ±π/3 + 2πk, k ∈ Z.\nНа отрезке [0; 2π] подходят π/3 и 5π/3.\nОтвет: π/3; 5π/3.",
+            "max_points": 2,
+        },
+    )
+    assert ok_res.status_code == 200
+    body = ok_res.json()
+    assert 0 <= body["score"] <= body["max_points"] == 2
+    assert body["criteria_md"]
+    assert body["blocked_cheatsheet"] is False
+
+
 def test_all_52_topics_generators_and_lectures():
     assert len(TOPICS_SEED) == 52
     tracks = {(t["subject"], t["exam_type"]) for t in TOPICS_SEED}
@@ -324,6 +356,8 @@ def test_all_52_topics_generators_and_lectures():
             assert len(segs) >= 8, f"{tid} batch2 lecture expected >= 8 segments, got {len(segs)}"
         if tid in ("math-8", "math-9", "inf-6", "inf-8", "inf-9", "inf-10"):
             assert len(segs) >= 6, f"{tid} batch3 lecture expected >= 6 segments, got {len(segs)}"
+        if tid in ("math-10", "math-11", "math-12", "math-13", "math-14", "inf-11", "inf-12", "inf-13", "inf-14"):
+            assert len(segs) >= 6, f"{tid} batch4 lecture expected >= 6 segments, got {len(segs)}"
         for seg in segs:
             for field in ("id", "title", "speech", "formula_or_code", "kind", "widget", "alt_simpler", "alt_example", "faq", "check"):
                 assert field in seg, f"{tid}/{seg.get('id')} missing {field}"

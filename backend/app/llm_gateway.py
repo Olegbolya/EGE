@@ -412,3 +412,143 @@ def answer_site_assistant(message: str) -> dict[str, Any]:
         "needs_ticket": False,
         "suggestions": suggestions,
     }
+
+
+def _heuristic_part2_review(
+    subject: str,
+    kim_number: str,
+    statement: str,
+    solution: str,
+    max_points: int,
+) -> tuple[int, str, str]:
+    sol_l = solution.lower()
+    has_odz = any(k in sol_l for k in ("одз", "> 0", "!= 0", "≠ 0", "не равно", "проверк", "t > 0", "t >= 0"))
+    has_steps = len(solution.splitlines()) >= 2 or "=" in solution or "=>" in solution or "⇒" in solution
+    has_answer = any(k in sol_l for k in ("ответ", "x =", "x=", "print(", "return"))
+    score = 0
+    bullets: list[str] = []
+    if has_steps:
+        score += 1
+        bullets.append("- **Ход решения (К1):** ✅ Есть последовательные шаги / преобразования.")
+    else:
+        bullets.append("- **Ход решения (К1):** ⚠️ Решение слишком краткое — распиши промежуточные шаги для эксперта.")
+    if has_answer and (has_odz or subject == "inf"):
+        score += 1
+        bullets.append("- **Обоснование и ответ (К2):** ✅ Указан итог и базовые ограничения / логика проверки.")
+    elif has_answer:
+        bullets.append("- **Обоснование и ответ (К2):** ⚠️ Ответ записан, но проверь ОДЗ / ограничения и граничные случаи.")
+    else:
+        bullets.append("- **Обоснование и ответ (К2):** ❌ Нет явно выделенной строки «Ответ: …».")
+    score = min(max_points, score)
+    verdict = "Зачтено полностью" if score >= max_points else ("Частично зачтено" if score > 0 else "Нужна доработка")
+    criteria_md = (
+        f"**Предварительная оценка (локальный разбор): {score} / {max_points}** (КИМ №{kim_number})\n\n"
+        + "\n".join(bullets)
+        + "\n\n**Что улучшить:** проверь, чтобы каждый переход был обоснован, ограничения выписаны явно, "
+        + "а итоговый ответ совпадал с вопросом условия."
+    )
+    return score, verdict, criteria_md
+
+
+def check_part2_solution(
+    subject: str,
+    kim_number: str,
+    statement: str,
+    student_solution: str,
+    max_points: int = 2,
+) -> dict[str, Any]:
+    """Check an extended part-2 solution against FIPI criteria (with 152-FZ anonymization & anti-cheatsheet guard)."""
+    clean_stmt = anonymize_text((statement or "").strip())
+    clean_sol = anonymize_text((student_solution or "").strip())
+    max_pts = max(1, min(4, int(max_points or 2)))
+
+    if is_cheatsheet_request(clean_sol) or is_cheatsheet_request(clean_stmt):
+        meta = MASCOT_META.get(subject, MASCOT_META["math"])
+        return {
+            "score": 0,
+            "max_points": max_pts,
+            "verdict": "Отклонено («без шпор»)",
+            "criteria_md": meta["cheatsheet_refusals"][0],
+            "blocked_cheatsheet": True,
+            "provider": "policy-filter",
+        }
+
+    if len(clean_sol) < 12:
+        return {
+            "score": 0,
+            "max_points": max_pts,
+            "verdict": "Нужна попытка решения",
+            "criteria_md": (
+                "Пришли, пожалуйста, хотя бы короткую попытку решения (от 12 символов: выкладки, идею или код). "
+                "Мы работаем **без шпор** и проверяем именно твой ход мысли!"
+            ),
+            "blocked_cheatsheet": False,
+            "provider": "policy-filter",
+        }
+
+    subj_label = "информатике" if subject == "inf" else "математике"
+    sys_prompt = (
+        f"Ты — строгий, но доброжелательный эксперт ФИПИ по {subj_label} (ЕГЭ/ОГЭ, часть 2). "
+        f"Проверь обезличенное решение ученика для задания КИМ №{kim_number} (максимум {max_pts} балл(а)). "
+        "Формат ответа строго по пунктам:\n"
+        f"1. Первая строка: `ОЦЕНКА: X/{max_pts}`\n"
+        "2. Разбор по критериям (К1 ход решения, К2 обоснование/ОДЗ/краевые случаи/ответ).\n"
+        "3. Конкретные ошибки или пробелы.\n"
+        "4. Короткая рекомендация, как добрать максимум баллов.\n"
+        "Не выдавай чужое готовое решение целиком — указывай на ошибки в решении ученика."
+    )
+    user_prompt = (
+        f"Условие (КИМ №{kim_number}):\n{clean_stmt or '(условие не указано)'}\n\n"
+        f"Решение ученика:\n{clean_sol}"
+    )
+
+    raw_reply: str | None = None
+    provider = "heuristic"
+
+    # Primary LLM
+    raw_reply = _call_openai_compat(
+        settings.LLM_BASE_URL,
+        settings.LLM_API_KEY,
+        settings.LLM_MODEL,
+        sys_prompt,
+        user_prompt,
+    )
+    if raw_reply:
+        provider = f"primary:{settings.LLM_MODEL}"
+    else:
+        # Fallback LLM
+        raw_reply = _call_openai_compat(
+            settings.LLM_FALLBACK_BASE_URL,
+            settings.LLM_FALLBACK_API_KEY,
+            settings.LLM_FALLBACK_MODEL,
+            sys_prompt,
+            user_prompt,
+        )
+        if raw_reply:
+            provider = f"fallback:{settings.LLM_FALLBACK_MODEL}"
+
+    if raw_reply:
+        m = re.search(r"ОЦЕНКА\s*:\s*(\d+)\s*/\s*\d+", raw_reply, re.IGNORECASE)
+        if m:
+            score = max(0, min(max_pts, int(m.group(1))))
+        else:
+            score = max(0, min(max_pts, 1))
+        verdict = "Зачтено полностью" if score >= max_pts else ("Частично зачтено" if score > 0 else "Нужна доработка")
+        return {
+            "score": score,
+            "max_points": max_pts,
+            "verdict": verdict,
+            "criteria_md": raw_reply,
+            "blocked_cheatsheet": False,
+            "provider": provider,
+        }
+
+    score, verdict, criteria_md = _heuristic_part2_review(subject, kim_number, clean_stmt, clean_sol, max_pts)
+    return {
+        "score": score,
+        "max_points": max_pts,
+        "verdict": verdict,
+        "criteria_md": criteria_md,
+        "blocked_cheatsheet": False,
+        "provider": provider,
+    }

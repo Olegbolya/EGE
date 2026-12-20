@@ -18,7 +18,7 @@ from app.config import settings
 from app.database import Base, SessionLocal, engine, get_db
 from app.generators import generate_batch_for_topic, generate_task
 from app.lectures import get_lecture
-from app.llm_gateway import MASCOT_META, answer_site_assistant, ask_mascot
+from app.llm_gateway import MASCOT_META, answer_site_assistant, ask_mascot, check_part2_solution
 from app.models import (
     Achievement,
     AnalyticsEvent,
@@ -1796,6 +1796,77 @@ def tutor_chat(
         "blocked_cheatsheet": result["blocked_cheatsheet"],
         "lite_mode": result["lite_mode"],
         "quota": updated_quota,
+    }
+
+
+class Part2CheckIn(BaseModel):
+    subject: Literal["math", "inf"] = "math"
+    kim_number: str = Field(default="13", max_length=16)
+    statement: str = Field(default="", max_length=2000)
+    solution: str = Field(..., min_length=1, max_length=4000)
+    max_points: int = Field(default=2, ge=1, le=4)
+
+
+@app.post("/api/tutor/check-part2")
+def tutor_check_part2(
+    payload: Part2CheckIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    sub = _get_active_subscription(db, user.id)
+    free_demo = False
+    if sub:
+        if sub.part2_limit > 0 and sub.part2_used >= sub.part2_limit:
+            raise HTTPException(
+                status_code=429,
+                detail="Лимит проверок 2-й части по тарифу исчерпан. Подключите Бустер (+30 проверок).",
+            )
+    else:
+        demo_used = db.scalar(
+            select(func.count(AnalyticsEvent.id)).where(
+                AnalyticsEvent.user_id == user.id,
+                AnalyticsEvent.event_name == "part2_demo_check",
+            )
+        ) or 0
+        if demo_used >= 3:
+            raise HTTPException(
+                status_code=429,
+                detail="Бесплатные 3 демо-проверки 2-й части использованы. Оформите подписку для продолжения.",
+            )
+        free_demo = True
+
+    result = check_part2_solution(
+        subject=payload.subject,
+        kim_number=payload.kim_number,
+        statement=payload.statement,
+        student_solution=payload.solution,
+        max_points=payload.max_points,
+    )
+
+    if not result["blocked_cheatsheet"] and result["provider"] != "policy-filter":
+        if sub:
+            sub.part2_used += 1
+        elif free_demo:
+            db.add(
+                AnalyticsEvent(
+                    user_id=user.id,
+                    event_name="part2_demo_check",
+                    payload={"subject": payload.subject, "kim_number": payload.kim_number},
+                )
+            )
+        _touch_streak(user)
+        db.commit()
+
+    quota = _get_quota(db, user)
+    return {
+        "score": result["score"],
+        "max_points": result["max_points"],
+        "verdict": result["verdict"],
+        "criteria_md": result["criteria_md"],
+        "blocked_cheatsheet": result["blocked_cheatsheet"],
+        "provider": result["provider"],
+        "free_demo": free_demo,
+        "quota": quota,
     }
 
 

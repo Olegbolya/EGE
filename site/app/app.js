@@ -189,6 +189,10 @@ const state = {
   tutorHistory: [],
   tutorQuota: null,
   tutorSending: false,
+  part2Kim: '13',
+  part2Loading: false,
+  part2Result: null,
+  qaListening: false,
   // Achievements / bonuses / referrals
   achievements: null,
   bonuses: null,
@@ -3006,7 +3010,8 @@ function renderLecturePlayerView() {
         ${state.qaLoading ? `<div class="qa-answer">Думаю над объяснением…</div>` : ''}
         ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${esc(state.qaAnswer)} <div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-speak-qa>🔊 Прослушать ответ</button></div></div>` : ''}
         <form id="qa-free-form" class="qa-input-row">
-          <input name="question" type="text" required placeholder="Свой вопрос по этому блоку лекции…">
+          <input name="question" id="qa-question-input" type="text" required placeholder="Свой вопрос по этому блоку лекции…">
+          <button type="button" id="btn-qa-voice" class="btn btn-ghost btn-sm mic-btn ${state.qaListening ? 'recording' : ''}" data-qa-voice title="Задать вопрос голосом (STT)">${state.qaListening ? '🔴 Слушаю…' : '🎙️ Голос'}</button>
           <button type="submit" class="btn btn-primary btn-sm">${ICONS.send} Спросить</button>
         </form>
         <input type="hidden" id="qa-alt-simpler-text" value="${esc(altSimpler)}">
@@ -3715,6 +3720,45 @@ function renderTutorTab() {
       <textarea name="message" rows="1" required placeholder="Напиши вопрос ${esc(mascot.shortName)}… (Enter — отправить)"></textarea>
       <button type="button" class="btn btn-lime" data-tutor-send ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
     </form>
+  </section>
+
+  <section class="card part2-card" style="margin-top:18px">
+    <div class="card-head">
+      <h3 class="card-title">📝 Проверка 2-й части по критериям ФИПИ</h3>
+      <span class="chip ${isInf(state.tutorSubject) ? 'chip-violet' : 'chip-blue'}">${isInf(state.tutorSubject) ? 'Информатика · 2 балла' : 'Математика · 2–4 балла'}</span>
+    </div>
+    <p class="small muted" style="margin-bottom:12px">Вставь условие и <b>своё</b> развёрнутое решение (или код) — ИИ-эксперт проверит шаги, ОДЗ/краевые случаи и выставит предварительный балл. Работает без шпор.</p>
+    <form id="part2-form" style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <select name="kim_number" class="select" style="width:auto;min-width:140px">
+          ${(isInf(state.tutorSubject)
+            ? [['24', 'КИМ №24 (строки)'], ['25', 'КИМ №25 (делители)'], ['26', 'КИМ №26 (жадный)'], ['27', 'КИМ №27 (префиксы)']]
+            : [['13', 'КИМ №13 (уравнения)'], ['15', 'КИМ №15 (неравенства)'], ['16', 'КИМ №16 (финансовая)'], ['18', 'КИМ №18 (параметр)']]
+          ).map(([val, lbl]) => `<option value="${val}" ${state.part2Kim === val ? 'selected' : ''}>${lbl}</option>`).join('')}
+        </select>
+        <select name="max_points" class="select" style="width:auto;min-width:120px">
+          <option value="2">Макс. 2 балла</option>
+          <option value="3">Макс. 3 балла</option>
+          <option value="4">Макс. 4 балла</option>
+        </select>
+      </div>
+      <textarea name="statement" class="py-editor" style="min-height:64px;background:var(--bg);color:var(--ink);border-color:var(--line);font-family:var(--fb)" placeholder="Условие задачи (необязательно, но помогает точнее проверить)…"></textarea>
+      <textarea name="solution" class="py-editor" style="min-height:110px;background:var(--bg);color:var(--ink);border-color:var(--line);font-family:var(--fm)" required placeholder="Твоё решение по шагам, ОДЗ и строка «Ответ: …»"></textarea>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button type="submit" class="btn btn-primary btn-sm" ${state.part2Loading ? 'disabled' : ''}>${state.part2Loading ? 'Проверяю по критериям…' : 'Проверить по ФИПИ'}</button>
+        <span class="xs muted">Перед отправкой ФИО/email/телефоны обезличиваются (152-ФЗ).</span>
+      </div>
+    </form>
+    ${state.part2Result ? `
+      <div class="attempt-box ${state.part2Result.blocked_cheatsheet ? 'bad' : state.part2Result.score >= state.part2Result.max_points ? 'ok' : ''}" style="margin-top:12px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+          <span class="chip ${state.part2Result.score >= state.part2Result.max_points ? 'chip-teal' : state.part2Result.score > 0 ? 'chip-amber' : 'chip-coral'}">Балл: ${state.part2Result.score} / ${state.part2Result.max_points}</span>
+          <b>${esc(state.part2Result.verdict || '')}</b>
+          ${state.part2Result.free_demo ? '<span class="chip chip-blue">Демо-проверка</span>' : ''}
+        </div>
+        <div class="small" style="white-space:pre-line">${fmtMd(state.part2Result.criteria_md || '')}</div>
+      </div>
+    ` : ''}
   </section>`;
 }
 
@@ -4066,8 +4110,9 @@ function renderParentTab() {
           </div>
         ` : ''}
         ${c.weekly_report ? `
-          <div class="notice notice-ok" style="margin-bottom:12px">
+          <div class="notice notice-ok" style="margin-bottom:12px;display:flex;flex-direction:column;gap:8px">
             <span class="small"><b>Недельный отчёт:</b> ${esc(typeof c.weekly_report === 'string' ? c.weekly_report : (c.weekly_report.summary_text || JSON.stringify(c.weekly_report)))}</span>
+            <button type="button" class="btn btn-soft btn-sm" style="align-self:flex-start" data-copy-parent-report="${esc(c.id)}">📋 Скопировать отчёт для Telegram</button>
           </div>
         ` : ''}
         <button type="button" class="btn btn-lime btn-block" data-pay-for-child="${esc(c.id)}">Оплатить подписку за ребёнка</button>
@@ -4284,6 +4329,78 @@ document.addEventListener('click', async (e) => {
     state.lectureSpeedOpen = false;
     render();
     updateBoardStepDOM(state.lectureBoardStep);
+  }
+
+  if (target.closest('[data-qa-voice]')) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast('Голосовой ввод (STT) не поддерживается этим браузером — используйте текстовое поле.', 'warning');
+      return;
+    }
+    if (window._egeSttRec && state.qaListening) {
+      try { window._egeSttRec.stop(); } catch { /* ignore */ }
+      state.qaListening = false;
+      const btn = document.getElementById('btn-qa-voice');
+      if (btn) { btn.classList.remove('recording'); btn.textContent = '🎙️ Голос'; }
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.lang = 'ru-RU';
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      window._egeSttRec = rec;
+      state.qaListening = true;
+      const btn = document.getElementById('btn-qa-voice');
+      if (btn) { btn.classList.add('recording'); btn.textContent = '🔴 Слушаю…'; }
+      rec.onresult = (ev) => {
+        let transcript = '';
+        for (let i = 0; i < ev.results.length; i++) {
+          transcript += ev.results[i][0].transcript;
+        }
+        const inp = document.getElementById('qa-question-input');
+        if (inp) inp.value = transcript.trim();
+      };
+      rec.onerror = () => {
+        state.qaListening = false;
+        const b = document.getElementById('btn-qa-voice');
+        if (b) { b.classList.remove('recording'); b.textContent = '🎙️ Голос'; }
+        toast('Не удалось распознать голос — попробуйте ещё раз.', 'warning');
+      };
+      rec.onend = () => {
+        state.qaListening = false;
+        const b = document.getElementById('btn-qa-voice');
+        if (b) { b.classList.remove('recording'); b.textContent = '🎙️ Голос'; }
+      };
+      rec.start();
+    } catch {
+      state.qaListening = false;
+      toast('Проверьте доступ к микрофону в браузере.', 'warning');
+    }
+    return;
+  }
+
+  const copyParentBtn = target.closest('[data-copy-parent-report]');
+  if (copyParentBtn) {
+    const cid = copyParentBtn.getAttribute('data-copy-parent-report');
+    const child = (state.children || []).find((x) => String(x.id) === String(cid));
+    if (child) {
+      const wr = child.weekly_report || {};
+      const lines = [
+        `📊 «без Шпор» · Недельный отчёт (${child.name})`,
+        `Прогноз: Математика ${child.stats?.predicted_scores?.math ?? 0} · Информатика ${child.stats?.predicted_scores?.inf ?? 0}`,
+        `Точность: ${child.stats?.accuracy_pct ?? 0}% · Серия: ${child.stats?.streak_days ?? 0} дн.`,
+        typeof wr === 'string' ? wr : (wr.summary_text || ''),
+        '(Личная переписка с ИИ-репетитором скрыта для приватности ученика.)',
+      ].filter(Boolean).join('\n');
+      try {
+        await navigator.clipboard.writeText(lines);
+        toast('Отчёт скопирован — можно вставить в Telegram!', 'success');
+      } catch {
+        toast('Не удалось скопировать автоматически.', 'warning');
+      }
+    }
+    return;
   }
 
   // Assistant FAB
@@ -5178,6 +5295,39 @@ document.addEventListener('submit', async (e) => {
       render();
     } catch (err) {
       toast(err.message, 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'part2-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const kim = String(fd.get('kim_number') || '13');
+    const maxPts = Number(fd.get('max_points') || 2);
+    const statement = String(fd.get('statement') || '').trim();
+    const solution = String(fd.get('solution') || '').trim();
+    state.part2Kim = kim;
+    state.part2Loading = true;
+    state.part2Result = null;
+    render();
+    try {
+      const res = await api('/api/tutor/check-part2', {
+        method: 'POST',
+        body: {
+          subject: isInf(state.tutorSubject) ? 'inf' : 'math',
+          kim_number: kim,
+          statement,
+          solution,
+          max_points: maxPts,
+        },
+      });
+      state.part2Result = res;
+      if (res.quota !== undefined) state.tutorQuota = res.quota;
+    } catch (err) {
+      toast(err.message || 'Не удалось проверить решение', 'error');
+    } finally {
+      state.part2Loading = false;
+      render();
     }
     return;
   }
