@@ -345,7 +345,7 @@ def test_all_52_topics_generators_and_lectures():
         lec = get_lecture(tid)
         assert lec is not None, f"Missing lecture for {tid}"
         segs = lec["segments"]
-        assert 2 <= len(segs) <= 30, f"{tid}: unexpected segment count {len(segs)}"
+        assert 6 <= len(segs) <= 30, f"{tid}: expected full adaptive lecture >= 6 segments, got {len(segs)}"
         if tid == "math-1":
             assert len(segs) >= 12, f"math-1 expected full lecture >= 12 segments, got {len(segs)}"
         if tid in ("math-1", "inf-1", "oge-math-1", "oge-inf-1"):

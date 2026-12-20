@@ -480,6 +480,8 @@ from app.lectures_kim44 import KIM44_LECTURES
 from app.lectures_kim48 import KIM48_LECTURES
 from app.lectures_kim52 import KIM52_LECTURES
 from app.lectures_more import MORE_LECTURES
+from app.lectures_oge_inf_full import OGE_INF_FULL_LECTURES
+from app.lectures_oge_math_full import OGE_MATH_FULL_LECTURES
 
 LECTURES.update(EXTRA_LECTURES)
 LECTURES.update(MORE_LECTURES)
@@ -493,6 +495,8 @@ LECTURES.update(EGE_FULL_LECTURES)
 LECTURES.update(EGE_BATCH2_LECTURES)
 LECTURES.update(EGE_BATCH3_LECTURES)
 LECTURES.update(EGE_BATCH4_LECTURES)
+LECTURES.update(OGE_MATH_FULL_LECTURES)
+LECTURES.update(OGE_INF_FULL_LECTURES)
 LECTURES["math-1"] = MATH1_FULL_LECTURE
 
 
