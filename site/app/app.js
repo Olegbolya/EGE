@@ -4340,19 +4340,19 @@ function renderParentTab() {
             <span class="small"><b>Еженедельный отчёт на сайте:</b> ${esc(wrText)}</span>
             ${wr ? `
               <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0">
-                <div class="kpi" style="box-shadow:none;background:var(--card);padding:6px 8px">
+                <div class="kpi" style="box-shadow:none;background:var(--sur);padding:6px 8px">
                   <span class="xs muted">Попыток</span>
                   <b class="small">${wr.attempts ?? 0}</b>
                 </div>
-                <div class="kpi" style="box-shadow:none;background:var(--card);padding:6px 8px">
+                <div class="kpi" style="box-shadow:none;background:var(--sur);padding:6px 8px">
                   <span class="xs muted">Верных</span>
                   <b class="small">${wr.correct ?? 0}</b>
                 </div>
-                <div class="kpi" style="box-shadow:none;background:var(--card);padding:6px 8px">
+                <div class="kpi" style="box-shadow:none;background:var(--sur);padding:6px 8px">
                   <span class="xs muted">Точность</span>
                   <b class="small">${wr.accuracy_pct ?? 0}%</b>
                 </div>
-                <div class="kpi" style="box-shadow:none;background:var(--card);padding:6px 8px">
+                <div class="kpi" style="box-shadow:none;background:var(--sur);padding:6px 8px">
                   <span class="xs muted">Контрольн.</span>
                   <b class="small">${wr.tests_taken ?? 0}</b>
                 </div>
