@@ -729,6 +729,11 @@ def generate_task(topic_id: str, difficulty: int, seed: int | None = None) -> di
     kim48 = KIM48_GENERATORS.get(topic_id)
     if kim48 is not None:
         return kim48(difficulty, rng)
+    from app.generators_kim52 import KIM52_GENERATORS
+
+    kim52 = KIM52_GENERATORS.get(topic_id)
+    if kim52 is not None:
+        return kim52(difficulty, rng)
     raise ValueError(f"Unknown topic_id: {topic_id}")
 
 
