@@ -152,16 +152,16 @@ var FAQ=[
 ['Соответствуют ли задания актуальному формату экзаменов?','Банк заданий строится по спецификациям и демоверсиям ФИПИ и обновляется при изменении формата. Пробники повторяют структуру реального экзамена.'],
 ['Как формируется индивидуальный план?','Из цели (экзамен и желаемый балл), результатов диагностики и свободного времени. План пересобирается еженедельно по вашим фактическим результатам.'],
 ['Можно ли заниматься со смартфона?','Да, интерфейс адаптирован под смартфоны и планшеты: чат, тренажёры, теория и пробники работают в мобильном браузере без установки приложений.'],
-['Что входит в бесплатный тариф?','Диагностика, базовый план, ограниченный доступ к банку заданий, 5 сообщений ИИ-репетитору в день и один пробный экзамен.'],
-['Какие ограничения действуют на использование ИИ?','На бесплатном тарифе — 5 сообщений в день и ограниченные проверки фото и кода. В PRO лимиты существенно расширены; мягкие ограничения защищают сервис от перегрузки.'],
+['Что входит в бесплатный тариф?','Диагностика, базовый план, ограниченный доступ к банку заданий, 15 стартовых сообщений ИИ-репетитору (далее — обновление по 5 в день) и один тренировочный вариант.'],
+['Какие ограничения действуют на использование ИИ?','Без регистрации на лендинге доступно 3 пробных сообщения. После бесплатной регистрации — 15 стартовых сообщений (обновляются по 5 в день) и базовые проверки. В PRO — 300 / 550 сообщений и 30 / 55 проверок в месяц.'],
 ['Как отменить подписку?','В личном кабинете: «Подписка → Отменить». Доступ к PRO сохранится до конца оплаченного периода, автосписание отключится сразу.'],
 ['Как вернуть деньги?','В течение 14 дней после оплаты, если использовано менее 20% лимитов периода. Напишите в поддержку — вернём средства на карту за 3–10 рабочих дней.'],
 ['Будут ли добавляться другие предметы?','Да. После запуска математики и информатики планируем физику и русский язык. Анонсы публикуем прямо на сайте и в личном кабинете.']
 ];
 var PRICING={
-single:[{m:1,price:890},{m:3,price:801},{m:6,price:756},{m:12,price:712}],
-periods:[{m:1,price:1490},{m:3,price:1341},{m:6,price:1266},{m:12,price:1192}],
-rows:[['Стоимость','0 ₽','890 ₽/мес. (1 предм.) · 1 490 ₽ (2 предм.)'],['Математика','Ограниченно','Полный доступ с Котом Пифагором'],['Информатика','Ограниченно','Полный доступ с Бобром Байтом'],['ЕГЭ и ОГЭ','Да','Да'],['ИИ-репетитор','15 сообщ. на старте','300 / 550 сообщений в мес.'],['Проверки 2-й части','—','30 / 55 в мес. + Бустер 190 ₽'],['Диагностика','Да','Да'],['Интерактивные лекции','1 тема целиком','Безлимит + FAQ-кэш'],['Проверка кода','Ограниченно','Песочница + разбор'],['Персональный план','Базовый','Полный, с пересборкой'],['Банк заданий','Ограниченно','Полный доступ'],['Контрольные и повторения','1 тема','Без ограничений (SM-2)'],['Подробная статистика','—','Да и отчёты родителям']]};
+single:[{m:1,total:890,price:890}],
+periods:[{m:1,total:1490,price:1490},{m:3,total:4020,price:1340},{m:12,total:14300,price:1192}],
+rows:[['Стоимость','0 ₽','890 ₽/мес. (1 предм.) · 1 490 ₽/мес. (2 предм.)'],['Математика','Ограниченно','Полный доступ с Котом Пифагором'],['Информатика','Ограниченно','Полный доступ с Бобром Байтом'],['ЕГЭ и ОГЭ','Да','Да'],['ИИ-репетитор','3 на лендинге · 15 после рег. (+5/день)','300 / 550 сообщений в мес.'],['Проверки 2-й части','—','30 / 55 в мес. + Бустер 190 ₽'],['Диагностика','Да','Да'],['Интерактивные лекции','1 тема целиком','Безлимит + быстрые ответы'],['Проверка кода','Ограниченно','Песочница + разбор'],['Персональный план','Базовый','Полный, с пересборкой'],['Банк заданий','Ограниченно','Полный доступ'],['Контрольные и повторения','1 тема','Без ограничений (интервалы)'],['Подробная статистика','—','Да и отчёты родителям']]};
 var EXAMQ={
 ege:[
 {q:'Найдите корень уравнения log\u2082(x \u2212 1) = 3.',type:'text',ans:'9',expl:'По определению логарифма x \u2212 1 = 2\u00B3 = 8, значит x = 9.',topic:'Логарифмы'},
@@ -185,19 +185,25 @@ mistakes:[{t:'Знак при раскрытии скобок',s:'Математ
 awards:[{ic:'flame',t:'Серия 14 дней',d:'Занимался две недели подряд',on:true},{ic:'zap',t:'Спринтер',d:'50 заданий за неделю',on:true},{ic:'target',t:'Снайпер',d:'20 верных ответов подряд',on:true},{ic:'code',t:'Кодер',d:'10 программ без ошибок',on:true},{ic:'sigma',t:'Алгебраист',d:'Закрыл тему «Уравнения»',on:true},{ic:'timer',t:'Марафонец',d:'Полный пробник за раз',on:false},{ic:'medal',t:'80+ на пробнике',d:'Набери 80 баллов',on:false},{ic:'trophy',t:'Сотка',d:'100 верных за месяц',on:false}]};
 var DIAGQ={
 math:[
-{q:'Решите уравнение 2x \u2212 6 = 0.',opts:['x = 3','x = \u22123','x = 6','x = 0'],a:0,topic:'Уравнения'},
-{q:'Вычислите log\u2082 8.',opts:['2','3','4','8'],a:1,topic:'Логарифмы'},
-{q:'Чему равна производная f(x) = x\u00B2?',opts:['x','2x','x\u00B2/2','2'],a:1,topic:'Производная'},
-{q:'Катеты прямоугольного треугольника 3 и 4. Гипотенуза?',opts:['5','6','7','12'],a:0,topic:'Геометрия'},
-{q:'Сколько составляет 15% от 200?',opts:['15','30','45','20'],a:1,topic:'Практические задачи'},
-{q:'Решите уравнение x\u00B2 = 16.',opts:['x = 4','x = \u22124 и 4','x = 8','x = 16'],a:1,topic:'Уравнения'}],
+{q:'Решите уравнение 2x \u2212 6 = 0.',opts:['x = 3','x = \u22123','x = 6','x = 0'],a:0,topic:'Уравнения',expl:'Переносим −6 вправо: 2x = 6, откуда x = 3.'},
+{q:'Вычислите log\u2082 8.',opts:['2','3','4','8'],a:1,topic:'Логарифмы',expl:'2\u00B3 = 8, значит log\u2082 8 = 3.'},
+{q:'Чему равна производная f(x) = x\u00B2?',opts:['x','2x','x\u00B2/2','2'],a:1,topic:'Производная',expl:'По правилу степени (x\u207F)\u2032 = n\u00B7x\u207F\u207B\u00B9 получаем 2x.'},
+{q:'Катеты прямоугольного треугольника 3 и 4. Гипотенуза?',opts:['5','6','7','12'],a:0,topic:'Геометрия',expl:'По теореме Пифагора: \u221A(3\u00B2 + 4\u00B2) = \u221A25 = 5.'},
+{q:'Сколько составляет 15% от 200?',opts:['15','30','45','20'],a:1,topic:'Практические задачи',expl:'200 \u00B7 0,15 = 30.'},
+{q:'Решите уравнение x\u00B2 = 16.',opts:['x = 4','x = \u22124 и 4','x = 8','x = 16'],a:1,topic:'Уравнения',expl:'Уравнение имеет два корня: −4 и 4.'}],
+math_oge:[
+{q:'Решите уравнение 2x \u2212 6 = 0.',opts:['x = 3','x = \u22123','x = 6','x = 0'],a:0,topic:'Уравнения',expl:'Переносим −6 вправо: 2x = 6, откуда x = 3.'},
+{q:'Вычислите: 2\u2075 \u22F7 2\u00B2.',opts:['4','6','8','16'],a:2,topic:'Степени и корни',expl:'При делении показатели вычитаются: 2\u2075\u207B\u00B2 = 2\u00B3 = 8.'},
+{q:'Катеты прямоугольного треугольника 3 и 4. Гипотенуза?',opts:['5','6','7','12'],a:0,topic:'Геометрия',expl:'По теореме Пифагора: \u221A(3\u00B2 + 4\u00B2) = \u221A25 = 5.'},
+{q:'Сколько составляет 15% от 200?',opts:['15','30','45','20'],a:1,topic:'Практические задачи',expl:'200 \u00B7 0,15 = 30.'},
+{q:'Решите уравнение x\u00B2 = 16.',opts:['x = 4','x = \u22124 и 4','x = 8','x = 16'],a:1,topic:'Уравнения',expl:'Уравнение имеет два корня: −4 и 4.'}],
 inf:[
-{q:'Чему равно 1011\u2082 в десятичной системе?',opts:['9','11','13','15'],a:1,topic:'Системы счисления'},
-{q:'Что выведет print(7 % 3)?',opts:['1','2','3','0'],a:1,topic:'Python'},
-{q:'Сколько байт в 2 Кбайт?',opts:['1024','2000','2048','512'],a:2,topic:'Кодирование'},
-{q:'Логическое И: 1 \u2227 0 =',opts:['1','0','10','Ошибка'],a:1,topic:'Логика'},
-{q:'Сколько итераций у for i in range(3)?',opts:['3: i = 0, 1, 2','3: i = 1, 2, 3','2','Бесконечно'],a:0,topic:'Алгоритмы'},
-{q:'Чему равно 10 // 3 в Python?',opts:['3.33','3','1','0'],a:1,topic:'Python'}]};
+{q:'Чему равно 1011\u2082 в десятичной системе?',opts:['9','11','13','15'],a:1,topic:'Системы счисления',expl:'1\u00B78 + 0\u00B74 + 1\u00B72 + 1\u00B71 = 11.'},
+{q:'Что выведет print(7 % 3)?',opts:['1','2','3','0'],a:0,topic:'Python',expl:'Оператор % возвращает остаток от деления: 7 = 2\u00B73 + 1, поэтому остаток равен 1.'},
+{q:'Сколько байт в 2 Кбайт?',opts:['1024','2000','2048','512'],a:2,topic:'Кодирование',expl:'В информатике 1 Кбайт = 1024 байта, значит 2 Кбайт = 2048 байт.'},
+{q:'Логическое И: 1 \u2227 0 =',opts:['1','0','10','Ошибка'],a:1,topic:'Логика',expl:'Логическое И истинно только когда оба операнда равны 1.'},
+{q:'Сколько итераций у for i in range(3)?',opts:['3: i = 0, 1, 2','3: i = 1, 2, 3','2','Бесконечно'],a:0,topic:'Алгоритмы',expl:'range(3) генерирует числа 0, 1, 2 — всего 3 итерации.'},
+{q:'Чему равно 10 // 3 в Python?',opts:['3.33','3','1','0'],a:1,topic:'Python',expl:'Оператор // выполняет целочисленное деление: 10 // 3 = 3.'}]};
 function plural(n,a,b,c){var m=Math.abs(n)%100,k=m%10;if(m>10&&m<20)return c;if(k>1&&k<5)return b;if(k===1)return a;return c}
 /* ---------- Python subset interpreter ---------- */
 function PyError(line,msg){this.line=line;this.message=msg}
@@ -1539,7 +1545,7 @@ var cols=[
 ['Платформа',[['Возможности','sec:features'],['Тарифы','sec:pricing'],['ИИ-репетитор','nav:/ai'],['Диагностика','nav:/diagnostics'],['Пробники','sec:exams'],['Войти','auth:login']]],
 ['Подготовка',[['ЕГЭ · Математика профиль','nav:/ege/math-profile'],['ЕГЭ · Математика база','nav:/ege/math-base'],['ЕГЭ · Информатика','nav:/ege/informatics'],['ОГЭ · Математика','nav:/oge/math'],['ОГЭ · Информатика','nav:/oge/informatics'],['Банк заданий','sec:dashboard']]],
 ['Компания',[['О проекте','nav:/legal'],['Контакты','nav:/support'],['Поддержка','nav:/support'],['ВКонтакте','act:vk'],['Для родителей','nav:/parents']]],
-['Документы',[['Публичная оферта','nav:/legal'],['Политика конфиденциальности','nav:/legal'],['Пользовательское соглашение','nav:/legal'],['Условия подписки','nav:/legal'],['Условия возврата','nav:/legal'],['Согласия','nav:/legal']]]
+['Документы',[['Публичная оферта','nav:/legal?doc=offer'],['Политика конфиденциальности','nav:/legal?doc=privacy'],['Пользовательское соглашение','nav:/legal?doc=terms'],['Условия подписки','nav:/legal?doc=subscription'],['Условия возврата','nav:/legal?doc=refund'],['Согласия','nav:/legal?doc=consent']]]
 ];
 $('#ftr').innerHTML='<div class="container">'+
 '<div class="f-grid"><div class="f-brand"><span class="logo"><span class="logo-mark">'+icon('zap')+'</span><span class="logo-txt">без <s>Шпор</s></span></span><p>ИИ-школа для подготовки к ЕГЭ и ОГЭ по математике и информатике. Понятные объяснения, проверка решений и кода, персональный план — 24/7.</p><div class="f-soc"><button type="button" data-act="vk" aria-label="ВКонтакте"><b>VK</b></button><a href="mailto:hello@bezshpor.ru" aria-label="Почта">'+icon('mail')+'</a></div></div>'+
@@ -1551,7 +1557,7 @@ cols.map(function(c){return '<div class="f-col"><span>'+c[0]+'</span>'+c[1].map(
  return '<button type="button" data-act="'+p[1]+'">'+l[0]+'</button>';
 }).join('')+'</div>'}).join('')+'</div>'+
 '<div class="f-ai">'+icon('info')+'<p>Сервис использует искусственный интеллект: ответы и проверки могут содержать неточности — перепроверяйте важные решения. «без Шпор» — цифровой тренажёр, не выдаёт документы об образовании. Задания готовятся по открытым спецификациям ФИПИ. 12+</p></div>'+
-'<div class="f-legal"><span>© 2026 ООО «Без Шпор» · ИНН 7701234567 · ОГРН 1237700123456 · 115035, г. Москва, Садовническая наб., 9, стр. 2</span><span><a href="mailto:hello@bezshpor.ru">hello@bezshpor.ru</a> · <a href="mailto:support@bezshpor.ru">support@bezshpor.ru</a> · <button type="button" class="link" data-ckopen>Настройки cookies</button></span></div></div>';
+'<div class="f-legal"><span>© 2026 «без Шпор» · тестовый стенд обкатки (юридические реквизиты публикуются при открытии оплат)</span><span><a href="mailto:hello@bezshpor.ru">hello@bezshpor.ru</a> · <a href="mailto:support@bezshpor.ru">support@bezshpor.ru</a> · <button type="button" class="link" data-ckopen>Настройки cookies</button></span></div></div>';
 on($('#ftr'),'click','[data-act]',function(){toast('info','Сообщество ВКонтакте появится к запуску платформы 🙂')});
 on($('#ftr'),'click','[data-ckopen]',openCookieSettings);
 }
@@ -1692,7 +1698,7 @@ var extra={
  'b-code':'<pre class="bx-code">'+pyHl('if n % 2 == 0:\n    print("чётное")')+'</pre>',
  'b-analytics':'<svg viewBox="0 0 200 46" class="bx-spark"><path d="M4 40 L34 34 L64 36 L94 26 L124 20 L154 14 L196 6" class="sp-line"/><path d="M4 40 L34 34 L64 36 L94 26 L124 20 L154 14 L196 6 L196 44 L4 44 Z" class="sp-fill"/></svg>',
  'b-bank':'<div class="bx-chips"><span>№13 · стерео</span><span>№14 · числа</span><span>№18 · параметр</span></div>',
- 'b-exam':'<div class="bx-timer">'+icon('timer')+'03:55:00<span>формат реального экзамена</span></div>',
+ 'b-exam':'<div class="bx-timer">'+icon('timer')+'30 / 90 мин<span>тренировка формата КИМ</span></div>',
  'b-photo':'<div class="bx-scan"><i></i></div>'
 };
 return '<section id="features" class="sec"><div class="container">'+
@@ -1772,18 +1778,19 @@ if(st.phase==='form'){
 root.innerHTML=railHTML()+html;
 }
 function buildQuiz(){
-var m=DIAGQ.math,i=DIAGQ.inf,list;
+var isOge=st.sel.exam==='ОГЭ';
+var m=isOge?DIAGQ.math_oge:DIAGQ.math,i=DIAGQ.inf,list;
 if(st.sel.subj==='math')list=[m[0],m[1],m[2],m[3],m[4]];
 else if(st.sel.subj==='inf')list=[i[0],i[1],i[2],i[3],i[4]];
-else list=[m[0],m[1],m[3],i[0],i[1]];
+else list=[m[0],m[1],isOge?m[2]:m[3],i[0],i[1]];
 st.quiz={list:list,idx:0,answers:[]};
 st.phase='quiz';render();
 }
 function resultHTML(){
-var q=st.quiz,correct=0,strong=[],weak=[];
+var q=st.quiz,correct=0,strong=[],weak=[],missCounts={};
 q.list.forEach(function(qq,i){
  if(q.answers[i]===qq.a){correct++;if(strong.indexOf(qq.topic)<0)strong.push(qq.topic)}
- else if(weak.indexOf(qq.topic)<0)weak.push(qq.topic);
+ else{missCounts[qq.topic]=(missCounts[qq.topic]||0)+1;if(weak.indexOf(qq.topic)<0)weak.push(qq.topic)}
 });
 var score=Math.round(correct/q.list.length*100);
 var lvl=score<40?'Начальный':score<60?'Базовый':score<80?'Уверенный':'Продвинутый';
@@ -1791,20 +1798,29 @@ var lvlC=score<40?'coral':score<60?'amber':score<80?'blue':'teal';
 var timeMap={'15':'5 коротких занятий в неделю по 15 минут — темп «без выгорания»','30':'оптимально: 30 минут в день, 6 дней в неделю','60':'ускоренный трек: 2 блока по 30 минут ежедневно','120':'интенсив: 2 часа в день с обязательным выходным'};
 var load=timeMap[st.sel.time]||timeMap['30'];
 var goalLab=st.sel.goal==='100'?'100 баллов':st.sel.goal&&st.sel.goal.length<=2?'оценка '+st.sel.goal:st.sel.goal+' баллов';
+var breakdownHTML='<div class="dr-plan" style="margin-top:12px"><h5>'+icon('list')+'Разбор ответов</h5>'+q.list.map(function(qq,i){
+ var ok=q.answers[i]===qq.a,ua=qq.opts[q.answers[i]]||'—',ca=qq.opts[qq.a];
+ return '<div class="dr-week" style="flex-direction:column;align-items:flex-start;gap:2px"><b>'+(ok?'✅':'❌')+' '+esc(qq.q)+'</b><span style="font-size:.82rem">Твой ответ: <b>'+esc(ua)+'</b>'+(ok?'':' · Верный: <b>'+esc(ca)+'</b>')+(qq.expl?' — '+esc(qq.expl):'')+'</span></div>';
+}).join('')+'</div>';
+var weakHTML=weak.length?weak.map(function(t){
+ var single=(missCounts[t]||0)<=1;
+ return '<span class="tag warn">'+esc(t)+(single?' · 1 ошибка — повод перепроверить':'')+'</span>';
+}).join(''):'<span class="tag ok">Явных провалов нет — усложняем программу</span>';
 var weeks=[
- ['Неделя 1–2','Фундамент: '+(weak[0]||strong[0]||'базовые темы')+' + ежедневная разминка по 5 заданий'],
- ['Неделя 3–4','Рост: '+(weak[1]||'усложнение заданий')+' и первое умное повторение'],
- ['Неделя 5','Первый пробник в формате экзамена + работа над ошибками'],
- ['Неделя 6+','Закрепление слабых тем, второй пробник, корректировка плана']];
+ ['Неделя 1–2','Фундамент: '+(weak[0]?weak[0]+' (начнём с 1 проверочной задачи)':'базовые темы')+' + ежедневная разминка'],
+ ['Неделя 3–4','Рост: '+(weak[1]||'усложнение заданий')+' и первое интервальное повторение'],
+ ['Неделя 5','Короткий тренировочный вариант + работа над ошибками'],
+ ['Неделя 6+','Закрепление тем, повторный пробник, корректировка плана']];
 var circ=2*Math.PI*44;
-S.diag={score:score,lvl:lvl,date:'19.12.2026'};LS.set('diag',S.diag);
+S.diag={score:score,lvl:lvl,date:'20.12.2026'};LS.set('diag',S.diag);
 return '<div class="diag-main"><div class="diag-result">'+
 '<div class="dr-head"><div class="dr-gauge"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="dg-bg"/><circle cx="50" cy="50" r="44" class="dg-fg '+lvlC+'" style="stroke-dasharray:'+circ.toFixed(1)+';stroke-dashoffset:'+(circ*(1-score/100)).toFixed(1)+'"/></svg><div><b>'+score+'%</b><span>верных</span></div></div>'+
-'<div class="dr-meta"><span class="chip chip-'+lvlC+'">Уровень: '+lvl+'</span><h4>'+(score>=80?'Отличная база! Шлифуем до максимума.':score>=60?'Хорошая база — есть что подтянуть.':'Стартуем с фундамента — это нормально!')+'</h4><p>Цель: <b>'+goalLab+'</b> · '+st.sel.exam+' · нагрузка: '+load+'</p></div></div>'+
-'<div class="dr-cols"><div class="dr-col ok"><h5>'+icon('checkCircle')+'Сильные стороны</h5>'+(strong.length?strong.map(function(t){return '<span class="tag ok">'+t+'</span>'}).join(''):'<span class="tag">Пока формируются — начнём с азов</span>')+'</div>'+
-'<div class="dr-col warn"><h5>'+icon('alert')+'Слабые темы</h5>'+(weak.length?weak.map(function(t){return '<span class="tag warn">'+t+'</span>'}).join(''):'<span class="tag ok">Явных провалов нет — усложняем программу</span>')+'</div></div>'+
+'<div class="dr-meta"><span class="chip chip-'+lvlC+'">Уровень: '+lvl+'</span><h4>'+(score>=80?'Отличная база! Шлифуем до максимума.':score>=60?'Хорошая база — есть что подтянуть.':'Стартуем с фундамента — это нормально!')+'</h4><p>Цель: <b>'+goalLab+'</b> · '+esc(st.sel.exam||'')+' · нагрузка: '+load+'</p></div></div>'+
+'<div class="dr-cols"><div class="dr-col ok"><h5>'+icon('checkCircle')+'Сильные стороны</h5>'+(strong.length?strong.map(function(t){return '<span class="tag ok">'+esc(t)+'</span>'}).join(''):'<span class="tag">Пока формируются — начнём с азов</span>')+'</div>'+
+'<div class="dr-col warn"><h5>'+icon('alert')+'Зоны для проверки</h5>'+weakHTML+'</div></div>'+
+breakdownHTML+
 '<div class="dr-plan"><h5>'+icon('calendar')+'Предварительный план подготовки</h5>'+weeks.map(function(w){return '<div class="dr-week"><b>'+w[0]+'</b><span>'+w[1]+'</span></div>'}).join('')+'</div>'+
-'<div class="dr-actions"><button type="button" class="btn btn-primary btn-lg" data-auth="register">Сохранить план в кабинете '+icon('arrowR')+'</button><button type="button" class="btn btn-ghost" data-restart>'+icon('refresh')+'Пройти заново</button></div></div></div>';
+'<div class="dr-actions"><button type="button" class="btn btn-primary btn-lg" data-save-diag-to-app>Сохранить план в кабинете '+icon('arrowR')+'</button><button type="button" class="btn btn-ghost" data-restart>'+icon('refresh')+'Пройти заново</button></div></div></div>';
 }
 on(root,'click','.dopt[data-v]',function(e,b){
  var ss=steps(),s=ss[st.step];
@@ -1824,7 +1840,18 @@ on(root,'click','.dopt[data-qi]',function(e,b){
   else{st.phase='calc';render();T(function(){st.phase='result';render();toast('success','Диагностика завершена — план готов!')},1500)}
  },300);
 });
-on(root,'click','[data-restart]',function(){st.phase='form';st.step=0;st.sel={cls:null,exam:null,subj:null,level:null,goal:null,time:null};st.quiz=null;render()});
+on(root,'click','[data-save-diag-to-app]',function(){
+ try{
+  var gradeNum=parseInt(st.sel.cls,10)||11;
+  var examCode=st.sel.exam==='ОГЭ'?'oge':'ege';
+  var subjList=st.sel.subj==='math'?['math']:st.sel.subj==='inf'?['inf']:['math','inf'];
+  var targetNum=parseInt(String(st.sel.goal||'').replace(/[^0-9]/g,''),10)||(examCode==='oge'?4:80);
+  var draft={exam_type:examCode,grade:gradeNum,subjects:subjList,target:targetNum,minutes:parseInt(st.sel.time,10)||30,ts:Date.now()};
+  localStorage.setItem('bsp_diag_draft',JSON.stringify(draft));
+ }catch(e){}
+ location.href='/app/?mode=register&from=diag';
+});
+on(root,'click','[data-restart]',function(){st.phase='form';st.step=0;st.sel={cls:null,exam:null,subj:null,level:null,time:null,goal:null};st.quiz=null;render()});
 render();
 return {destroy:function(){st.dead=true;st.timers.forEach(clearTimeout)}};
 }
@@ -2032,13 +2059,13 @@ var rows=[['Математика','Отдельная оплата','Включ�
 return '<section id="calc" class="sec sec-tint"><div class="container">'+
 '<div class="sec-head rv"><span class="eyebrow">'+icon('wallet')+'Сравнение стоимости</span><h2>Два предмета в одной подписке</h2><p class="sec-sub">Посчитай, сколько стоит подготовка с репетиторами — и сколько экономит «без Шпор».</p></div>'+
 '<div class="calc-grid"><div class="calc-card card rv"><h3>'+icon('settings')+'Параметры подготовки</h3>'+
-'<div class="calc-field"><label>Стоимость занятия с репетитором <output data-out="price">1 500 ₽</output></label><input type="range" min="500" max="5000" step="100" value="1500" data-calc="price"></div>'+
-'<div class="calc-field"><label>Количество предметов</label><div class="stepper"><button type="button" data-step="subjects,-1">'+icon('minus')+'</button><b data-val="subjects">2</b><button type="button" data-step="subjects,1">'+icon('plus')+'</button></div></div>'+
-'<div class="calc-field"><label>Занятий в неделю (на предмет)</label><div class="stepper"><button type="button" data-step="perWeek,-1">'+icon('minus')+'</button><b data-val="perWeek">2</b><button type="button" data-step="perWeek,1">'+icon('plus')+'</button></div></div>'+
-'<div class="calc-field"><label>Продолжительность подготовки <output data-out="months">6 мес.</output></label><input type="range" min="1" max="12" step="1" value="6" data-calc="months"></div>'+
+'<div class="calc-field"><label for="calc-price">Стоимость занятия с репетитором <output data-out="price">1 500 ₽</output></label><input id="calc-price" type="range" min="500" max="5000" step="100" value="1500" data-calc="price"></div>'+
+'<div class="calc-field"><label>Количество предметов</label><div class="stepper"><button type="button" aria-label="Уменьшить количество предметов" data-step="subjects,-1">'+icon('minus')+'</button><b data-val="subjects">2</b><button type="button" aria-label="Увеличить количество предметов" data-step="subjects,1">'+icon('plus')+'</button></div></div>'+
+'<div class="calc-field"><label>Занятий в неделю (на предмет)</label><div class="stepper"><button type="button" aria-label="Уменьшить занятий в неделю" data-step="perWeek,-1">'+icon('minus')+'</button><b data-val="perWeek">2</b><button type="button" aria-label="Увеличить занятий в неделю" data-step="perWeek,1">'+icon('plus')+'</button></div></div>'+
+'<div class="calc-field"><label for="calc-months">Продолжительность подготовки <output data-out="months">3 мес.</output></label><input id="calc-months" type="range" min="1" max="12" step="1" value="3" data-calc="months"></div>'+
 '<button type="button" class="btn btn-primary btn-block" data-recalc>'+icon('percent')+'Рассчитать экономию</button>'+
-'<p class="calc-note">Считаем 4,3 недели в месяце. Тариф PRO подбирается по сроку: чем дольше — тем дешевле месяц.</p></div>'+
-'<div class="calc-res rv" style="--d:.1s"><div class="cr-row tutor"><span>Репетиторы</span><b data-res="tutor">0 ₽</b><em>за весь период</em></div><div class="cr-row us"><span>«без Шпор» PRO</span><b data-res="pro">0 ₽</b><em data-res="proper">1 090 ₽/мес.</em></div>'+
+'<p class="calc-note">Считаем 4,3 недели в месяце. Итог платформы считается по единому каталогу тарифов: 890 ₽/мес. (1 предм.) или 1 490 / 4 020 / 14 300 ₽ (2 предм., 1/3/12 мес.).</p></div>'+
+'<div class="calc-res rv" style="--d:.1s"><div class="cr-row tutor"><span>Репетиторы</span><b data-res="tutor">0 ₽</b><em>за весь период</em></div><div class="cr-row us"><span>«без Шпор» PRO</span><b data-res="pro">0 ₽</b><em data-res="proper">1 340 ₽/мес.</em></div>'+
 '<div class="cr-save"><span>Твоя экономия</span><b data-res="save">0 ₽</b><em data-res="pct">−0%</em><i class="cr-glow"></i></div>'+
 '<p class="cr-honest">'+icon('info')+'Честно: у нас нет живого преподавателя. Зато ИИ доступен в 3 часа ночи перед пробником — и не берёт оплату за отменённое занятие.</p></div></div>'+
 '<div class="cmp-table card rv"><table><thead><tr><th>Возможность</th><th>Репетитор</th><th class="us">без Шпор</th></tr></thead><tbody>'+
@@ -2046,11 +2073,18 @@ rows.map(function(r){return '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td class="us
 '</tbody></table></div></div></section>';
 }
 function initCalc(sec){
-var st={price:1500,subjects:2,perWeek:2,months:6};
-function proPer(m){return m>=12?890:m>=6?1090:m>=3?1290:1490}
+var st={price:1500,subjects:2,perWeek:2,months:3};
+function platformTotal(m,subj){
+ if(subj===1)return 890*m;
+ if(m===12)return 14300;
+ if(m===3)return 4020;
+ var full12=Math.floor(m/12),rem=m%12;
+ var full3=Math.floor(rem/3),rem1=rem%3;
+ return full12*14300+full3*4020+rem1*1490;
+}
 function calc(){
  var tutor=st.price*st.subjects*st.perWeek*4.33*st.months;
- var per=proPer(st.months),pro=per*st.months;
+ var pro=platformTotal(st.months,st.subjects),per=Math.round(pro/st.months);
  return {tutor:tutor,pro:pro,per:per,save:Math.max(0,tutor-pro),pct:Math.round(Math.max(0,tutor-pro)/tutor*100)};
 }
 function paint(anim){
@@ -2087,21 +2121,21 @@ paint(false);
 function createPricing(root){
 var st={p:0};
 function render(){
-var per=PRICING.periods[st.p],perOne=PRICING.single[st.p],save=Math.round((1-per.price/1490)*100);
+var per=PRICING.periods[st.p],perOne=PRICING.single[0],save=Math.round((1-per.total/(1490*per.m))*100);
 root.innerHTML='<div class="per-toggle" role="tablist">'+PRICING.periods.map(function(p,i){
- var sv=Math.round((1-p.price/1490)*100);
+ var sv=Math.round((1-p.total/(1490*p.m))*100);
  return '<button type="button" class="'+(i===st.p?'on':'')+'" data-per="'+i+'">'+p.m+' '+plural(p.m,'месяц','месяца','месяцев')+(sv?'<em>−'+sv+'%</em>':'')+'</button>';
 }).join('')+'</div>'+
 '<div class="price-grid">'+
 '<div class="price-card"><div class="pc-head"><span class="chip">Бесплатно</span><h3>Старт</h3><div class="pc-price"><b>0 ₽</b><span>навсегда</span></div></div>'+
-'<ul class="pc-list"><li>'+icon('check')+'Диагностика и персональный план</li><li>'+icon('check')+'1 тема целиком: лекция + контрольная</li><li>'+icon('check')+'15 сообщений маскоту на старте</li><li>'+icon('check')+'Отчёт для родителя</li><li class="off">'+icon('minus')+'Проверки 2-й части</li><li class="off">'+icon('minus')+'Интервальные повторения</li></ul>'+
-'<button type="button" class="btn btn-ghost btn-block" data-auth="register">Начать бесплатно</button></div>'+
-'<div class="price-card"><div class="pc-head"><span class="chip chip-blue">1 предмет</span><h3>Математика или Информатика</h3><div class="pc-price"><b>'+fmt(perOne.price)+' ₽</b><span>/мес. за '+perOne.m+' '+plural(perOne.m,'месяц','месяца','месяцев')+'</span></div><div class="pc-total">Итого '+rub(perOne.price*perOne.m)+(save?' · скидка '+save+'%':'')+'</div></div>'+
+'<ul class="pc-list"><li>'+icon('check')+'Диагностика и персональный план</li><li>'+icon('check')+'1 тема целиком: лекция + контрольная</li><li>'+icon('check')+'15 сообщ. после рег. (+5 в день)</li><li>'+icon('check')+'Отчёт для родителя</li><li class="off">'+icon('minus')+'Проверки 2-й части</li><li class="off">'+icon('minus')+'Интервальные повторения</li></ul>'+
+'<a href="/app/?mode=register" class="btn btn-ghost btn-block">Начать бесплатно</a></div>'+
+'<div class="price-card"><div class="pc-head"><span class="chip chip-blue">1 предмет · 1 мес</span><h3>Математика или Информатика</h3><div class="pc-price"><b>'+fmt(perOne.price)+' ₽</b><span>/мес.</span></div><div class="pc-total">Помесячный тариф · 890 ₽ за 30 дней</div></div>'+
 '<ul class="pc-list"><li>'+icon('checkCircle')+'1 предмет: ЕГЭ или ОГЭ целиком</li><li>'+icon('checkCircle')+'Кот Пифагор или Бобёр Байт</li><li>'+icon('checkCircle')+'300 сообщений маскоту/мес.</li><li>'+icon('checkCircle')+'30 проверок ч.2 · 25 мин голоса</li><li>'+icon('checkCircle')+'Контрольные 4+3+2 и повторения</li></ul>'+
-'<button type="button" class="btn btn-primary btn-block" data-auth="register" data-plan="single">Выбрать 1 предмет</button></div>'+
-'<div class="price-card pro"><span class="pc-pop">'+icon('zap')+'Выбор учеников</span><div class="pc-head"><span class="chip chip-lime">PRO · 2 предмета</span><h3>Полная подготовка</h3><div class="pc-price"><b>'+fmt(per.price)+' ₽</b><span>/мес. за '+per.m+' '+plural(per.m,'месяц','месяца','месяцев')+'</span></div><div class="pc-total">Итого '+rub(per.price*per.m)+(save?' · выгода '+save+'%':'')+'</div></div>'+
+'<a href="/app/?mode=register" class="btn btn-primary btn-block">Выбрать 1 предмет</a></div>'+
+'<div class="price-card pro"><span class="pc-pop">'+icon('zap')+'Выбор учеников</span><div class="pc-head"><span class="chip chip-lime">PRO · 2 предмета · '+per.m+' '+plural(per.m,'мес.','мес.','мес.')+'</span><h3>Полная подготовка</h3><div class="pc-price"><b>'+fmt(per.price)+' ₽</b><span>/мес.</span></div><div class="pc-total">Итого '+rub(per.total)+' за '+per.m+' '+plural(per.m,'месяц','месяца','месяцев')+(save?' · выгода '+save+'%':'')+'</div></div>'+
 '<ul class="pc-list"><li>'+icon('checkCircle')+'Математика + информатика полностью</li><li>'+icon('checkCircle')+'Кот Пифагор и Бобёр Байт</li><li>'+icon('checkCircle')+'550 сообщений маскотам/мес.</li><li>'+icon('checkCircle')+'55 проверок ч.2 · 45 мин голоса</li><li>'+icon('checkCircle')+'Персональный план с пересборкой</li><li>'+icon('checkCircle')+'Статистика и отчёты родителям</li></ul>'+
-'<button type="button" class="btn btn-lime btn-block" data-auth="register" data-plan="pro">Подключить PRO '+icon('arrowR')+'</button><span class="pc-cancel">Отмена в один клик · СБП +30 бонусов</span></div></div>'+
+'<a href="/app/?mode=register" class="btn btn-lime btn-block">Подключить PRO '+icon('arrowR')+'</a><span class="pc-cancel">Отмена в один клик · СБП +30 бонусов</span></div></div>'+
 '<div class="booster-note"><span>⚡ Нужны ещё проверки 2-й части или живой голос? Разовый микро-пакет <b>«Бустер» — 190 ₽</b> (+30 проверок ч.2 и +30 мин голоса).</span><a href="/app/" class="btn btn-primary btn-sm">Открыть кабинет</a></div>'+
 '<div class="price-table"><table><thead><tr><th>Возможности</th><th>Бесплатно</th><th class="us">Платные тарифы</th></tr></thead><tbody>'+
 PRICING.rows.map(function(r){
@@ -2239,14 +2273,19 @@ var ROUTES={
 '/support':{html:function(){return pageHeroHTML('msg','Поддержка','Мы на связи','Отвечаем ежедневно с 9:00 до 21:00 мск, среднее время ответа — 2 часа.','<span class="chip chip-teal">'+icon('clock')+'~2 часа</span>')+'<section class="sec"><div class="container sup-grid"><div class="auth-card card rv" id="pgSup"></div><div class="sup-side">'+[['mail','Почта','support@bezshpor.ru — вопросы по оплате, доступу и технике.'],['users','Кабинет на сайте','Все уведомления, отчёты родителя и обращения работают прямо внутри сайта.'],['book','База ответов','19 подробных ответов в разделе «Вопросы» на главной.']].map(function(c,i){return '<div class="sa-card rv" style="--d:'+(i*0.06)+'s"><i>'+icon(c[0])+'</i><h3>'+c[1]+'</h3><p>'+c[2]+'</p></div>'}).join('')+'<button type="button" class="btn btn-soft btn-block rv" data-sec="faq">'+icon('search')+'Открыть вопросы и ответы</button></div></div></section>'},
  init:function(page){var box=$('#pgSup',page);box.innerHTML=supportHTML();wireSupport(box)}},
 '/legal':{html:function(){return pageHeroHTML('doc','Документы','Правовая информация','Редакция от 15.12.2026 · предварительные документы до официального запуска платформы.','')+'<section class="sec"><div class="container legal-wrap"><div class="legal-tabs rv">'+LEGAL.map(function(l,i){return '<button type="button" class="'+(i===0?'on':'')+'" data-doc="'+i+'">'+l[1]+'</button>'}).join('')+'</div><div class="legal-body card rv" data-legalbody></div><p class="calc-note rv">'+icon('mail')+'Вопросы по документам: <a href="mailto:legal@bezshpor.ru">legal@bezshpor.ru</a></p></div></section>'},
- init:function(page){
-  function show(i){
-   var l=LEGAL[i];
-   $$('[data-doc]',page).forEach(function(b,j){b.classList.toggle('on',j===i)});
-   $('[data-legalbody]',page).innerHTML='<h3>'+l[1]+'</h3><span class="chip">Редакция от 15.12.2026 · предварительная</span><p>'+l[2]+'</p><p>Полный текст документа предоставляется по запросу на legal@bezshpor.ru и публикуется здесь при официальном запуске сервиса.</p>';
+ init:function(page,query){
+  function show(i,updateHash){
+   var idx=Math.max(0,Math.min(LEGAL.length-1,i));
+   var l=LEGAL[idx];
+   $$('[data-doc]',page).forEach(function(b,j){b.classList.toggle('on',j===idx)});
+   $('[data-legalbody]',page).innerHTML='<h3>'+l[1]+'</h3><span class="chip">Редакция от 15.12.2026 · тестовый стенд</span><p>'+l[2]+'</p><p>Актуальные утверждённые редакции и реквизиты публикуются здесь до открытия приёма платежей. Вопросы: <a href="mailto:legal@bezshpor.ru">legal@bezshpor.ru</a>.</p>';
+   if(updateHash){location.hash='#/legal?doc='+l[0]}
   }
-  on(page,'click','[data-doc]',function(e,b){show(parseInt(b.getAttribute('data-doc'),10))});
-  show(0);
+  on(page,'click','[data-doc]',function(e,b){show(parseInt(b.getAttribute('data-doc'),10),true)});
+  var slug=query&&query.doc?query.doc:'offer';
+  var startIdx=0;
+  LEGAL.forEach(function(l,j){if(l[0]===slug)startIdx=j});
+  show(startIdx,false);
  }}
 };
 DIRS.forEach(function(d){
@@ -2262,7 +2301,24 @@ ROUTES[d.path]={html:function(){return subjectPageHTML(d)},init:function(page){
 /* ---------- router ---------- */
 var pageCleanups=[],pendingAnchor=null,initialLoad=true,homeDash=null;
 function cleanupPage(){pageCleanups.forEach(function(f){try{f()}catch(e){}});pageCleanups=[]}
-function parseHash(){var h=location.hash||'#/';if(h.indexOf('#/')===0)return {path:h.slice(1)||'/'};if(h.length>1)return {path:'/',anchor:h.slice(1)};return {path:'/'}}
+function parseHash(){
+ var h=location.hash||'#/';
+ if(h.indexOf('#/')===0){
+  var raw=h.slice(1)||'/';
+  var qi=raw.indexOf('?');
+  if(qi>=0){
+   var q={};
+   raw.slice(qi+1).split('&').forEach(function(pair){
+    var kv=pair.split('=');
+    if(kv[0])q[decodeURIComponent(kv[0])]=decodeURIComponent(kv[1]||'');
+   });
+   return {path:raw.slice(0,qi)||'/',query:q};
+  }
+  return {path:raw,query:{}};
+ }
+ if(h.length>1)return {path:'/',anchor:h.slice(1),query:{}};
+ return {path:'/',query:{}};
+}
 function navigate(p){var target='#'+p;if(location.hash===target)applyRoute();else location.hash=target}
 function goSection(id){
 if(S.route!=='/'){pendingAnchor=id;if(location.hash==='#/'||location.hash===''||location.hash==='#')applyRoute();else location.hash='#/'}
@@ -2282,7 +2338,7 @@ if(r.path==='/'){
 }else{
  S.route=r.path;stopHero();home.hidden=true;page.hidden=false;
  var def=ROUTES[r.path];
- if(def){page.innerHTML=def.html();if(def.init)def.init(page)}
+ if(def){page.innerHTML=def.html();if(def.init)def.init(page,r.query||{})}
  else render404(page);
  W.scrollTo(0,0);
 }

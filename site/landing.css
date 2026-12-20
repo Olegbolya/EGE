@@ -1111,13 +1111,22 @@ noscript .ns{position:fixed;inset:0;background:var(--bg);display:grid;place-item
 .rep-grid{grid-template-columns:repeat(2,1fr)}
 .pb-list,.ex-points{grid-template-columns:1fr}
 .hdr-nav{display:none}
-.burger{display:grid}
-.hdr-actions .btn-ghost{display:none}
+.burger{display:grid;flex-shrink:0}
+.hdr-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex-shrink:0}
+.hdr-actions .btn-ghost,.hdr-actions .btn-soft{display:none}
 .award-grid{grid-template-columns:repeat(2,1fr)}
 }
 @media(max-width:640px){
+#hdr,.hdr-in{max-width:100%;overflow-x:clip}
+.hdr-in{gap:8px;height:62px;justify-content:space-between;padding:0 12px}
+.logo{gap:7px;min-width:0}
+.logo-mark{width:32px;height:32px;flex-shrink:0}
+.logo-txt{font-size:1rem;white-space:nowrap}
+.hdr-actions{gap:6px}
+.hdr-actions .btn{padding:8px 10px;font-size:.78rem;white-space:nowrap}
+.burger{width:38px;height:38px}
 .sec{padding:60px 0}
-.container{padding:0 18px}
+.container{padding:0 16px}
 .hero-copy h1{font-size:1.85rem}
 .hero-cta .btn{width:100%}
 .hero-benefits{grid-template-columns:1fr}
@@ -1148,6 +1157,9 @@ noscript .ns{position:fixed;inset:0;background:var(--bg);display:grid;place-item
 .chat{height:540px}
 .chat-tabs button span{display:none}
 .chat-head{flex-wrap:wrap}
+@media(max-width:390px){
+.hdr-actions .btn-primary{display:none}
+}
 .f-grid{grid-template-columns:1fr 1fr}
 .hdr-actions .btn-primary{padding:9px 13px;font-size:.78rem}
 .logo-txt{font-size:.94rem}
