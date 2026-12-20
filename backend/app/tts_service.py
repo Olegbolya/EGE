@@ -147,7 +147,7 @@ def normalize_speech_text(text: str, mascot: str = "pifagor") -> str:
     for pat, repl in _STRESS_PATTERNS:
         s = pat.sub(repl, s)
     s = _WS_RE.sub(" ", s).strip()
-    return s[:1500]
+    return s[:2500]
 
 
 def _split_text_chunks(text: str, max_len: int = 190) -> list[str]:

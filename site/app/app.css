@@ -331,6 +331,8 @@ code,pre{font-family:var(--fm)}
 
 .yt-controls{display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid rgba(255,255,255,.12)}
 .yt-chapters{display:flex;gap:6px;width:100%}
+.yt-chapters.compact{gap:3px}
+.yt-chapters.compact .yt-ch-label{font-size:.66rem;text-align:center}
 .yt-chapter{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;text-align:left;background:transparent;border:none;padding:2px 0;color:#8E99C7;cursor:pointer}
 .yt-chapter:hover{color:#fff}
 .yt-chapter.active{color:#fff}

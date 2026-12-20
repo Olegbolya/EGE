@@ -2590,13 +2590,13 @@ function renderLecturePlayerView() {
       ` : ''}
 
       <div class="yt-controls">
-        <div class="yt-chapters" role="tablist" aria-label="Блоки лекции">
+        <div class="yt-chapters ${segs.length > 6 ? 'compact' : ''}" role="tablist" aria-label="Блоки лекции">
           ${segs.map((s, i) => `
             <button type="button" class="yt-chapter ${i === idx ? 'active' : i < idx ? 'done' : ''}" style="flex-grow:${Math.max(1, Math.round(tl.durs[i] || 10))}" data-seg-idx="${i}" title="${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}">
               <span class="yt-ch-track">
                 <i class="yt-ch-fill" style="width:${i < idx ? '100' : i === idx ? tl.segPct.toFixed(2) : '0'}%"></i>
               </span>
-              <span class="yt-ch-label">${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}</span>
+              <span class="yt-ch-label">${segs.length > 6 ? `${i + 1}` : `${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}`}</span>
             </button>
           `).join('')}
         </div>

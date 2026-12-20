@@ -2334,7 +2334,7 @@ def code_run(
 
 
 class TtsIn(BaseModel):
-    text: str = Field(..., min_length=1, max_length=1500)
+    text: str = Field(..., min_length=1, max_length=2500)
     mascot: Literal["pifagor", "bayt"] = "pifagor"
 
 
