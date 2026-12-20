@@ -168,6 +168,22 @@ const state = {
   routeSwapStepId: null,
   transitionModal: null,
   transitionPromptedTopics: {},
+  // Onboarding wizard (first login)
+  onboardingOpen: false,
+  onboardingDismissed: false,
+  onboardingStep: 1,
+  obExamType: 'ege',
+  obSubjects: ['math', 'inf'],
+  obTarget: 80,
+  obExamDate: '',
+  obIntensity: 'normal',
+  obDiagTasks: [],
+  obDiagAnswers: {},
+  obLoading: false,
+  // Mistakes journal tab
+  mistakesData: null,
+  mistakesFilters: { status: 'all', subject: '' },
+  mistakeAttempts: {},
   // Control work / test
   activeTest: null,
   testAnswers: {},
@@ -1223,6 +1239,23 @@ async function loadCurrentTabData() {
     const t = state.tab;
     if (t === 'today' || t === 'progress') {
       state.dashboard = await api('/api/dashboard');
+      if (
+        t === 'today' &&
+        state.user?.role === 'student' &&
+        !state.onboardingDismissed &&
+        !state.user?.route_prefs?.onboarding_done &&
+        !state.dashboard?.personal_route?.onboarding_done &&
+        !state.user?.diag?.completed_at &&
+        Number(state.dashboard?.stats?.solved_total ?? 0) === 0
+      ) {
+        openOnboardingWizard(true);
+      }
+    } else if (t === 'mistakes') {
+      const params = new URLSearchParams();
+      if (state.mistakesFilters.status && state.mistakesFilters.status !== 'all') params.set('status', state.mistakesFilters.status);
+      if (state.mistakesFilters.subject) params.set('subject', state.mistakesFilters.subject);
+      const qs = params.toString();
+      state.mistakesData = await api(`/api/mistakes${qs ? `?${qs}` : ''}`).catch(() => ({ open_count: 0, resolved_count: 0, total_count: 0, items: [] }));
     } else if (t === 'lectures') {
       const res = await api('/api/topics');
       state.topics = Array.isArray(res) ? res : (res.items || res.topics || []);
@@ -1316,7 +1349,8 @@ async function openTopicLecture(topicId) {
     const baseTopic = data.topic || data;
     state.activeTopic = Object.assign({}, baseTopic, {
       id: baseTopic.id || baseTopic.topic_id || topicId,
-      segments: data.lecture?.segments || baseTopic.segments || []
+      segments: data.lecture?.segments || baseTopic.segments || [],
+      practice_tasks: data.practice_tasks || []
     });
     state.activeSegmentIdx = 0;
     state.mascotState = 'idle';
@@ -1599,10 +1633,12 @@ function getNavItems() {
       { id: 'profile', label: 'Профиль', icon: ICONS.user }
     ];
   }
+  const openMistakes = Number(state.dashboard?.personal_route?.open_mistakes_count ?? state.mistakesData?.open_count ?? 0);
   return [
     { id: 'today', label: 'Сегодня', icon: ICONS.home },
     { id: 'lectures', label: 'Лекции и темы', icon: ICONS.play },
     { id: 'bank', label: 'Банк заданий', icon: ICONS.book },
+    { id: 'mistakes', label: 'Мои ошибки', icon: ICONS.sparkles, badge: openMistakes > 0 ? openMistakes : 0 },
     { id: 'exams', label: 'Пробники', icon: ICONS.timer },
     { id: 'tutor', label: 'ИИ-репетитор', icon: ICONS.bot },
     { id: 'progress', label: 'Успеваемость', icon: ICONS.chart },
@@ -1648,6 +1684,7 @@ function renderShell(contentHtml) {
           <button type="button" class="sb-item ${state.tab === item.id ? 'on' : ''}" data-tab="${item.id}">
             ${item.icon}
             <span>${esc(item.label)}</span>
+            ${item.badge ? `<span class="sb-badge">${item.badge}</span>` : ''}
           </button>
         `).join('')}
       </nav>
@@ -2870,6 +2907,50 @@ function renderLecturePlayerView() {
         </div>
       `}
     </section>
+
+    ${(() => {
+      const pTasks = topic.practice_tasks || [];
+      if (!pTasks.length) return '';
+      const solvedCnt = pTasks.filter((pt) => state.bankAttempts[pt.id]?.ok).length;
+      return `
+      <section class="card lec-practice-box">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">✍️ Закрепи тему прямо здесь (3 задачи)</h3>
+            <span class="xs muted">Решай задачи без перехода в общий банк — с подсказками и проверкой формул</span>
+          </div>
+          <span class="chip ${solvedCnt === pTasks.length ? 'chip-lime' : 'chip-blue'}">Решено ${solvedCnt}/${pTasks.length}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          ${pTasks.map((task, idx) => {
+            const hints = state.bankHints[task.id] || [];
+            const attempt = state.bankAttempts[task.id];
+            const nextStep = hints.length + 1;
+            return `
+            <article class="lec-prac-item">
+              <div class="test-item-head" style="margin-bottom:6px">
+                <span class="chip chip-blue">Задача ${idx + 1}</span>
+                <span class="stars-diff">${diffStars(task.difficulty)}</span>
+              </div>
+              <div style="font-size:.93rem;margin-bottom:10px;white-space:pre-wrap">${renderMathHTML(task.statement_md || '', { auto: !inf })}</div>
+              <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
+                <input name="answer" type="text" required placeholder="Введи ответ">
+                <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
+                <button type="button" class="btn btn-soft btn-sm" data-task-hint="${esc(task.id)}" data-hint-step="${nextStep}" ${nextStep > 3 ? 'disabled' : ''}>
+                  ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки'}
+                </button>
+              </form>
+              ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
+              ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${fmtMd(attempt.msg)}</div>` : ''}
+            </article>`;
+          }).join('')}
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+          <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9 задач) →</button>
+          <button type="button" class="btn btn-soft btn-sm" data-request-next-topic="${esc(topic.id)}">Перейти к следующей теме маршрута →</button>
+        </div>
+      </section>`;
+    })()}
   </div>`;
 }
 
@@ -4025,6 +4106,7 @@ function renderPersonalRouteCard(route) {
               <button type="button" class="${route.intensity === 'intense' ? 'on' : ''}" data-route-intensity="intense">Интенсив · 45м</button>
             </div>
             <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-soft btn-sm" data-open-onboarding>🧭 Мастер настройки</button>
               <button type="button" class="btn btn-ghost btn-sm" data-route-toggle="off">Отключить рекомендации</button>
             </div>
           </div>
@@ -4181,6 +4263,181 @@ async function openTransitionGuard(currentTopicId, nextTopicId = null) {
   }
 }
 
+function openOnboardingWizard(isAuto = false) {
+  state.onboardingOpen = true;
+  state.onboardingStep = 1;
+  state.obExamType = state.user?.exam_type || 'ege';
+  state.obSubjects = Array.isArray(state.user?.subjects) && state.user.subjects.length ? [...state.user.subjects] : ['math', 'inf'];
+  state.obTarget = Number(state.user?.target_score || (state.obExamType === 'oge' ? 5 : 80));
+  state.obExamDate = state.user?.exam_date || '';
+  state.obIntensity = state.dashboard?.personal_route?.intensity || 'normal';
+  state.obDiagTasks = [];
+  state.obDiagAnswers = {};
+  if (!isAuto) render();
+}
+
+function renderOnboardingModal() {
+  if (!state.onboardingOpen) return '';
+  const step = state.onboardingStep || 1;
+  const isOge = state.obExamType === 'oge';
+  const hasMath = state.obSubjects.includes('math');
+  const hasInf = state.obSubjects.includes('inf');
+
+  return `
+  <div class="modal-backdrop" id="onboarding-modal-backdrop">
+    <div class="transition-modal ob-modal" role="dialog" aria-modal="true" aria-labelledby="ob-title">
+      <button type="button" class="tm-close" data-ob-close aria-label="Закрыть">✕</button>
+      <div class="ob-steps">
+        <span class="chip ${step >= 1 ? 'chip-blue' : ''}">1. Экзамен</span>
+        <span class="chip ${step >= 2 ? 'chip-blue' : ''}">2. Цель и темп</span>
+        <span class="chip ${step >= 3 ? 'chip-blue' : ''}">3. Мини-диагностика</span>
+      </div>
+
+      ${step === 1 ? `
+        <h3 id="ob-title" style="font-family:var(--fd);font-size:1.2rem;margin:10px 0 6px">Привет! Настроим твой маршрут за 40 секунд</h3>
+        <p class="small muted" style="margin-bottom:14px">Выбери экзамен и предметы — ИИ-репетиторы соберут персональный план с первого дня.</p>
+        <div class="xs" style="font-weight:800;margin-bottom:6px">Формат экзамена</div>
+        <div class="ob-choice-grid" style="margin-bottom:14px">
+          <button type="button" class="ob-choice ${state.obExamType === 'ege' ? 'on' : ''}" data-ob-exam="ege">
+            <b>ЕГЭ (10–11 класс)</b>
+            <span class="xs muted">Шкала 0–100 баллов</span>
+          </button>
+          <button type="button" class="ob-choice ${state.obExamType === 'oge' ? 'on' : ''}" data-ob-exam="oge">
+            <b>ОГЭ (8–9 класс)</b>
+            <span class="xs muted">Оценка 2–5</span>
+          </button>
+        </div>
+        <div class="xs" style="font-weight:800;margin-bottom:6px">Какие предметы готовим?</div>
+        <div class="ob-choice-grid">
+          <button type="button" class="ob-choice ${hasMath ? 'on' : ''}" data-ob-subj="math">
+            <b>📐 Математика</b>
+            <span class="xs muted">Кот Пифагор</span>
+          </button>
+          <button type="button" class="ob-choice ${hasInf ? 'on' : ''}" data-ob-subj="inf">
+            <b>💻 Информатика</b>
+            <span class="xs muted">Бобёр Байт</span>
+          </button>
+        </div>
+        <div class="tm-actions" style="margin-top:18px;justify-content:space-between">
+          <button type="button" class="btn btn-ghost" data-ob-close>Пропустить</button>
+          <button type="button" class="btn btn-primary" data-ob-step="2">Далее →</button>
+        </div>
+      ` : step === 2 ? `
+        <h3 id="ob-title" style="font-family:var(--fd);font-size:1.18rem;margin:10px 0 6px">Твоя цель и комфортный темп</h3>
+        <p class="small muted" style="margin-bottom:14px">Поможем распределить нагрузку до дня экзамена без выгорания.</p>
+        <div class="xs" style="font-weight:800;margin-bottom:6px">Цель ${isOge ? '(оценка 3–5 или баллы)' : '(баллы ЕГЭ)'}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+          ${(isOge ? [4, 5] : [70, 80, 90]).map((v) => `
+            <button type="button" class="btn btn-sm ${Number(state.obTarget) === v ? 'btn-lime' : 'btn-soft'}" data-ob-target="${v}">${v}</button>
+          `).join('')}
+          <input type="number" id="ob-target-input" min="2" max="100" value="${esc(state.obTarget)}" class="route-inp" style="width:92px">
+        </div>
+        <div class="xs" style="font-weight:800;margin-bottom:6px">Дата экзамена (необязательно)</div>
+        <input type="date" id="ob-date-input" value="${esc(state.obExamDate)}" class="route-inp" style="margin-bottom:14px;width:100%;max-width:220px">
+        <div class="xs" style="font-weight:800;margin-bottom:6px">Интенсивность в день</div>
+        <div class="seg-filter" style="flex-wrap:wrap">
+          <button type="button" class="${state.obIntensity === 'light' ? 'on' : ''}" data-ob-intensity="light">Лёгкий · 15м</button>
+          <button type="button" class="${state.obIntensity === 'normal' ? 'on' : ''}" data-ob-intensity="normal">Обычный · 25м</button>
+          <button type="button" class="${state.obIntensity === 'intense' ? 'on' : ''}" data-ob-intensity="intense">Интенсив · 45м</button>
+        </div>
+        <div class="tm-actions" style="margin-top:18px;justify-content:space-between">
+          <button type="button" class="btn btn-ghost" data-ob-step="1">← Назад</button>
+          <button type="button" class="btn btn-primary" data-ob-to-diag ${state.obLoading ? 'disabled' : ''}>${state.obLoading ? 'Готовим задачи…' : 'К мини-диагностике →'}</button>
+        </div>
+      ` : `
+        <h3 id="ob-title" style="font-family:var(--fd);font-size:1.15rem;margin:10px 0 6px">Мини-диагностика (${state.obDiagTasks.length} задач)</h3>
+        <p class="small muted" style="margin-bottom:12px">Реши сколько успеешь — за завершение начислим <b>+35 бонусов</b> и сразу поднимем слабые темы в начало маршрута.</p>
+        <form id="ob-diag-form" style="display:flex;flex-direction:column;gap:10px;max-height:46vh;overflow-y:auto;padding-right:4px">
+          ${state.obDiagTasks.map((t, i) => `
+            <div class="diag-q-card">
+              <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;flex-wrap:wrap">
+                <span class="xs" style="font-weight:800">${i + 1}. ${esc(t.topic_title)} <span class="muted">· № ${esc(t.kim_number)}</span></span>
+                <span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span>
+              </div>
+              <div class="small" style="margin-bottom:6px">${renderMathHTML(t.statement_md || '', { auto: !isInf(t.subject) })}</div>
+              <input type="text" data-ob-ans="${esc(t.id)}" value="${esc(state.obDiagAnswers[t.id] || '')}" placeholder="Ответ">
+            </div>
+          `).join('')}
+        </form>
+        <div class="tm-actions" style="margin-top:14px;justify-content:space-between">
+          <button type="button" class="btn btn-ghost" data-ob-skip-diag ${state.obLoading ? 'disabled' : ''}>Пропустить и открыть маршрут</button>
+          <button type="submit" form="ob-diag-form" class="btn btn-lime" ${state.obLoading ? 'disabled' : ''}>${state.obLoading ? 'Собираем…' : 'Завершить и собрать маршрут (+35)'}</button>
+        </div>
+      `}
+    </div>
+  </div>`;
+}
+
+function renderMistakesTab() {
+  const md = state.mistakesData || { open_count: 0, resolved_count: 0, total_count: 0, items: [] };
+  const items = md.items || [];
+  return `
+  <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px">
+    <div class="kpi">
+      <span class="kpi-label">Открытых ошибок</span>
+      <span class="kpi-val ${md.open_count > 0 ? 'coral' : 'teal'}">${md.open_count}</span>
+      <span class="kpi-sub">Ждут повторного решения</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Исправлено</span>
+      <span class="kpi-val teal">${md.resolved_count}</span>
+      <span class="kpi-sub">Решил верно после ошибки</span>
+    </div>
+    <div class="kpi" style="justify-content:center;gap:8px">
+      <span class="kpi-label">Быстрая отработка</span>
+      <button type="button" class="btn btn-primary btn-sm" data-tab="today">⚡ Спринт на «Сегодня»</button>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px">
+    <div class="seg-filter">
+      <button type="button" class="${state.mistakesFilters.status === 'all' ? 'on' : ''}" data-mistake-status="all">Все (${md.total_count})</button>
+      <button type="button" class="${state.mistakesFilters.status === 'open' ? 'on' : ''}" data-mistake-status="open">Открытые (${md.open_count})</button>
+      <button type="button" class="${state.mistakesFilters.status === 'resolved' ? 'on' : ''}" data-mistake-status="resolved">Исправленные (${md.resolved_count})</button>
+    </div>
+    <div class="seg-filter">
+      <button type="button" class="${state.mistakesFilters.subject === '' ? 'on' : ''}" data-mistake-subj="">Все предметы</button>
+      <button type="button" class="${state.mistakesFilters.subject === 'math' ? 'on' : ''}" data-mistake-subj="math">Математика</button>
+      <button type="button" class="${state.mistakesFilters.subject === 'inf' ? 'on' : ''}" data-mistake-subj="inf">Информатика</button>
+    </div>
+  </div>
+
+  ${items.length ? items.map((it) => {
+    const hints = state.bankHints[it.task_id] || [];
+    const att = state.mistakeAttempts[it.task_id];
+    const nextStep = hints.length + 1;
+    const inf = isInf(it.subject);
+    return `
+    <article class="card mistake-card ${it.resolved ? 'resolved' : ''}">
+      <div class="test-item-head" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <span class="chip ${it.resolved ? 'chip-teal' : 'chip-coral'}">${it.resolved ? '✅ Исправлена' : '🔴 Открыта'}</span>
+          <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(it.subject))}</span>
+          <span class="chip">№ ${esc(it.kim_number || '—')} · ${esc(it.topic_title)}</span>
+          <span class="xs muted">ошибок: ${it.wrong_count}</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-open-topic="${esc(it.topic_id)}">Лекция →</button>
+      </div>
+      <div style="font-size:.94rem;margin-bottom:8px;white-space:pre-wrap">${renderMathHTML(it.statement_md || '', { auto: !inf })}</div>
+      <div class="xs muted" style="margin-bottom:10px">Прошлый неверный ответ: <b>${esc(it.last_wrong_answer || '—')}</b>${it.last_wrong_at ? ` · ${fmtDateTime(it.last_wrong_at)}` : ''}</div>
+      <form class="qa-input-row" data-mistake-attempt="${esc(it.task_id)}">
+        <input name="answer" type="text" required placeholder="${it.resolved ? 'Повторить ещё раз…' : 'Введи исправленный ответ'}">
+        <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
+        <button type="button" class="btn btn-soft btn-sm" data-task-hint="${esc(it.task_id)}" data-hint-step="${nextStep}" ${nextStep > 3 ? 'disabled' : ''}>
+          ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки'}
+        </button>
+      </form>
+      ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
+      ${att ? `<div class="attempt-box ${att.ok ? 'ok' : 'bad'}">${fmtMd(att.msg)}</div>` : ''}
+    </article>`;
+  }).join('') : `
+    <div class="empty-state">
+      <b>Ошибок по выбранным фильтрам нет 🎉</b>
+      <p class="small" style="margin-top:6px">Все задачи, где случилась ошибка, будут автоматически попадать сюда для разбора и закрепления.</p>
+    </div>
+  `}`;
+}
+
 // =========================================================================
 // Main Render
 // =========================================================================
@@ -4195,6 +4452,7 @@ function render() {
       case 'today': view = renderTodayTab(); break;
       case 'lectures': view = renderLecturesTab(); break;
       case 'bank': view = renderBankTab(); break;
+      case 'mistakes': view = renderMistakesTab(); break;
       case 'exams': view = renderExamsTab(); break;
       case 'tutor': view = renderTutorTab(); break;
       case 'progress': view = renderProgressTab(); break;
@@ -4205,7 +4463,7 @@ function render() {
       case 'admin': view = renderAdminTab(); break;
       default: view = renderTodayTab();
     }
-    root.innerHTML = renderShell(view) + renderTransitionModal();
+    root.innerHTML = renderShell(view) + renderTransitionModal() + renderOnboardingModal();
     if (state.tab === 'tutor') {
       const box = document.getElementById('tutor-msgs');
       if (box) box.scrollTop = box.scrollHeight;
@@ -4674,6 +4932,118 @@ document.addEventListener('click', async (e) => {
     state.activeTest = null;
     state.testResult = null;
     await openTopicLecture(nextTid);
+    return;
+  }
+
+  // Onboarding wizard controls
+  if (target.closest('[data-open-onboarding]')) {
+    openOnboardingWizard(false);
+    return;
+  }
+  if (target.closest('[data-ob-close]') || target.id === 'onboarding-modal-backdrop') {
+    state.onboardingOpen = false;
+    state.onboardingDismissed = true;
+    render();
+    return;
+  }
+  const obExam = target.closest('[data-ob-exam]');
+  if (obExam) {
+    const et = obExam.getAttribute('data-ob-exam');
+    state.obExamType = et;
+    state.obTarget = et === 'oge' ? 5 : 80;
+    render();
+    return;
+  }
+  const obSubj = target.closest('[data-ob-subj]');
+  if (obSubj) {
+    const s = obSubj.getAttribute('data-ob-subj');
+    const cur = new Set(state.obSubjects || []);
+    if (cur.has(s) && cur.size > 1) cur.delete(s);
+    else cur.add(s);
+    state.obSubjects = [...cur];
+    render();
+    return;
+  }
+  const obTargetBtn = target.closest('[data-ob-target]');
+  if (obTargetBtn) {
+    state.obTarget = Number(obTargetBtn.getAttribute('data-ob-target'));
+    render();
+    return;
+  }
+  const obIntBtn = target.closest('[data-ob-intensity]');
+  if (obIntBtn) {
+    state.obIntensity = obIntBtn.getAttribute('data-ob-intensity');
+    render();
+    return;
+  }
+  const obStepBtn = target.closest('[data-ob-step]');
+  if (obStepBtn) {
+    state.onboardingStep = Number(obStepBtn.getAttribute('data-ob-step')) || 1;
+    render();
+    return;
+  }
+  if (target.closest('[data-ob-to-diag]')) {
+    const tInp = document.getElementById('ob-target-input');
+    const dInp = document.getElementById('ob-date-input');
+    if (tInp) state.obTarget = Math.min(100, Math.max(2, Number(tInp.value || state.obTarget || 80)));
+    if (dInp) state.obExamDate = String(dInp.value || '').trim();
+    state.obLoading = true;
+    render();
+    try {
+      const diagData = await api(`/api/diagnostic/start?exam_type=${encodeURIComponent(state.obExamType)}`);
+      state.obDiagTasks = diagData.tasks || [];
+      state.obDiagAnswers = {};
+      state.onboardingStep = 3;
+    } catch (err) {
+      toast(err.message || 'Не удалось загрузить диагностику', 'error');
+    } finally {
+      state.obLoading = false;
+      render();
+    }
+    return;
+  }
+  if (target.closest('[data-ob-skip-diag]')) {
+    state.obLoading = true;
+    render();
+    try {
+      const res = await api('/api/route/preferences', {
+        method: 'PATCH',
+        body: {
+          onboarding_done: true,
+          exam_type: state.obExamType,
+          subjects: state.obSubjects,
+          target_score: Number(state.obTarget || 80),
+          exam_date: state.obExamDate || null,
+          intensity: state.obIntensity,
+          enabled: true,
+        },
+      });
+      if (res.user) state.user = res.user;
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      state.onboardingOpen = false;
+      state.onboardingDismissed = true;
+      toast('Маршрут настроен! Можно начинать 🚀', 'success');
+      state.dashboard = await api('/api/dashboard');
+    } catch (err) {
+      toast(err.message || 'Не удалось сохранить настройки', 'error');
+    } finally {
+      state.obLoading = false;
+      render();
+    }
+    return;
+  }
+
+  // Mistakes journal filters
+  const mStatus = target.closest('[data-mistake-status]');
+  if (mStatus) {
+    state.mistakesFilters.status = mStatus.getAttribute('data-mistake-status') || 'all';
+    await loadCurrentTabData();
+    return;
+  }
+  const mSubj = target.closest('[data-mistake-subj]');
+  if (mSubj) {
+    state.mistakesFilters.subject = mSubj.getAttribute('data-mistake-subj') || '';
+    await loadCurrentTabData();
     return;
   }
 
@@ -5664,11 +6034,14 @@ document.addEventListener('submit', async (e) => {
       };
       render();
       if (ok) {
-        const taskObj = (state.bankTasks || []).find((x) => String(x.id) === String(tid));
-        const topicId = taskObj?.topic_id || state.bankFilters.topic_id;
+        const taskObj = (state.bankTasks || []).find((x) => String(x.id) === String(tid))
+          || (state.activeTopic?.practice_tasks || []).find((x) => String(x.id) === String(tid));
+        const topicId = taskObj?.topic_id || state.activeTopic?.id || state.bankFilters.topic_id;
         const tp = topicId ? (state.dashboard?.topics_progress || []).find((x) => x.topic_id === topicId) : null;
         if (tp) tp.solved_tasks = Number(tp.solved_tasks ?? tp.solved_count ?? 0) + 1;
-        if (topicId && tp?.lecture_completed && !state.transitionPromptedTopics[topicId]) {
+        const inlineTasks = state.activeTopic?.id === topicId ? (state.activeTopic.practice_tasks || []) : [];
+        const allInlineSolved = inlineTasks.length > 0 && inlineTasks.every((pt) => state.bankAttempts[pt.id]?.ok);
+        if (topicId && (tp?.lecture_completed || allInlineSolved) && !state.transitionPromptedTopics[topicId]) {
           state.transitionPromptedTopics[topicId] = true;
           openTransitionGuard(topicId);
         }
@@ -5799,6 +6172,90 @@ document.addEventListener('submit', async (e) => {
       toast(`Спасибо за отзыв (#${res.ticket_number})!`, 'success');
     } catch (err) {
       toast(err.message || 'Не удалось отправить отзыв', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'ob-diag-form') {
+    e.preventDefault();
+    const answers = (state.obDiagTasks || []).map((t) => {
+      const el = form.querySelector(`[data-ob-ans="${t.id}"]`);
+      const val = String(el?.value ?? state.obDiagAnswers[t.id] ?? '').trim();
+      state.obDiagAnswers[t.id] = val;
+      return { task_id: t.id, answer: val };
+    });
+    state.obLoading = true;
+    render();
+    try {
+      const prefRes = await api('/api/route/preferences', {
+        method: 'PATCH',
+        body: {
+          onboarding_done: true,
+          exam_type: state.obExamType,
+          subjects: state.obSubjects,
+          target_score: Number(state.obTarget || 80),
+          exam_date: state.obExamDate || null,
+          intensity: state.obIntensity,
+          enabled: true,
+        },
+      });
+      if (prefRes.user) state.user = prefRes.user;
+      const diagTarget = Math.min(100, Math.max(30, Number(state.obTarget) <= 5 ? Number(state.obTarget) * 18 : Number(state.obTarget || 80)));
+      const dRes = await api('/api/diagnostic/submit', {
+        method: 'POST',
+        body: {
+          exam_type: state.obExamType,
+          target_score: diagTarget,
+          hours_per_week: state.obIntensity === 'intense' ? 8 : (state.obIntensity === 'light' ? 3 : 5),
+          answers,
+        },
+      });
+      if (state.user) state.user.diag = dRes.diag;
+      state.onboardingOpen = false;
+      state.onboardingDismissed = true;
+      state.diagResult = dRes;
+      fireConfetti();
+      toast(dRes.bonus_awarded ? `Маршрут готов! +${dRes.bonus_awarded} бонусов 🎉` : 'Персональный маршрут собран!', 'success');
+      state.dashboard = await api('/api/dashboard');
+      loadNotifications();
+    } catch (err) {
+      toast(err.message || 'Не удалось завершить мастер настройки', 'error');
+    } finally {
+      state.obLoading = false;
+      render();
+    }
+    return;
+  }
+
+  if (form.matches('[data-mistake-attempt]')) {
+    e.preventDefault();
+    const tid = form.getAttribute('data-mistake-attempt');
+    const ans = String(new FormData(form).get('answer') || '').trim();
+    try {
+      const res = await api(`/api/tasks/${encodeURIComponent(tid)}/attempt`, {
+        method: 'POST',
+        body: { answer: ans },
+      });
+      const ok = Boolean(res.is_correct ?? res.correct ?? res.ok);
+      state.mistakeAttempts[tid] = {
+        ok,
+        msg: res.feedback || res.message || (ok ? '✅ Верно! Ошибка закрыта.' : '❌ Пока не сходится — попробуй подсказку.'),
+      };
+      if (ok) {
+        fireConfetti();
+        toast('Ошибка закрыта! Отличная работа ✅', 'success');
+        const params = new URLSearchParams();
+        if (state.mistakesFilters.status && state.mistakesFilters.status !== 'all') params.set('status', state.mistakesFilters.status);
+        if (state.mistakesFilters.subject) params.set('subject', state.mistakesFilters.subject);
+        const qs = params.toString();
+        state.mistakesData = await api(`/api/mistakes${qs ? `?${qs}` : ''}`).catch(() => state.mistakesData);
+        if (state.dashboard?.personal_route && state.mistakesData) {
+          state.dashboard.personal_route.open_mistakes_count = state.mistakesData.open_count;
+        }
+      }
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось проверить ответ', 'error');
     }
     return;
   }

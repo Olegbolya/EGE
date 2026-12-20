@@ -268,6 +268,24 @@ def get_topic_detail(topic_id: str, db: Session = Depends(get_db)):
                 Task.is_active.is_(True),
             )
         ) or 0
+    practice_rows = list(
+        db.scalars(
+            select(Task)
+            .where(Task.topic_id == topic_id, Task.is_active.is_(True))
+            .order_by(Task.difficulty.asc(), Task.id.asc())
+            .limit(3)
+        )
+    )
+    if len(practice_rows) < 3:
+        _ensure_test_tasks(db, topic_id)
+        practice_rows = list(
+            db.scalars(
+                select(Task)
+                .where(Task.topic_id == topic_id, Task.is_active.is_(True))
+                .order_by(Task.difficulty.asc(), Task.id.asc())
+                .limit(3)
+            )
+        )
     return {
         "topic": {
             "id": topic.id,
@@ -282,6 +300,7 @@ def get_topic_detail(topic_id: str, db: Session = Depends(get_db)):
         },
         "lecture": get_lecture(topic_id),
         "task_counts": counts,
+        "practice_tasks": [_serialize_task_public(t) for t in practice_rows],
     }
 
 
@@ -865,7 +884,14 @@ def patch_route_preferences(
         prefs["pinned_order"] = [str(x) for x in payload.pinned_order if x]
     if payload.reset_skipped:
         prefs["skipped_topics"] = []
+    if payload.onboarding_done is not None:
+        prefs["onboarding_done"] = payload.onboarding_done
     user.route_prefs = dict(prefs)
+
+    if payload.exam_type is not None:
+        user.exam_type = payload.exam_type
+    if payload.subjects is not None and len(payload.subjects) > 0:
+        user.subjects = list(dict.fromkeys(payload.subjects))
 
     if payload.target_score is not None:
         user.target_score = payload.target_score
@@ -975,3 +1001,97 @@ def route_transition_advice(
                 .limit(1)
             )
     return generate_transition_advice(db, user, current_topic, next_topic)
+
+
+@router.get("/api/mistakes")
+def list_mistakes(
+    subject: str | None = None,
+    exam_type: str | None = None,
+    status: Literal["all", "open", "resolved"] = "all",
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(Attempt)
+            .where(Attempt.user_id == user.id)
+            .order_by(Attempt.created_at.asc())
+        )
+    )
+    by_task: dict[int, dict[str, Any]] = {}
+    for a in rows:
+        st = by_task.setdefault(
+            a.task_id,
+            {
+                "wrong_count": 0,
+                "last_wrong_answer": "",
+                "last_wrong_at": None,
+                "last_correct_at": None,
+            },
+        )
+        if a.correct:
+            st["last_correct_at"] = a.created_at
+        else:
+            st["wrong_count"] += 1
+            st["last_wrong_answer"] = a.user_answer
+            st["last_wrong_at"] = a.created_at
+
+    mistake_task_ids = [tid for tid, st in by_task.items() if st["wrong_count"] >= 1]
+    if not mistake_task_ids:
+        return {"open_count": 0, "resolved_count": 0, "total_count": 0, "items": []}
+
+    tasks = {t.id: t for t in db.scalars(select(Task).where(Task.id.in_(mistake_task_ids)))}
+    topics = {tp.id: tp for tp in db.scalars(select(Topic))}
+
+    all_items: list[dict[str, Any]] = []
+    open_count = 0
+    resolved_count = 0
+    for tid in mistake_task_ids:
+        task = tasks.get(tid)
+        if not task:
+            continue
+        topic = topics.get(task.topic_id)
+        st = by_task[tid]
+        last_w = st["last_wrong_at"]
+        last_c = st["last_correct_at"]
+        resolved = bool(last_c and last_w and last_c > last_w)
+        if resolved:
+            resolved_count += 1
+        else:
+            open_count += 1
+        all_items.append({
+            "task_id": task.id,
+            "topic_id": task.topic_id,
+            "topic_title": topic.title if topic else task.topic_id,
+            "subject": task.subject,
+            "exam_type": task.exam_type,
+            "kim_number": task.kim_number,
+            "difficulty": task.difficulty,
+            "statement_md": task.statement_md,
+            "last_wrong_answer": st["last_wrong_answer"],
+            "wrong_count": st["wrong_count"],
+            "last_wrong_at": last_w.isoformat() if last_w else None,
+            "resolved": resolved,
+            "resolved_at": last_c.isoformat() if resolved and last_c else None,
+        })
+
+    all_items.sort(key=lambda x: (1 if x["resolved"] else 0, x["last_wrong_at"] or ""), reverse=False)
+    open_items = sorted([x for x in all_items if not x["resolved"]], key=lambda x: x["last_wrong_at"] or "", reverse=True)
+    res_items = sorted([x for x in all_items if x["resolved"]], key=lambda x: x["last_wrong_at"] or "", reverse=True)
+    ordered = open_items + res_items
+
+    if subject:
+        ordered = [x for x in ordered if x["subject"] == subject]
+    if exam_type:
+        ordered = [x for x in ordered if x["exam_type"] == exam_type]
+    if status == "open":
+        ordered = [x for x in ordered if not x["resolved"]]
+    elif status == "resolved":
+        ordered = [x for x in ordered if x["resolved"]]
+
+    return {
+        "open_count": open_count,
+        "resolved_count": resolved_count,
+        "total_count": open_count + resolved_count,
+        "items": ordered,
+    }

@@ -1070,6 +1070,80 @@ def test_personal_route_and_transition_advice(client: TestClient):
     assert len(body["advice_md"]) >= 40
 
 
+def test_onboarding_inline_practice_and_mistakes_journal(client: TestClient):
+    import uuid
+
+    uniq = uuid.uuid4().hex[:6]
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Новичок Онбординг",
+            "email": f"onb_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "student",
+            "grade": 11,
+            "exam_type": "ege",
+            "consent_pdn": True,
+            "consent_parent": True,
+        },
+    )
+    assert reg.status_code == 200
+    h = _auth(reg.json()["token"])
+
+    # 1. Fresh student starts with onboarding_done = False
+    dash = client.get("/api/dashboard", headers=h).json()
+    assert dash["personal_route"]["onboarding_done"] is False
+    assert dash["personal_route"]["open_mistakes_count"] == 0
+
+    # Complete onboarding preferences
+    pref = client.patch(
+        "/api/route/preferences",
+        headers=h,
+        json={
+            "onboarding_done": True,
+            "exam_type": "ege",
+            "subjects": ["math", "inf"],
+            "target_score": 90,
+            "intensity": "normal",
+        },
+    )
+    assert pref.status_code == 200
+    assert pref.json()["personal_route"]["onboarding_done"] is True
+    assert pref.json()["personal_route"]["target_score"] == 90
+
+    # 2. Topic detail includes 3 inline practice_tasks (no leaked answers)
+    detail = client.get("/api/topics/math-1", headers=h)
+    assert detail.status_code == 200
+    ptasks = detail.json()["practice_tasks"]
+    assert len(ptasks) == 3
+    assert all("answer" not in t for t in ptasks)
+
+    # 3. Wrong attempt shows up in /api/mistakes?status=open
+    task_id = ptasks[0]["id"]
+    bad = client.post(f"/api/tasks/{task_id}/attempt", headers=h, json={"answer": "__wrong_val__"})
+    assert bad.status_code == 200
+    assert bad.json()["correct"] is False
+
+    m_open = client.get("/api/mistakes?status=open", headers=h)
+    assert m_open.status_code == 200
+    assert m_open.json()["open_count"] == 1
+    assert m_open.json()["resolved_count"] == 0
+    assert m_open.json()["items"][0]["task_id"] == task_id
+    assert m_open.json()["items"][0]["resolved"] is False
+
+    # 4. Correct retry resolves the mistake
+    with SessionLocal() as db:
+        expected = db.get(Task, task_id).answer
+    good = client.post(f"/api/tasks/{task_id}/attempt", headers=h, json={"answer": expected})
+    assert good.status_code == 200
+    assert good.json()["correct"] is True
+
+    m_all = client.get("/api/mistakes", headers=h).json()
+    assert m_all["open_count"] == 0
+    assert m_all["resolved_count"] == 1
+    assert m_all["items"][0]["resolved"] is True
+
+
 
 
 

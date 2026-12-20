@@ -60,11 +60,35 @@ def normalize_route_prefs(raw: dict[str, Any] | None) -> dict[str, Any]:
     custom_tasks = {str(k): str(v) for k, v in custom_raw.items() if k and v}
     return {
         "enabled": bool(src.get("enabled", True)),
+        "onboarding_done": bool(src.get("onboarding_done", False)),
         "intensity": intensity,
         "skipped_topics": list(dict.fromkeys(skipped)),
         "pinned_order": list(dict.fromkeys(pinned)),
         "custom_tasks": custom_tasks,
     }
+
+
+def _count_open_mistakes(db: Session, user_id: int) -> int:
+    rows = list(
+        db.scalars(
+            select(Attempt)
+            .where(Attempt.user_id == user_id)
+            .order_by(Attempt.created_at.asc())
+        )
+    )
+    by_task: dict[int, dict[str, Any]] = {}
+    for a in rows:
+        st = by_task.setdefault(a.task_id, {"wrong_at": None, "correct_at": None})
+        if a.correct:
+            st["correct_at"] = a.created_at
+        else:
+            st["wrong_at"] = a.created_at
+    open_cnt = 0
+    for st in by_task.values():
+        if st["wrong_at"] is not None:
+            if st["correct_at"] is None or st["correct_at"] <= st["wrong_at"]:
+                open_cnt += 1
+    return open_cnt
 
 
 def _collect_recent_mistake(db: Session, user_id: int) -> dict[str, Any] | None:
@@ -390,6 +414,8 @@ def build_personal_route(
 
     return {
         "enabled": prefs["enabled"],
+        "onboarding_done": prefs["onboarding_done"],
+        "open_mistakes_count": _count_open_mistakes(db, user.id),
         "intensity": intensity_key,
         "intensity_label": cfg["label"],
         "daily_minutes_target": cfg["target_min"],

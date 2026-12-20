@@ -269,6 +269,9 @@ class RoutePrefsPatchIn(BaseModel):
     exam_date: str | None = None
     pinned_order: list[str] | None = None
     reset_skipped: bool | None = None
+    onboarding_done: bool | None = None
+    exam_type: Literal["ege", "oge"] | None = None
+    subjects: list[Literal["math", "inf"]] | None = None
 
 
 class RouteSkipIn(BaseModel):

@@ -791,3 +791,20 @@ code,pre{font-family:var(--fm)}
   .route-step-actions .btn{flex:1;justify-content:center}
   .route-seq-item{flex-wrap:wrap}
 }
+
+/* Sidebar badge, Onboarding Wizard, Inline Lecture Practice, Mistakes Tab */
+.sb-badge{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#EF4444;color:#fff;font-size:.68rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+.ob-modal{width:min(600px,100%)}
+.ob-steps{display:flex;gap:6px;flex-wrap:wrap;padding-right:34px;margin-bottom:4px}
+.ob-choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ob-choice{text-align:left;background:var(--bg);border:1.5px solid var(--line2);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;transition:border-color .15s,background .15s}
+.ob-choice.on{background:#EEF2FF;border-color:var(--blue);box-shadow:0 4px 14px rgba(49,92,255,.15)}
+.ob-choice b{font-size:.92rem;color:var(--ink)}
+.lec-practice-box{margin-top:16px;border:1.5px solid #C7D2FE;background:var(--sur)}
+.lec-prac-item{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.mistake-card{margin-bottom:12px;border-left:4px solid var(--coral)}
+.mistake-card.resolved{border-left-color:var(--teal);opacity:.92}
+.kpi-val.coral{color:var(--coral)}
+@media(max-width:600px){
+  .ob-choice-grid{grid-template-columns:1fr}
+}
