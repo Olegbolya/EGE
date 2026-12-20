@@ -288,9 +288,9 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
     assert len(leads.json()) >= 1
 
 
-def test_part2_fipi_checker():
-    token = _demo_login("student")
-    headers = {"Authorization": f"Bearer {token}"}
+def test_part2_fipi_checker(client: TestClient):
+    token = client.post("/api/auth/demo-login", json={"role": "student"}).json()["token"]
+    headers = _auth(token)
 
     # Too short attempt rejected politely (anti-cheatsheet policy)
     short_res = client.post(
