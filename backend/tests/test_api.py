@@ -177,7 +177,7 @@ def test_student_learning_flow(client: TestClient):
     assert len(topics) == 40
 
     detail = client.get("/api/topics/math-2", headers=headers).json()
-    assert len(detail["lecture"]["segments"]) == 3
+    assert len(detail["lecture"]["segments"]) >= 12
     assert detail["task_counts"]["1"] >= 4
     assert detail["task_counts"]["2"] >= 3
     assert detail["task_counts"]["3"] >= 2

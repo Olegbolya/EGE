@@ -138,6 +138,7 @@ const state = {
   lecturePlaying: false,
   lecturePausedAt: 0,
   lectureSpeed: 1,
+  lectureSpeedOpen: false,
   lectureFinished: false,
   lectureMuted: false,
   lectureLoadingAudio: false,
@@ -154,6 +155,7 @@ const state = {
   quad: { a: 1, b: -5, c: 6 },
   trigDeg: 150,
   geom: { a: 3, b: 4, k: 2 },
+  funcFit: { kind: 'lin', k: 2, b: -1, a: 1, xv: 1, yv: -2 },
   // Informatics widgets
   graphW: { ab: 3, bc: 2, ac: 7, cd: 3, bd: 6 },
   venn: { a: 220, b: 180, ab: 60 },
@@ -504,7 +506,104 @@ function clearSession() {
 // =========================================================================
 // Continuous Lecture Player Engine (Yandex SpeechKit TTS + YouTube controls)
 // =========================================================================
-const LEC_SPEEDS = [0.85, 1, 1.25, 1.5];
+const LEC_SPEED_MIN = 0.5;
+const LEC_SPEED_MAX = 2.0;
+const LEC_SPEED_STEP = 0.05;
+const LEC_SPEED_PRESETS = [0.75, 1.0, 1.25, 1.5, 1.75];
+
+function _clampSpeed(raw) {
+  const n = Number(raw);
+  const safe = Number.isFinite(n) ? n : 1;
+  const clamped = Math.max(LEC_SPEED_MIN, Math.min(LEC_SPEED_MAX, safe));
+  return Math.round(clamped * 20) / 20;
+}
+
+function _fmtSpeed(v) {
+  return `${_clampSpeed(v).toFixed(2)}×`;
+}
+
+function _setLectureSpeed(nextRaw) {
+  const speed = _clampSpeed(nextRaw);
+  state.lectureSpeed = speed;
+  if (currentAudio) currentAudio.playbackRate = speed;
+  const label = _fmtSpeed(speed);
+  const btn = document.getElementById('btn-lec-speed');
+  if (btn) btn.textContent = label;
+  const valEl = document.getElementById('lec-speed-val');
+  if (valEl) valEl.textContent = label;
+  const slider = document.getElementById('lec-speed-slider');
+  if (slider) slider.value = speed.toFixed(2);
+  document.querySelectorAll('[data-lec-speed-set]').forEach((el) => {
+    const pv = _clampSpeed(el.getAttribute('data-lec-speed-set'));
+    el.classList.toggle('active', Math.abs(pv - speed) < 0.001);
+  });
+  return speed;
+}
+
+function _splitLongCue(sentence, maxLen = 88) {
+  const trimmed = String(sentence || '').trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= maxLen) return [trimmed];
+  const clauses = trimmed.split(/(?<=[,:;—–])\s+/).map((p) => p.trim()).filter(Boolean);
+  const out = [];
+  let cur = '';
+  const pushWordWrapped = (piece) => {
+    const words = piece.split(/\s+/).filter(Boolean);
+    let buf = '';
+    for (const w of words) {
+      if (!buf) buf = w;
+      else if (buf.length + 1 + w.length <= maxLen) buf += ` ${w}`;
+      else { out.push(buf); buf = w; }
+    }
+    if (buf) out.push(buf);
+  };
+  for (const cl of clauses) {
+    if (cl.length > maxLen) {
+      if (cur) { out.push(cur); cur = ''; }
+      pushWordWrapped(cl);
+    } else if (!cur) {
+      cur = cl;
+    } else if (cur.length + 1 + cl.length <= maxLen) {
+      cur += ` ${cl}`;
+    } else {
+      out.push(cur);
+      cur = cl;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+function _buildSubtitleCues(text) {
+  const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const sentences = clean.split(/(?<=[.!?…])\s+/).map((s) => s.trim()).filter(Boolean);
+  const pieces = [];
+  for (const sent of sentences) {
+    if (sent.length <= 96) pieces.push(sent);
+    else pieces.push(..._splitLongCue(sent, 88));
+  }
+  const totalLen = Math.max(1, pieces.reduce((sum, p) => sum + Math.max(1, p.length), 0));
+  let acc = 0;
+  return pieces.map((p, i) => {
+    const startPct = (acc / totalLen) * 100;
+    acc += Math.max(1, p.length);
+    const endPct = i === pieces.length - 1 ? 100 : (acc / totalLen) * 100;
+    return { text: p, startPct, endPct };
+  });
+}
+
+function _getActiveSubtitleCue(seg, segPct) {
+  const cues = _buildSubtitleCues(_segSpeechText(seg));
+  if (!cues.length) return { text: '', idx: 0, total: 0 };
+  const pct = Math.max(0, Math.min(100, Number(segPct) || 0));
+  for (let i = 0; i < cues.length; i++) {
+    if (pct <= cues[i].endPct || i === cues.length - 1) {
+      return { text: cues[i].text, idx: i, total: cues.length };
+    }
+  }
+  return { text: cues[0].text, idx: 0, total: cues.length };
+}
 const ttsBlobCache = new Map();
 let currentAudio = null;
 let currentAudioSegKey = null;
@@ -738,6 +837,16 @@ function updateLectureProgressDOM() {
     if (nextStep !== state.lectureBoardStep) {
       state.lectureBoardStep = nextStep;
       updateBoardStepDOM(nextStep);
+    }
+  }
+
+  if (state.lectureSubtitles) {
+    const capEl = document.getElementById('lec-captions-text');
+    if (capEl && segs[idx]) {
+      const cue = _getActiveSubtitleCue(segs[idx], tl.segPct);
+      if (capEl.textContent !== cue.text) {
+        capEl.textContent = cue.text;
+      }
     }
   }
 }
@@ -1712,6 +1821,91 @@ function renderGridShapeSVG(gsRaw) {
   return { svg, info, formulaChip, kind, a, b, h };
 }
 
+// =========================================================================
+// SVG Function Fitting Widget (for math-11, КИМ 11)
+// =========================================================================
+function renderFuncFitSVG(ffRaw) {
+  const kind = ['lin', 'hyp', 'par'].includes(ffRaw?.kind) ? ffRaw.kind : 'lin';
+  const k = Number.isFinite(Number(ffRaw?.k)) ? Number(ffRaw.k) : 2;
+  const b = Number.isFinite(Number(ffRaw?.b)) ? Number(ffRaw.b) : -1;
+  const a = Number.isFinite(Number(ffRaw?.a)) ? Number(ffRaw.a) : 1;
+  const xv = Number.isFinite(Number(ffRaw?.xv)) ? Number(ffRaw.xv) : 1;
+  const yv = Number.isFinite(Number(ffRaw?.yv)) ? Number(ffRaw.yv) : -2;
+
+  const W = 400, H = 260;
+  const xMin = -6, xMax = 6, yMin = -6, yMax = 6;
+  const sx = (x) => ((x - xMin) / (xMax - xMin)) * W;
+  const sy = (y) => H - ((y - yMin) / (yMax - yMin)) * H;
+
+  const gridLines = [];
+  for (let x = -5; x <= 5; x++) {
+    gridLines.push(`<line x1="${sx(x).toFixed(1)}" y1="0" x2="${sx(x).toFixed(1)}" y2="${H}" stroke="rgba(255,255,255,.08)" stroke-width="1"/>`);
+  }
+  for (let y = -5; y <= 5; y++) {
+    gridLines.push(`<line x1="0" y1="${sy(y).toFixed(1)}" x2="${W}" y2="${sy(y).toFixed(1)}" stroke="rgba(255,255,255,.08)" stroke-width="1"/>`);
+  }
+
+  let curveSvg = '';
+  let ptsSvg = '';
+  let info = '';
+  let formula = '';
+  const fmtS = (v) => (v >= 0 ? `+ ${v}` : `− ${Math.abs(v)}`);
+  const dot = (x, y, col = '#C5F467') => {
+    if (x < xMin || x > xMax || y < yMin || y > yMax) return '';
+    return `<circle cx="${sx(x).toFixed(1)}" cy="${sy(y).toFixed(1)}" r="5" fill="${col}" stroke="#0B1230" stroke-width="1.6"/>`
+      + `<text x="${(sx(x) + 8).toFixed(1)}" y="${(sy(y) - 6).toFixed(1)}" font-size="10.5" font-weight="800" fill="${col}" font-family="monospace">(${x};${y})</text>`;
+  };
+
+  if (kind === 'lin') {
+    const pts = [];
+    for (let x = xMin; x <= xMax; x += 0.2) {
+      const y = k * x + b;
+      if (y >= yMin - 3 && y <= yMax + 3) pts.push(`${sx(x).toFixed(1)},${sy(y).toFixed(1)}`);
+    }
+    curveSvg = `<polyline points="${pts.join(' ')}" fill="none" stroke="#7EA4FF" stroke-width="3" stroke-linecap="round"/>`;
+    ptsSvg = dot(0, b, '#FF9E64') + dot(1, k + b, '#C5F467') + dot(2, 2 * k + b, '#C5F467');
+    formula = `f(x) = ${k}x ${fmtS(b)}`;
+    info = `Прямая: угловой коэффициент k = ${k}, пересечение с осью Y в (0; ${b}) · f(3) = ${3 * k + b}`;
+  } else if (kind === 'hyp') {
+    const kSafe = Math.abs(k) < 0.1 ? 2 : k;
+    const drawBranch = (from, to) => {
+      const seg = [];
+      for (let x = from; x <= to; x += 0.08) {
+        const y = kSafe / x + a;
+        if (y >= yMin - 2 && y <= yMax + 2) seg.push(`${sx(x).toFixed(1)},${sy(y).toFixed(1)}`);
+      }
+      return seg.length > 1 ? `<polyline points="${seg.join(' ')}" fill="none" stroke="#4DE2B3" stroke-width="3" stroke-linecap="round"/>` : '';
+    };
+    const asym = `<line x1="0" y1="${sy(a).toFixed(1)}" x2="${W}" y2="${sy(a).toFixed(1)}" stroke="#FF9E64" stroke-dasharray="5 4" stroke-width="1.6" opacity=".85"/>`;
+    curveSvg = asym + drawBranch(xMin, -0.25) + drawBranch(0.25, xMax);
+    ptsSvg = dot(1, Number((kSafe + a).toFixed(1)), '#C5F467') + dot(-1, Number((-kSafe + a).toFixed(1)), '#C5F467');
+    formula = `f(x) = ${kSafe}/x ${fmtS(a)}`;
+    info = `Гипербола: асимптота y = ${a} (оранжевый пунктир) · f(1) = ${kSafe + a}, f(−1) = ${-kSafe + a}`;
+  } else {
+    const aSafe = Math.abs(a) < 0.1 ? 1 : a;
+    const pts = [];
+    for (let x = xMin; x <= xMax; x += 0.1) {
+      const y = aSafe * (x - xv) * (x - xv) + yv;
+      if (y >= yMin - 3 && y <= yMax + 3) pts.push(`${sx(x).toFixed(1)},${sy(y).toFixed(1)}`);
+    }
+    curveSvg = `<polyline points="${pts.join(' ')}" fill="none" stroke="#C5F467" stroke-width="3" stroke-linecap="round"/>`;
+    ptsSvg = dot(xv, yv, '#FF9E64') + dot(xv + 1, aSafe + yv, '#C5F467');
+    formula = `f(x) = ${aSafe}(x ${xv >= 0 ? '− ' + xv : '+ ' + Math.abs(xv)})² ${fmtS(yv)}`;
+    info = `Парабола: вершина (${xv}; ${yv}) · при сдвиге +1 по X значение меняется на ${aSafe >= 0 ? '+' + aSafe : aSafe}`;
+  }
+
+  const svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Восстановление графика функции по коэффициентам">
+    ${gridLines.join('')}
+    <line x1="0" y1="${sy(0).toFixed(1)}" x2="${W}" y2="${sy(0).toFixed(1)}" stroke="rgba(255,255,255,.35)" stroke-width="1.6"/>
+    <line x1="${sx(0).toFixed(1)}" y1="0" x2="${sx(0).toFixed(1)}" y2="${H}" stroke="rgba(255,255,255,.35)" stroke-width="1.6"/>
+    ${curveSvg}
+    ${ptsSvg}
+    <text x="${W - 14}" y="${sy(0) - 6}" fill="#9AA3CE" font-size="11" font-family="monospace">x</text>
+    <text x="${sx(0) + 6}" y="14" fill="#9AA3CE" font-size="11" font-family="monospace">y</text>
+  </svg>`;
+  return { svg, info, formula, kind, k, b, a, xv, yv };
+}
+
 // SVG Quadratic Graph Widget (for Math lectures)
 // =========================================================================
 function renderQuadraticSVG(a, b, c) {
@@ -2649,10 +2843,11 @@ function renderLecturePlayerView() {
   const altExample = seg.alt?.example || seg.alt_example || 'Пример: подставь конкретное число и проследи результат — так формула запомнится сразу.';
   const faqs = seg.faq || seg.faqs || [];
   const check = seg.check || seg.mini_check || null;
-  const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : topic.id === 'oge-math-9' ? 'grid' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
+  const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : topic.id === 'math-11' ? 'func' : topic.id === 'oge-math-9' ? 'grid' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
   const infVisualKind = ['inf-6', 'oge-inf-4'].includes(topic.id) ? 'graph' : topic.id === 'oge-inf-7' ? 'venn' : topic.id === 'inf-10' ? 'fano' : null;
   const quad = widgetKind === 'quad' ? renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c) : null;
   const trig = widgetKind === 'trig' ? renderUnitCircleSVG(state.trigDeg) : null;
+  const funcF = widgetKind === 'func' ? renderFuncFitSVG(state.funcFit) : null;
   const geom = widgetKind === 'geom' ? renderGeometrySVG(state.geom.a, state.geom.b, state.geom.k) : null;
   const gridS = widgetKind === 'grid' ? renderGridShapeSVG(state.gridShape) : null;
   const graphW = infVisualKind === 'graph' ? renderGraphWidgetSVG(state.graphW) : null;
@@ -2660,6 +2855,7 @@ function renderLecturePlayerView() {
   const fano = infVisualKind === 'fano' ? renderFanoTreeSVG(state.fanoUsed) : null;
   const tl = getLectureTimeline();
   const speechText = _segSpeechText(seg);
+  const activeCue = _getActiveSubtitleCue(seg, tl.segPct);
   const stepIdx = Math.max(0, Math.min(2, Number(state.lectureBoardStep) || 0));
 
   const isFs = Boolean(document.fullscreenElement);
@@ -2714,7 +2910,9 @@ function renderLecturePlayerView() {
       </div>
 
       ${state.lectureSubtitles && speechText ? `
-        <div class="yt-captions" id="lec-captions">${esc(speechText)}</div>
+        <div class="yt-captions" id="lec-captions" role="status" aria-live="polite">
+          <span id="lec-captions-text">${esc(activeCue.text)}</span>
+        </div>
       ` : ''}
 
       ${state.lectureAutoplayBlocked ? `
@@ -2763,7 +2961,28 @@ function renderLecturePlayerView() {
           </div>
           <div class="yt-bar-right">
             <button type="button" class="yt-btn yt-btn-text ${state.lectureSubtitles ? 'active' : ''}" data-lec-subtitles title="Субтитры (C)">CC</button>
-            <button type="button" class="yt-btn yt-btn-text" data-lec-speed title="Скорость воспроизведения">${state.lectureSpeed}×</button>
+            <div class="yt-speed-wrap">
+              <button type="button" id="btn-lec-speed" class="yt-btn yt-btn-text ${state.lectureSpeedOpen ? 'active' : ''}" data-lec-speed-toggle title="Скорость воспроизведения (шаг 0.05×, клавиши < / >)">${_fmtSpeed(state.lectureSpeed)}</button>
+              ${state.lectureSpeedOpen ? `
+                <div class="yt-speed-pop" role="dialog" aria-label="Скорость воспроизведения">
+                  <div class="yt-speed-head">
+                    <span>Скорость</span>
+                    <b id="lec-speed-val">${_fmtSpeed(state.lectureSpeed)}</b>
+                    <button type="button" class="yt-speed-reset" data-lec-speed-set="1">1.00×</button>
+                  </div>
+                  <div class="yt-speed-row">
+                    <button type="button" class="yt-speed-step" data-lec-speed-delta="-0.05" title="Медленнее на 0.05×">−0.05</button>
+                    <input type="range" id="lec-speed-slider" min="0.50" max="2.00" step="0.05" value="${_clampSpeed(state.lectureSpeed).toFixed(2)}" data-lec-speed-range aria-label="Скорость от 0.50 до 2.00 с шагом 0.05">
+                    <button type="button" class="yt-speed-step" data-lec-speed-delta="0.05" title="Быстрее на 0.05×">+0.05</button>
+                  </div>
+                  <div class="yt-speed-presets">
+                    ${LEC_SPEED_PRESETS.map((pv) => `
+                      <button type="button" class="yt-speed-preset ${Math.abs(_clampSpeed(state.lectureSpeed) - pv) < 0.001 ? 'active' : ''}" data-lec-speed-set="${pv.toFixed(2)}">${pv.toFixed(2)}×</button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
             <button type="button" class="yt-btn" data-lec-mute title="${state.lectureMuted ? 'Включить звук' : 'Выключить звук'}">${state.lectureMuted ? '🔇' : '🔊'}</button>
             <button type="button" class="yt-btn" data-lec-fullscreen title="Полный экран (F)">${isFs ? '🗗' : '⛶'}</button>
           </div>
@@ -2922,11 +3141,13 @@ function renderLecturePlayerView() {
             ? '💻 Песочница Python 3.12 (ЕГЭ/ОГЭ)'
             : widgetKind === 'trig'
               ? '🧭 Интерактивная тригонометрическая окружность'
-              : widgetKind === 'grid'
-                ? '📏 Фигуры на квадратной решётке 1×1 (ОГЭ №18)'
-                : widgetKind === 'geom'
-                  ? '📐 Чертёж: Пифагор и масштабирование k² / k³'
-                  : '📈 Интерактивный график y = ax² + bx + c'
+              : widgetKind === 'func'
+                ? '📉 Графики функций по коэффициентам (ЕГЭ №11)'
+                : widgetKind === 'grid'
+                  ? '📏 Фигуры на квадратной решётке 1×1 (ОГЭ №18)'
+                  : widgetKind === 'geom'
+                    ? '📐 Чертёж: Пифагор и масштабирование k² / k³'
+                    : '📈 Интерактивный график y = ax² + bx + c'
         }</h3>
         <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${inf ? 'Python 3.12 · песочница' : '0 ₽ · без сервера'}</span>
       </div>
@@ -2955,6 +3176,53 @@ function renderLecturePlayerView() {
               <input type="range" min="0" max="360" step="15" value="${state.trigDeg}" data-trig-deg>
             </div>
             <p class="xs muted">Двигай ползунок и смотри, как меняются знаки cos (ось X, оранжевая линия) и sin (ось Y, зелёная линия) в каждой четверти.</p>
+          </div>
+        </div>
+      ` : widgetKind === 'func' ? `
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="func-svg-wrap">${funcF.svg}</div>
+            <p class="small muted" id="func-info" style="margin-top:8px;text-align:center">${esc(funcF.info)}</p>
+          </div>
+          <div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+              <button type="button" class="btn btn-sm ${funcF.kind === 'lin' ? 'btn-primary' : 'btn-ghost'}" data-func-kind="lin">Прямая</button>
+              <button type="button" class="btn btn-sm ${funcF.kind === 'hyp' ? 'btn-primary' : 'btn-ghost'}" data-func-kind="hyp">Гипербола</button>
+              <button type="button" class="btn btn-sm ${funcF.kind === 'par' ? 'btn-primary' : 'btn-ghost'}" data-func-kind="par">Парабола</button>
+            </div>
+            <div class="chip chip-lime" id="func-formula-chip" style="margin-bottom:14px;font-family:var(--fm);font-size:.92rem">${esc(funcF.formula)}</div>
+            ${funcF.kind === 'lin' ? `
+              <div class="slider-row">
+                <label><span>Наклон k</span><span class="mono" id="func-val-k">${funcF.k}</span></label>
+                <input type="range" min="-4" max="4" step="1" value="${funcF.k}" data-func-param="k">
+              </div>
+              <div class="slider-row">
+                <label><span>Сдвиг b</span><span class="mono" id="func-val-b">${funcF.b}</span></label>
+                <input type="range" min="-4" max="4" step="1" value="${funcF.b}" data-func-param="b">
+              </div>
+            ` : funcF.kind === 'hyp' ? `
+              <div class="slider-row">
+                <label><span>Коэффициент k</span><span class="mono" id="func-val-k">${funcF.k}</span></label>
+                <input type="range" min="-6" max="6" step="1" value="${funcF.k}" data-func-param="k">
+              </div>
+              <div class="slider-row">
+                <label><span>Асимптота a</span><span class="mono" id="func-val-a">${funcF.a}</span></label>
+                <input type="range" min="-3" max="3" step="1" value="${funcF.a}" data-func-param="a">
+              </div>
+            ` : `
+              <div class="slider-row">
+                <label><span>Коэффициент a</span><span class="mono" id="func-val-a">${funcF.a}</span></label>
+                <input type="range" min="-2" max="2" step="1" value="${funcF.a}" data-func-param="a">
+              </div>
+              <div class="slider-row">
+                <label><span>Вершина x₀</span><span class="mono" id="func-val-xv">${funcF.xv}</span></label>
+                <input type="range" min="-3" max="3" step="1" value="${funcF.xv}" data-func-param="xv">
+              </div>
+              <div class="slider-row">
+                <label><span>Вершина y₀</span><span class="mono" id="func-val-yv">${funcF.yv}</span></label>
+                <input type="range" min="-4" max="4" step="1" value="${funcF.yv}" data-func-param="yv">
+              </div>
+            `}
           </div>
         </div>
       ` : widgetKind === 'grid' ? `
@@ -4011,6 +4279,13 @@ async function sendAssistantMessage(text) {
 document.addEventListener('click', async (e) => {
   const target = e.target;
 
+  // Close speed popover when clicking outside
+  if (state.lectureSpeedOpen && !target.closest('.yt-speed-wrap')) {
+    state.lectureSpeedOpen = false;
+    render();
+    updateBoardStepDOM(state.lectureBoardStep);
+  }
+
   // Assistant FAB
   if (target.closest('#assistant-fab')) {
     state.assistantOpen = !state.assistantOpen;
@@ -4212,13 +4487,21 @@ document.addEventListener('click', async (e) => {
     seekLectureBy(Number(lecSeekBtn.getAttribute('data-lec-seek')) || 0);
     return;
   }
-  if (target.closest('[data-lec-speed]')) {
-    const curI = LEC_SPEEDS.indexOf(state.lectureSpeed);
-    const nextSpeed = LEC_SPEEDS[(curI + 1) % LEC_SPEEDS.length];
-    state.lectureSpeed = nextSpeed;
-    if (currentAudio) currentAudio.playbackRate = nextSpeed;
-    const btn = target.closest('[data-lec-speed]');
-    if (btn) btn.textContent = `${nextSpeed}×`;
+  if (target.closest('[data-lec-speed-toggle]')) {
+    state.lectureSpeedOpen = !state.lectureSpeedOpen;
+    render();
+    updateBoardStepDOM(state.lectureBoardStep);
+    return;
+  }
+  const speedDeltaBtn = target.closest('[data-lec-speed-delta]');
+  if (speedDeltaBtn) {
+    const delta = Number(speedDeltaBtn.getAttribute('data-lec-speed-delta')) || 0;
+    _setLectureSpeed(state.lectureSpeed + delta);
+    return;
+  }
+  const speedSetBtn = target.closest('[data-lec-speed-set]');
+  if (speedSetBtn) {
+    _setLectureSpeed(Number(speedSetBtn.getAttribute('data-lec-speed-set')));
     return;
   }
   if (target.closest('[data-lec-subtitles]')) {
@@ -4353,6 +4636,12 @@ document.addEventListener('click', async (e) => {
     } else {
       state.fanoUsed = _fanoCleanSet([...state.fanoUsed, code]);
     }
+    render();
+    return;
+  }
+  const funcKindBtn = target.closest('[data-func-kind]');
+  if (funcKindBtn) {
+    state.funcFit.kind = funcKindBtn.getAttribute('data-func-kind') || 'lin';
     render();
     return;
   }
@@ -4560,6 +4849,24 @@ document.addEventListener('click', async (e) => {
 // Live input events (sliders, bonus cap)
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.matches('[data-lec-speed-range]')) {
+    _setLectureSpeed(t.value);
+    return;
+  }
+  if (t.matches('[data-func-param]')) {
+    const k = t.getAttribute('data-func-param');
+    state.funcFit[k] = Number(t.value);
+    const ff = renderFuncFitSVG(state.funcFit);
+    const valEl = document.getElementById(`func-val-${k}`);
+    if (valEl) valEl.textContent = ff[k];
+    const wrap = document.getElementById('func-svg-wrap');
+    const info = document.getElementById('func-info');
+    const chip = document.getElementById('func-formula-chip');
+    if (wrap) wrap.innerHTML = ff.svg;
+    if (info) info.textContent = ff.info;
+    if (chip) chip.textContent = ff.formula;
+    return;
+  }
   if (t.matches('[data-grid-param]')) {
     const k = t.getAttribute('data-grid-param');
     state.gridShape[k] = Number(t.value) || 2;
@@ -5002,6 +5309,12 @@ document.addEventListener('keydown', (e) => {
       state.lectureSubtitles = !state.lectureSubtitles;
       render();
       updateBoardStepDOM(state.lectureBoardStep);
+    } else if (e.shiftKey && e.code === 'Comma') {
+      e.preventDefault();
+      _setLectureSpeed(state.lectureSpeed - LEC_SPEED_STEP);
+    } else if (e.shiftKey && e.code === 'Period') {
+      e.preventDefault();
+      _setLectureSpeed(state.lectureSpeed + LEC_SPEED_STEP);
     } else if (e.code === 'KeyF') {
       const stage = document.getElementById('lecture-stage');
       if (stage) {
