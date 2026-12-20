@@ -48,6 +48,7 @@ jobs:
       LLM_FALLBACK_API_KEY: ${{ secrets.LLM_API_KEY_AI_STUDIO_YANDEX }}
       LLM_FALLBACK_MODEL: ${{ vars.LLM_FALLBACK_MODEL }}
       YANDEX_FOLDER_ID: ${{ vars.YANDEX_FOLDER_ID }}
+      YANDEX_TTS_API_KEY: ${{ secrets.YANDEX_TTS_API_KEY || secrets.LLM_API_KEY_AI_STUDIO_YANDEX }}
     steps:
       - name: Check deploy SSH key
         id: check
@@ -144,6 +145,8 @@ jobs:
               "LLM_FALLBACK_BASE_URL": os.environ.get("LLM_FALLBACK_BASE_URL", "").strip(),
               "LLM_FALLBACK_API_KEY": os.environ.get("LLM_FALLBACK_API_KEY", "").strip(),
               "LLM_FALLBACK_MODEL": fb_model,
+              "YANDEX_TTS_API_KEY": os.environ.get("YANDEX_TTS_API_KEY", "").strip(),
+              "YANDEX_FOLDER_ID": folder_id,
           }))
           PY
 

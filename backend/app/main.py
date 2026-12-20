@@ -6,7 +6,8 @@ from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select, text
@@ -48,6 +49,7 @@ from app.security import (
     verify_password,
 )
 from app.seed import seed_database
+from app.tts_service import synthesize_speech
 
 logger = logging.getLogger(__name__)
 
@@ -2329,3 +2331,29 @@ def code_run(
     _current_user: User = Depends(get_current_user),
 ):
     return run_python_sandbox(payload.code, payload.stdin)
+
+
+class TtsIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1500)
+    mascot: Literal["pifagor", "bayt"] = "pifagor"
+
+
+@app.post("/api/tts")
+def tts_synthesize(
+    payload: TtsIn,
+    _current_user: User = Depends(get_current_user),
+):
+    try:
+        audio, media_type, hit, voice = synthesize_speech(payload.text, payload.mascot)
+    except (RuntimeError, httpx.HTTPError) as exc:
+        logger.warning("TTS unavailable (%s): %s", payload.mascot, exc)
+        raise HTTPException(status_code=503, detail="Озвучка временно недоступна.")
+    return Response(
+        content=audio,
+        media_type=media_type,
+        headers={
+            "X-TTS-Cache": "HIT" if hit else "MISS",
+            "X-TTS-Voice": voice,
+            "Cache-Control": "private, max-age=86400",
+        },
+    )

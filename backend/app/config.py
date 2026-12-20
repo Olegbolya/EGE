@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     LLM_FALLBACK_API_KEY: str = ""
     LLM_FALLBACK_MODEL: str = ""
 
+    YANDEX_TTS_API_KEY: str = ""
+    YANDEX_FOLDER_ID: str = ""
+    YANDEX_TTS_VOICE_MATH: str = "filipp"
+    YANDEX_TTS_VOICE_INF: str = "kirill"
+
     CORS_ORIGINS: str = (
         "http://localhost:3000,http://127.0.0.1:3000,"
         "http://localhost:5173,http://127.0.0.1:5173,"

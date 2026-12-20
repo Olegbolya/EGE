@@ -479,3 +479,64 @@ def test_python_code_sandbox(client: TestClient):
     assert d_loop["ok"] is False
     assert d_loop["timed_out"] is True
 
+
+def test_tts_endpoint_cache_and_auth(client: TestClient, monkeypatch, tmp_path):
+    from app import tts_service
+    from app.config import settings
+
+    # Unauthorized rejected
+    assert client.post("/api/tts", json={"text": "Привет"}).status_code == 401
+
+    token = client.post("/api/auth/demo-login", json={"role": "student"}).json()["token"]
+    headers = _auth(token)
+
+    # Without API key returns 503
+    monkeypatch.setattr(settings, "YANDEX_TTS_API_KEY", "")
+    monkeypatch.setattr(settings, "LLM_FALLBACK_API_KEY", "")
+    monkeypatch.setattr(settings, "MEDIA_DIR", str(tmp_path))
+    assert client.post("/api/tts", headers=headers, json={"text": "Тест без ключа"}).status_code == 503
+
+    # With mocked SpeechKit response -> MISS then HIT
+    fake_mp3 = b"ID3" + b"\x00" * 200
+    calls = {"count": 0}
+
+    class _FakeResp:
+        status_code = 200
+        content = fake_mp3
+        text = ""
+
+        def raise_for_status(self):
+            return None
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, data=None):
+            calls["count"] += 1
+            return _FakeResp()
+
+    monkeypatch.setattr(settings, "YANDEX_TTS_API_KEY", "test-yandex-key")
+    monkeypatch.setattr(settings, "YANDEX_FOLDER_ID", "b1gtest")
+    monkeypatch.setattr(tts_service.httpx, "Client", _FakeClient)
+
+    r1 = client.post("/api/tts", headers=headers, json={"text": "Формула: x² − 1 ≠ 0", "mascot": "pifagor"})
+    assert r1.status_code == 200
+    assert r1.headers["content-type"].startswith("audio/mpeg")
+    assert r1.headers["x-tts-cache"] == "MISS"
+    assert r1.headers["x-tts-voice"] == "filipp"
+    assert r1.content == fake_mp3
+    assert calls["count"] == 1
+
+    r2 = client.post("/api/tts", headers=headers, json={"text": "Формула: x² − 1 ≠ 0", "mascot": "pifagor"})
+    assert r2.status_code == 200
+    assert r2.headers["x-tts-cache"] == "HIT"
+    assert r2.content == fake_mp3
+    assert calls["count"] == 1
+

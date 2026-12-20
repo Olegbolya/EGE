@@ -485,9 +485,32 @@ function clearSession() {
 }
 
 // =========================================================================
-// Speech Synthesis (Lecture Player Voice)
+// Speech Synthesis (Yandex SpeechKit TTS + browser fallback)
 // =========================================================================
+let currentAudio = null;
+let currentAudioUrl = null;
+let speechAbort = null;
+
 function stopSpeech() {
+  if (speechAbort) {
+    try { speechAbort.abort(); } catch { /* ignore */ }
+    speechAbort = null;
+  }
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.onended = null;
+      currentAudio.onerror = null;
+      currentAudio.src = '';
+    } catch {
+      // ignore
+    }
+    currentAudio = null;
+  }
+  if (currentAudioUrl) {
+    try { URL.revokeObjectURL(currentAudioUrl); } catch { /* ignore */ }
+    currentAudioUrl = null;
+  }
   try {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   } catch {
@@ -498,14 +521,14 @@ function stopSpeech() {
   updateMascotDOM();
 }
 
-function speakText(text) {
-  const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!clean) return;
+function _speakBrowserFallback(clean) {
   if (!('speechSynthesis' in window)) {
+    state.speaking = false;
+    state.mascotState = 'idle';
+    updateMascotDOM();
     toast('Озвучка speechSynthesis не поддерживается вашим браузером', 'warning');
     return;
   }
-  stopSpeech();
   const utter = new SpeechSynthesisUtterance(clean);
   utter.lang = 'ru-RU';
   utter.rate = 1.02;
@@ -535,6 +558,57 @@ function speakText(text) {
   state.mascotState = 'speaking';
   updateMascotDOM();
   window.speechSynthesis.speak(utter);
+}
+
+async function speakText(text, mascot) {
+  const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return;
+  stopSpeech();
+  const resolvedMascot = mascot || (state.activeTopic && isInf(state.activeTopic.subject) ? 'bayt' : 'pifagor');
+
+  if (state.token) {
+    const ac = new AbortController();
+    speechAbort = ac;
+    state.speaking = true;
+    state.mascotState = 'speaking';
+    updateMascotDOM();
+    try {
+      const resp = await fetch('/api/tts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${state.token}`
+        },
+        body: JSON.stringify({ text: clean.slice(0, 1500), mascot: resolvedMascot }),
+        signal: ac.signal
+      });
+      if (ac.signal.aborted) return;
+      if (resp.ok) {
+        const blob = await resp.blob();
+        if (ac.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        currentAudioUrl = url;
+        currentAudio = audio;
+        speechAbort = null;
+        audio.onended = () => {
+          stopSpeech();
+        };
+        audio.onerror = () => {
+          stopSpeech();
+        };
+        await audio.play();
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      // fall through to browser synthesis
+    }
+    if (ac.signal.aborted) return;
+    speechAbort = null;
+  }
+
+  _speakBrowserFallback(clean);
 }
 
 function updateMascotDOM() {
@@ -2994,7 +3068,7 @@ document.addEventListener('click', async (e) => {
       stopSpeech();
     } else if (state.activeTopic) {
       const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
-      speakText(seg?.speech || seg?.text || '');
+      speakText(seg?.speech || seg?.text || '', isInf(state.activeTopic.subject) ? 'bayt' : 'pifagor');
     }
     return;
   }
