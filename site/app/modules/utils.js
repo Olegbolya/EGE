@@ -27,11 +27,20 @@ export const ICONS = {
 };
 
 export const EXAM_TRACKS = [
-  { exam_type: 'ege', subject: 'math', title: 'ЕГЭ · Математика', mascot: 'pifagor', mascotName: 'Кот Пифагор' },
+  { exam_type: 'ege', subject: 'math', title: 'ЕГЭ · Математика (профиль)', mascot: 'pifagor', mascotName: 'Кот Пифагор' },
   { exam_type: 'ege', subject: 'inf', title: 'ЕГЭ · Информатика', mascot: 'bayt', mascotName: 'Бобёр Байт' },
   { exam_type: 'oge', subject: 'math', title: 'ОГЭ · Математика', mascot: 'pifagor', mascotName: 'Кот Пифагор' },
   { exam_type: 'oge', subject: 'inf', title: 'ОГЭ · Информатика', mascot: 'bayt', mascotName: 'Бобёр Байт' }
 ];
+
+export function ruPlural(n, f1, f2, f5) {
+  const a = Math.abs(Math.floor(Number(n) || 0));
+  if (a % 100 >= 11 && a % 100 <= 14) return f5;
+  const r = a % 10;
+  if (r === 1) return f1;
+  if (r >= 2 && r <= 4) return f2;
+  return f5;
+}
 
 export function esc(str) {
   return String(str ?? '')

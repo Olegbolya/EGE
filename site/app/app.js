@@ -2,7 +2,7 @@ import { MASCOTS, mascotSVG, normalizeMascot, mascotQuote } from './mascots.js';
 import {
   ICONS, EXAM_TRACKS, esc, _toLatexSimple, renderMathHTML, fireConfetti,
   fmtMd, ACH_ICON_MAP, achIcon, fmtMoney, fmtDate, fmtDateTime, initials,
-  subjLabel, isInf, examTypeLabel, fmtTimer, roleLabel, diffStars, extractRefParam
+  subjLabel, isInf, examTypeLabel, fmtTimer, roleLabel, diffStars, extractRefParam, ruPlural
 } from './modules/utils.js';
 import { runMiniPython } from './modules/mini_python.js';
 import {
@@ -26,7 +26,7 @@ const BILLING_PLANS = [
     subtitle: 'Кот Пифагор · ЕГЭ/ОГЭ',
     basePrice: 890,
     oneTime: false,
-    features: ['Интерактивные лекции и FAQ-кэш', 'Банк заданий и контрольные', '300 сообщений маскоту/мес', '30 проверок ч.2 · 25 мин голоса'],
+    features: ['Интерактивные лекции и быстрые ответы', 'Банк заданий и контрольные', '300 сообщений маскоту/мес', '30 проверок ч.2 · 25 мин голоса'],
     pro: false
   },
   {
@@ -36,14 +36,14 @@ const BILLING_PLANS = [
     subtitle: 'Бобёр Байт · ЕГЭ/ОГЭ',
     basePrice: 890,
     oneTime: false,
-    features: ['Интерактивные лекции и FAQ-кэш', 'Python-тренажёр и контрольные', '300 сообщений маскоту/мес', '30 проверок ч.2 · 25 мин голоса'],
+    features: ['Интерактивные лекции и быстрые ответы', 'Python-тренажёр и контрольные', '300 сообщений маскоту/мес', '30 проверок ч.2 · 25 мин голоса'],
     pro: false
   },
   {
     id: 'bundle_1m',
     code: 'bundle_1m',
-    title: 'PRO · 2 предмета',
-    subtitle: 'Математика + Информатика',
+    title: 'PRO · 2 предмета · 1 мес',
+    subtitle: 'Математика + Информатика · 30 дней',
     basePrice: 1490,
     oneTime: false,
     features: ['Оба предмета: ЕГЭ и ОГЭ', 'Кот Пифагор и Бобёр Байт', '550 сообщений маскотам/мес', '55 проверок ч.2 · 45 мин голоса'],
@@ -188,6 +188,15 @@ const state = {
   bookmarks: [],
   bookmarkKeys: [],
   bookmarkFilter: 'all',
+  // Auth UI state (BS-04, BS-10, BS-11, BS-18)
+  authResetOpen: false,
+  authRole: 'student',
+  authGrade: 11,
+  authExam: 'ege',
+  authTarget: 80,
+  authDiagDraft: null,
+  // Bank practice series (BS-14)
+  bankSeries: null,
   // Tutor TTS (Task 5a)
   tutorSpeakingIdx: null,
   // Control work / test
@@ -1137,7 +1146,74 @@ function updateMascotDOM() {
 // =========================================================================
 // Data Loading
 // =========================================================================
+const VALID_TABS = new Set(['today', 'lectures', 'bank', 'mistakes', 'bookmarks', 'exams', 'tutor', 'progress', 'achievements', 'billing', 'profile', 'parent', 'admin']);
+
+function syncHashFromState() {
+  if (!state.token || !state.user) return;
+  let path = `/${state.tab || 'today'}`;
+  if (state.tab === 'lectures' && state.activeTopic?.id) {
+    path = `/lectures/${encodeURIComponent(state.activeTopic.id)}`;
+  }
+  const desired = `#${path}`;
+  if (window.location.hash !== desired) {
+    window.history.replaceState(null, '', desired);
+  }
+}
+
+async function applyHashRoute() {
+  const h = String(window.location.hash || '');
+  if (!h.startsWith('#/')) return false;
+  const raw = h.slice(2).split('?')[0];
+  const parts = raw.split('/').filter(Boolean);
+  if (!parts.length) return false;
+  const tab = parts[0];
+  if (!VALID_TABS.has(tab)) return false;
+  const role = String(state.user?.role || 'student').toLowerCase();
+  if (tab === 'admin' && role !== 'admin' && role !== 'methodist') return false;
+  if (tab === 'parent' && role !== 'parent' && role !== 'admin') return false;
+  state.tab = tab;
+  if (tab === 'lectures' && parts[1]) {
+    await openTopicLecture(decodeURIComponent(parts[1]));
+    return true;
+  }
+  return true;
+}
+
+function loadBankSeriesFromStorage() {
+  try {
+    const raw = sessionStorage.getItem('bsp_bank_series');
+    if (raw) state.bankSeries = JSON.parse(raw);
+  } catch { /* ignore */ }
+}
+
+function saveBankSeries() {
+  try {
+    if (state.bankSeries) sessionStorage.setItem('bsp_bank_series', JSON.stringify(state.bankSeries));
+    else sessionStorage.removeItem('bsp_bank_series');
+  } catch { /* ignore */ }
+}
+
+function loadLandingDiagDraft() {
+  try {
+    const raw = localStorage.getItem('bsp_diag_draft');
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (draft && typeof draft === 'object') {
+      state.authDiagDraft = draft;
+      if (draft.exam_type === 'oge' || draft.exam_type === 'ege') state.authExam = draft.exam_type;
+      if (draft.grade) state.authGrade = Number(draft.grade);
+      if (draft.target) state.authTarget = Number(draft.target);
+    }
+  } catch { /* ignore */ }
+}
+
 async function bootstrap() {
+  loadLandingDiagDraft();
+  loadBankSeriesFromStorage();
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('mode') === 'register' || sp.get('from') === 'diag') state.authMode = 'register';
+  } catch { /* ignore */ }
   if (!state.token) {
     render();
     return;
@@ -1151,7 +1227,10 @@ async function bootstrap() {
     else state.tab = 'today';
     state.diagExamType = String(state.user?.exam_type || 'ege').toLowerCase() === 'oge' ? 'oge' : 'ege';
     state.diagTarget = Number(state.user?.target_score || 80);
-    await loadCurrentTabData();
+    const openedLecture = await applyHashRoute();
+    if (!(openedLecture && state.activeTopic)) {
+      await loadCurrentTabData();
+    }
     loadNotifications();
     if (role === 'student') loadBookmarksSilent();
   } catch {
@@ -1293,13 +1372,23 @@ async function loadCurrentTabData() {
       state.bonuses = g;
       state.referrals = g?.referral || null;
     } else if (t === 'billing') {
-      const [ord, g] = await Promise.all([
+      const reqs = [
         api('/api/orders').catch(() => ({ orders: [] })),
         api('/api/gamification').catch(() => null)
-      ]);
+      ];
+      if (String(state.user?.role || '').toLowerCase() === 'parent') {
+        reqs.push(api('/api/parent/children').catch(() => ({ children: [] })));
+      }
+      const [ord, g, chRes] = await Promise.all(reqs);
       state.orders = Array.isArray(ord) ? ord : (ord?.orders || ord?.items || []);
       state.activeSub = ord?.active_subscription || null;
       state.bonuses = g;
+      if (chRes) {
+        state.children = Array.isArray(chRes) ? chRes : (chRes.children || chRes.items || []);
+        if (state.children.length === 1 && !state.billingTargetChildId) {
+          state.billingTargetChildId = state.children[0].id;
+        }
+      }
     } else if (t === 'profile') {
       const me = await api('/api/auth/me').catch(() => null);
       if (me) state.user = me.user || me;
@@ -1507,26 +1596,23 @@ function renderAuthView() {
           </div>
         </div>
 
-        <div class="demo-box">
-          <div class="demo-box-head">
-            <b>⚡ Быстрый вход (обкатка)</b>
+        <details class="demo-box" style="margin-top:12px">
+          <summary class="demo-box-head" style="cursor:pointer;list-style:none">
+            <b>⚡ Демо-режим (тестовые данные)</b>
             <span class="chip chip-lime">в 1 клик</span>
-          </div>
+          </summary>
+          <p class="xs" style="color:#A3ACD6;margin:8px 0">Синтетические профили для ознакомления. Реальные данные и права методиста в демо не открываются.</p>
           <div class="demo-box-btns">
             <button type="button" class="demo-btn" data-demo-role="student">
-              <span>🎓 Войти как ученик</span>
+              <span>🎓 Демо: ученик</span>
               <span>лекции, тесты, ИИ →</span>
             </button>
             <button type="button" class="demo-btn" data-demo-role="parent">
-              <span>👨‍👩‍👧 Войти как родитель</span>
-              <span>прогресс и оплата →</span>
-            </button>
-            <button type="button" class="demo-btn" data-demo-role="admin">
-              <span>🛠 Войти как методист (админ)</span>
-              <span>генерация, задачи, лиды →</span>
+              <span>👨‍👩‍👧 Демо: родитель</span>
+              <span>отчёт и оплата →</span>
             </button>
           </div>
-        </div>
+        </details>
       </section>
 
       <section class="auth-card">
@@ -1536,86 +1622,109 @@ function renderAuthView() {
         </div>
 
         ${isReg ? `
+        ${state.authDiagDraft ? `
+          <div class="notice notice-ok" style="margin-bottom:12px">
+            <span>🎯 Черновик диагностики подхвачен: <b>${state.authDiagDraft.exam_type === 'oge' ? 'ОГЭ' : 'ЕГЭ'}</b> · ${esc((state.authDiagDraft.subjects || []).map(subjLabel).join(' + '))} · цель <b>${esc(state.authDiagDraft.target)}</b>. Сохраним в маршрут сразу после регистрации!</span>
+          </div>
+        ` : ''}
         <form id="auth-form">
           <div class="field-row">
             <div class="field">
-              <label>Роль</label>
-              <select name="role">
-                <option value="student">Ученик</option>
-                <option value="parent">Родитель</option>
+              <label for="reg-role">Роль</label>
+              <select id="reg-role" name="role">
+                <option value="student" ${state.authRole === 'student' ? 'selected' : ''}>Ученик</option>
+                <option value="parent" ${state.authRole === 'parent' ? 'selected' : ''}>Родитель</option>
               </select>
             </div>
+            ${state.authRole !== 'parent' ? `
+              <div class="field">
+                <label for="reg-grade">Класс</label>
+                <select id="reg-grade" name="grade">
+                  ${[8, 9, 10, 11].map((g) => `<option value="${g}" ${Number(state.authGrade) === g ? 'selected' : ''}>${g} класс</option>`).join('')}
+                  <option value="12" ${Number(state.authGrade) === 12 ? 'selected' : ''}>Выпускник</option>
+                </select>
+              </div>
+            ` : `
+              <div class="field" style="display:flex;align-items:flex-end">
+                <span class="xs muted" style="padding-bottom:10px">После входа вы привяжете аккаунт ребёнка по коду.</span>
+              </div>
+            `}
+          </div>
+          <div class="field">
+            <label for="reg-name">Имя</label>
+            <input id="reg-name" name="name" type="text" required placeholder="Например, Алексей">
+          </div>
+          <div class="field">
+            <label for="reg-email">Почта</label>
+            <input id="reg-email" name="email" type="email" required placeholder="you@example.ru">
+          </div>
+          <div class="field">
+            <label for="reg-password">Пароль</label>
+            <input id="reg-password" name="password" type="password" required minlength="6" placeholder="Минимум 6 символов">
+          </div>
+          ${state.authRole !== 'parent' ? `
+            <div class="field-row">
+              <div class="field">
+                <label for="reg-exam">Экзамен</label>
+                <select id="reg-exam" name="exam_type">
+                  <option value="ege" ${state.authExam === 'ege' ? 'selected' : ''}>ЕГЭ (баллы 40–100)</option>
+                  <option value="oge" ${state.authExam === 'oge' ? 'selected' : ''}>ОГЭ (оценка 3–5)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="reg-target">${state.authExam === 'oge' ? 'Цель оценки ОГЭ (3–5)' : 'Цель баллов ЕГЭ (40–100)'}</label>
+                <input id="reg-target" name="target_score" type="number" min="${state.authExam === 'oge' ? 3 : 40}" max="${state.authExam === 'oge' ? 5 : 100}" value="${state.authExam === 'oge' ? Math.min(5, Math.max(3, Number(state.authTarget) || 4)) : Math.min(100, Math.max(40, Number(state.authTarget) || 80))}">
+              </div>
+            </div>
             <div class="field">
-              <label>Класс</label>
-              <select name="grade">
-                <option value="11">11 класс</option>
-                <option value="10">10 класс</option>
-                <option value="9">9 класс</option>
-                <option value="8">8 класс</option>
-              </select>
+              <span class="xs" style="font-weight:700;color:var(--mut);display:block;margin-bottom:6px">Предметы</span>
+              <div class="pill-checks">
+                <label class="pill-check"><input type="checkbox" name="subj_math" ${(!state.authDiagDraft || (state.authDiagDraft.subjects || []).includes('math')) ? 'checked' : ''}> Математика</label>
+                <label class="pill-check"><input type="checkbox" name="subj_inf" ${(!state.authDiagDraft || (state.authDiagDraft.subjects || []).includes('inf')) ? 'checked' : ''}> Информатика</label>
+              </div>
             </div>
-          </div>
+          ` : ''}
           <div class="field">
-            <label>Имя</label>
-            <input name="name" type="text" required placeholder="Например, Алексей">
-          </div>
-          <div class="field">
-            <label>Почта</label>
-            <input name="email" type="email" required placeholder="you@example.ru">
-          </div>
-          <div class="field">
-            <label>Пароль</label>
-            <input name="password" type="password" required minlength="6" placeholder="Минимум 6 символов">
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label>Экзамен</label>
-              <select name="exam_type">
-                <option value="ege">ЕГЭ</option>
-                <option value="oge">ОГЭ</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Цель баллов</label>
-              <input name="target_score" type="number" min="40" max="100" value="82">
-            </div>
-          </div>
-          <div class="field">
-            <label>Предметы</label>
-            <div class="pill-checks">
-              <label class="pill-check"><input type="checkbox" name="subj_math" checked> Математика</label>
-              <label class="pill-check"><input type="checkbox" name="subj_inf" checked> Информатика</label>
-            </div>
-          </div>
-          <div class="field">
-            <label>Реферальный код (если есть)</label>
-            <input name="ref_code" type="text" placeholder="BEZSHPOR-XXXX" value="${esc(refCode)}">
+            <label for="reg-ref">Реферальный код (если есть)</label>
+            <input id="reg-ref" name="ref_code" type="text" placeholder="BEZSHPOR-XXXX" value="${esc(refCode)}">
           </div>
           <label class="check-line">
             <input name="consent_pdn" type="checkbox" required>
             <span>Даю согласие на обработку персональных данных в соответствии с 152-ФЗ РФ (обязательно).</span>
           </label>
-          <label class="check-line">
-            <input name="consent_parent" type="checkbox">
-            <span>Подтверждаю наличие согласия родителя / законного представителя (для несовершеннолетних).</span>
-          </label>
+          ${state.authRole !== 'parent' ? `
+            <label class="check-line">
+              <input name="consent_parent" type="checkbox">
+              <span>Подтверждаю наличие согласия родителя / законного представителя (для несовершеннолетних).</span>
+            </label>
+          ` : ''}
           <button type="submit" class="btn btn-primary btn-lg btn-block">${ICONS.arrowR} Создать аккаунт</button>
+        </form>
+        ` : state.authResetOpen ? `
+        <form id="auth-reset-form">
+          <p class="small muted" style="margin-bottom:12px">Укажи почту от аккаунта — отправим заявку на восстановление доступа (поддержка отвечает ежедневно с 9:00 до 21:00 мск).</p>
+          <div class="field">
+            <label for="reset-email">Почта</label>
+            <input id="reset-email" name="email" type="email" required placeholder="you@example.ru">
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg btn-block">Запросить сброс пароля</button>
+          <button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-auth-reset-toggle>← Вернуться ко входу</button>
         </form>
         ` : `
         <form id="auth-form">
           <div class="field">
-            <label>Почта</label>
-            <input name="email" type="email" required placeholder="you@example.ru">
+            <label for="login-email">Почта</label>
+            <input id="login-email" name="email" type="email" required placeholder="you@example.ru">
           </div>
           <div class="field">
-            <label>Пароль</label>
-            <input name="password" type="password" required minlength="4" placeholder="Твой пароль">
+            <label for="login-password">Пароль</label>
+            <input id="login-password" name="password" type="password" required minlength="6" placeholder="Твой пароль">
+          </div>
+          <div style="text-align:right;margin:-6px 0 10px">
+            <button type="button" class="link xs" data-auth-reset-toggle style="color:var(--blue);font-weight:700;cursor:pointer">Забыли пароль?</button>
           </div>
           <button type="submit" class="btn btn-primary btn-lg btn-block">${ICONS.arrowR} Войти в кабинет</button>
         </form>
-        <div class="notice notice-info" style="margin-top:16px">
-          <span>Подсказка: для мгновенной проверки всех функций платформы используй кнопки <b>«Быстрый вход (обкатка)»</b> слева.</span>
-        </div>
         `}
 
         <a href="../" class="auth-back">${ICONS.arrowL} Вернуться на лендинг</a>
@@ -1912,7 +2021,7 @@ function renderTodayTab() {
   <div class="sprint-banner">
     <div>
       <b>⚡ Тренажёр слабых мест (5 задач)</b>
-      <div class="xs muted">Собирает 5 задач строго по твоим прошлым ошибкам. За 5/5 — +30 бонусов и закрытие SM-2!</div>
+      <div class="xs muted">Собирает 5 задач строго по твоим прошлым ошибкам. За 5/5 — +30 бонусов и закрытие повторения!</div>
     </div>
     <button type="button" class="btn btn-primary btn-sm" data-start-sprint ${state.sprintLoading ? 'disabled' : ''}>${state.sprintLoading ? 'Собираем…' : 'Начать спринт'}</button>
   </div>
@@ -1966,54 +2075,45 @@ function renderTodayTab() {
     <button type="button" class="btn btn-primary btn-sm" data-tab="exams">К пробникам →</button>
   </div>
 
-  <div class="grid-2">
-    <section class="card">
-      <div class="card-head">
-        <h3 class="card-title">План на сегодня</h3>
-        <button type="button" class="btn btn-soft btn-sm" data-tab="lectures">К лекциям →</button>
-      </div>
-      ${plan.length ? `
-        <div class="plan-list">
-          ${plan.map((item) => `
-            <div class="plan-item ${item.done ? 'done' : ''}">
-              <span class="plan-dot">${item.done ? '✓' : '▸'}</span>
-              <div class="plan-body">
-                <b>${item.priority ? `<span class="chip chip-amber" style="margin-right:6px;padding:2px 7px;font-size:.7rem">🎯 Приоритет</span>` : ''}${esc(item.title || item.name || item.t)}</b>
-                <span>${esc(item.subtitle || subjLabel(item.subject || item.s))} · ${esc(item.minutes || item.duration_min || 15)} мин</span>
+  <details class="card" style="margin-bottom:16px">
+    <summary class="card-title" style="cursor:pointer">Дополнительные темы и очередь интервальных повторений (${reviews.length} повтор. · ${plan.length} тем)</summary>
+    <div class="grid-2" style="margin-top:14px">
+      <div>
+        <div class="xs muted" style="font-weight:800;margin-bottom:8px">Очередь интервальных повторений</div>
+        ${reviews.length ? `
+          <div class="plan-list">
+            ${reviews.map((r) => `
+              <div class="plan-item">
+                <span class="plan-dot" style="background:var(--amber-soft);color:#B26A00">↻</span>
+                <div class="plan-body">
+                  <b>${esc(r.topic_title || r.title || 'Тема')}</b>
+                  <span>${esc(subjLabel(r.subject))} · интервал ${r.interval_days || 1} дн. · срок: ${fmtDate(r.next_review_at || r.due_at)}</span>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(r.topic_id || r.id)}">Повторить</button>
               </div>
-              ${item.topic_id ? `<button type="button" class="btn btn-ghost btn-sm" ${item.kind === 'test' || item.kind === 'review' ? `data-start-test="${esc(item.topic_id)}"` : `data-open-topic="${esc(item.topic_id)}"`}>Открыть</button>` : ''}
-            </div>
-          `).join('')}
-        </div>
-      ` : `<p class="muted small">План сформируется после первой лекции или контрольной.</p>`}
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h3 class="card-title">Интервальные повторения</h3>
-        <span class="chip chip-amber">SM-2</span>
+            `).join('')}
+          </div>
+        ` : `<p class="small muted">На сегодня повторений нет 🎉 После сдачи контрольной тема появится здесь по расписанию 1 → 3 → 7 → 14 → 30 дней.</p>`}
       </div>
-      ${reviews.length ? `
-        <div class="plan-list">
-          ${reviews.map((r) => `
-            <div class="plan-item">
-              <span class="plan-dot" style="background:var(--amber-soft);color:#B26A00">↻</span>
-              <div class="plan-body">
-                <b>${esc(r.topic_title || r.title || 'Тема')}</b>
-                <span>${esc(subjLabel(r.subject))} · интервал ${r.interval_days || 1} дн. · срок: ${fmtDate(r.next_review_at || r.due_at)}</span>
+      <div>
+        <div class="xs muted" style="font-weight:800;margin-bottom:8px">Сверх дневного плана (по желанию)</div>
+        ${plan.length ? `
+          <div class="plan-list">
+            ${plan.map((item) => `
+              <div class="plan-item ${item.done ? 'done' : ''}">
+                <span class="plan-dot">${item.done ? '✓' : '▸'}</span>
+                <div class="plan-body">
+                  <b>${item.priority ? `<span class="chip chip-amber" style="margin-right:6px;padding:2px 7px;font-size:.7rem">🎯 Приоритет</span>` : ''}${esc(item.title || item.name || item.t)}</b>
+                  <span>${esc(item.subtitle || subjLabel(item.subject || item.s))} · ${esc(item.minutes || item.duration_min || 15)} мин</span>
+                </div>
+                ${item.topic_id ? `<button type="button" class="btn btn-ghost btn-sm" ${item.kind === 'test' || item.kind === 'review' ? `data-start-test="${esc(item.topic_id)}"` : `data-open-topic="${esc(item.topic_id)}"`}>Открыть</button>` : ''}
               </div>
-              <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(r.topic_id || r.id)}">Повторить контрольную</button>
-            </div>
-          `).join('')}
-        </div>
-      ` : `
-        <div class="empty-state" style="padding:20px">
-          <b>На сегодня повторений нет 🎉</b>
-          <p class="small" style="margin-top:6px">После сдачи контрольной тема появится здесь по расписанию 1 → 3 → 7 → 14 → 30 дней.</p>
-        </div>
-      `}
-    </section>
-  </div>
+            `).join('')}
+          </div>
+        ` : `<p class="muted small">План сформируется после первой лекции или контрольной.</p>`}
+      </div>
+    </div>
+  </details>
 
   <section class="card">
     <div class="card-head">
@@ -3061,10 +3161,10 @@ function renderExamsTab() {
   const memo = state.examMemo;
   return `
   <div class="notice notice-info" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-    <span>Выбери режим пробного экзамена: <b>${isFull ? 'боевой КИМ (18 задач · 90 мин)' : 'быстрый (10 задач · 30 мин)'}</b>.</span>
-    <div class="seg-filter" role="group" aria-label="Режим пробника">
-      <button type="button" class="${!isFull ? 'on' : ''}" data-exam-mode="quick">Быстрый (10 · 30м)</button>
-      <button type="button" class="${isFull ? 'on' : ''}" data-exam-mode="full">Боевой КИМ (18 · 90м)</button>
+    <span>Выбери формат тренировки: <b>${isFull ? 'расширенная тренировка (18 задач · 90 мин)' : 'короткая тренировка (10 задач · 30 мин)'}</b>. Полный вариант КИМ появится после приёмки методистом.</span>
+    <div class="seg-filter" role="group" aria-label="Режим тренировки">
+      <button type="button" class="${!isFull ? 'on' : ''}" data-exam-mode="quick">Короткая (10 · 30м)</button>
+      <button type="button" class="${isFull ? 'on' : ''}" data-exam-mode="full">Расширенная (18 · 90м)</button>
     </div>
   </div>
 
@@ -3298,34 +3398,49 @@ function renderExamResultView() {
 }
 
 function renderBankTab() {
-  const tasks = state.bankTasks || [];
+  const allTasks = state.bankTasks || [];
+  const fExam = state.bankFilters.exam_type;
+  const fSubj = state.bankFilters.subject;
+  const filteredTopics = (state.topics || []).filter((t) =>
+    (!fExam || String(t.exam_type || '').toLowerCase() === fExam) &&
+    (!fSubj || String(t.subject || '').toLowerCase() === fSubj)
+  );
+  const series = state.bankSeries && state.bankSeries.topicId === state.bankFilters.topic_id ? state.bankSeries : null;
+  const solvedInSeries = series ? (series.solvedIds || []).length : 0;
+  const targetN = series ? Number(series.targetCount || 5) : 0;
+  const tasks = series && !series.showAll && allTasks.length > targetN ? allTasks.slice(0, targetN) : allTasks;
+  const srcLabel = (s) => {
+    const k = String(s || '').toLowerCase();
+    if (!k || k === 'generated' || k === 'own' || k === 'seed') return 'Авторская';
+    return s;
+  };
   return `
   <div class="filter-bar">
     <div class="field">
-      <label>Экзамен</label>
+      <label for="bank-filter-exam">Экзамен</label>
       <select id="bank-filter-exam">
         <option value="">Все</option>
-        <option value="ege" ${state.bankFilters.exam_type === 'ege' ? 'selected' : ''}>ЕГЭ</option>
-        <option value="oge" ${state.bankFilters.exam_type === 'oge' ? 'selected' : ''}>ОГЭ</option>
+        <option value="ege" ${fExam === 'ege' ? 'selected' : ''}>ЕГЭ</option>
+        <option value="oge" ${fExam === 'oge' ? 'selected' : ''}>ОГЭ</option>
       </select>
     </div>
     <div class="field">
-      <label>Предмет</label>
+      <label for="bank-filter-subject">Предмет</label>
       <select id="bank-filter-subject">
         <option value="">Все предметы</option>
-        <option value="math" ${state.bankFilters.subject === 'math' ? 'selected' : ''}>Математика</option>
-        <option value="inf" ${state.bankFilters.subject === 'inf' ? 'selected' : ''}>Информатика</option>
+        <option value="math" ${fSubj === 'math' ? 'selected' : ''}>Математика</option>
+        <option value="inf" ${fSubj === 'inf' ? 'selected' : ''}>Информатика</option>
       </select>
     </div>
     <div class="field">
-      <label>Тема</label>
+      <label for="bank-filter-topic">Тема</label>
       <select id="bank-filter-topic">
         <option value="">Все темы</option>
-        ${state.topics.map((t) => `<option value="${esc(t.topic_id || t.id)}" ${String(state.bankFilters.topic_id) === String(t.topic_id || t.id) ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}
+        ${filteredTopics.map((t) => `<option value="${esc(t.topic_id || t.id)}" ${String(state.bankFilters.topic_id) === String(t.topic_id || t.id) ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}
       </select>
     </div>
     <div class="field">
-      <label>Сложность</label>
+      <label for="bank-filter-diff">Сложность</label>
       <select id="bank-filter-diff">
         <option value="">Любая</option>
         <option value="1" ${state.bankFilters.difficulty === '1' ? 'selected' : ''}>★ Лёгкая</option>
@@ -3334,12 +3449,22 @@ function renderBankTab() {
       </select>
     </div>
     <button type="button" class="btn btn-primary" data-apply-bank-filter>Найти</button>
+    <button type="button" class="btn btn-ghost" data-reset-bank-filters>Сбросить</button>
   </div>
 
-  ${state.bankFilters.topic_id ? `
-    <div class="notice notice-info" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-      <span>Показаны задачи по выбранной теме маршрута.</span>
-      <button type="button" class="btn btn-soft btn-sm" data-request-next-topic="${esc(state.bankFilters.topic_id)}">Перейти к следующей теме →</button>
+  ${series && allTasks.length > 0 ? `
+    <div class="card" style="margin-bottom:14px;padding:12px 16px;border:1.5px solid #A5B4FC;background:#EEF2FF">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div>
+          <b>🎯 Серия маршрута: зачтено ${solvedInSeries} из ${targetN}</b>
+          <div class="xs muted">Засчитывается верный ответ на задачу по теме «${esc(series.topicTitle || '')}».</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${allTasks.length > targetN ? `<button type="button" class="btn btn-soft btn-sm" data-toggle-series-all>${series.showAll ? `Показать только ${targetN}` : `Показать все (${allTasks.length})`}</button>` : ''}
+          ${solvedInSeries >= targetN ? `<button type="button" class="btn btn-lime btn-sm" data-request-next-topic="${esc(series.topicId)}">К следующей теме →</button>` : ''}
+        </div>
+      </div>
+      <div class="ach-prog" style="margin-top:8px"><i style="width:${Math.min(100, Math.round(solvedInSeries / Math.max(1, targetN) * 100))}%"></i></div>
     </div>
   ` : ''}
 
@@ -3355,10 +3480,11 @@ function renderBankTab() {
           <span class="chip ${isInf(task.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(task.subject))}</span>
           ${tExam ? `<span class="chip ${tExam === 'oge' ? 'chip-amber' : 'chip-teal'}">${examTypeLabel(tExam)}</span>` : ''}
           ${task.kim_number ? `<span class="chip">КИМ №${esc(task.kim_number)}</span>` : ''}
-          ${task.source ? `<span class="chip xs">${esc(task.source)}</span>` : ''}
+          ${task.source ? `<span class="chip xs">${esc(srcLabel(task.source))}</span>` : ''}
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
         <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `КИМ №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
+        <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:.72rem" data-report-task="${esc(task.id)}" title="Сообщить об ошибке в задаче">🚩 Ошибка?</button>
       </div>
       <p style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.title)}</p>
       <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
@@ -3371,7 +3497,13 @@ function renderBankTab() {
       ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
       ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${fmtMd(attempt.msg)}</div>` : ''}
     </article>`;
-  }).join('') : `<div class="empty-state"><b>Задач по выбранным фильтрам нет</b></div>`}`;
+  }).join('') : `
+    <div class="empty-state">
+      <b>Задач по выбранным фильтрам не нашлось</b>
+      <p class="small muted" style="margin:6px 0 12px">Попробуй ослабить фильтр экзамена, предмета или темы.</p>
+      <button type="button" class="btn btn-soft btn-sm" data-reset-bank-filters>Сбросить фильтры</button>
+    </div>
+  `}`;
 }
 
 function renderTutorTab() {
@@ -3425,7 +3557,7 @@ function renderTutorTab() {
 
     <form id="tutor-form" class="tutor-input">
       <textarea name="message" rows="1" required placeholder="Вопрос ${esc(mascot.shortName)}… (Enter)"></textarea>
-      <button type="button" class="btn btn-lime" data-tutor-send ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
+      <button type="button" class="btn btn-lime" data-tutor-send aria-label="Отправить сообщение" ${state.tutorSending ? 'disabled' : ''}>${ICONS.send}</button>
     </form>
   </section>
 
@@ -3690,25 +3822,19 @@ function renderBillingTab() {
   const calc = calcBillingPrice();
   const balance = getBonusBalance();
   const orders = state.orders || [];
+  const isParent = String(state.user?.role || '').toLowerCase() === 'parent';
+  const children = state.children || [];
+  const selectedChild = children.find((x) => String(x.id) === String(state.billingTargetChildId)) || (children.length === 1 ? children[0] : null);
+  const subPlans = BILLING_PLANS.filter((p) => !p.oneTime);
+  const boosterPlans = BILLING_PLANS.filter((p) => p.oneTime);
+  const durDays = calc.plan.code === 'bundle_12m' ? 365 : (calc.plan.code === 'bundle_3m' ? 90 : (calc.plan.oneTime ? 0 : 30));
+  const endDateStr = durDays > 0 ? new Date(Date.now() + durDays * 86400000).toLocaleDateString('ru-RU') : '';
+  const canCreate = !isParent || Boolean(selectedChild);
 
-  return `
-  ${state.activeSub ? `
-    <div class="notice notice-ok">
-      <span>Активная подписка: <b>${esc(state.activeSub.tariff_code)}</b> до ${fmtDate(state.activeSub.expires_at)} · автопродление: <b>${state.activeSub.auto_renew ? 'вкл' : 'выкл'}</b></span>
-    </div>
-  ` : ''}
-  ${state.billingTargetChildId ? `
-    <div class="notice notice-info">
-      <span>Оформление подписки <b>за ребёнка</b> (ID: ${esc(state.billingTargetChildId)}).</span>
-      <button type="button" class="btn btn-ghost btn-sm" style="margin-left:auto" data-clear-child-pay>Сбросить</button>
-    </div>
-  ` : ''}
-
-  <div class="plan-grid">
-    ${BILLING_PLANS.map((p) => `
-      <div class="plan-card ${p.pro ? 'pro' : ''} ${state.billingPlanId === p.id ? 'selected' : ''}" data-bill-plan="${p.id}">
+  const planCardHTML = (p) => `
+      <div class="plan-card ${p.pro ? 'pro' : ''} ${state.billingPlanId === p.id ? 'selected' : ''}" data-bill-plan="${p.id}" role="radio" tabindex="0" aria-checked="${state.billingPlanId === p.id ? 'true' : 'false'}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-          <span class="chip ${p.pro ? 'chip-lime' : p.oneTime ? 'chip-amber' : 'chip-blue'}">${p.oneTime ? 'Разово' : 'Подписка'}</span>
+          <span class="chip ${p.pro ? 'chip-lime' : p.oneTime ? 'chip-amber' : 'chip-blue'}">${p.oneTime ? 'Разовый пакет' : 'Подписка'}</span>
           ${state.billingPlanId === p.id ? `<span class="chip chip-teal">Выбрано</span>` : ''}
         </div>
         <h3 style="font-family:var(--fd);font-size:1rem">${esc(p.title)}</h3>
@@ -3717,8 +3843,43 @@ function renderBillingTab() {
         <ul style="list-style:none;display:flex;flex-direction:column;gap:6px;font-size:.82rem;margin-top:4px">
           ${p.features.map((f) => `<li>✓ ${esc(f)}</li>`).join('')}
         </ul>
-      </div>
-    `).join('')}
+      </div>`;
+
+  return `
+  ${state.activeSub ? `
+    <div class="notice notice-ok">
+      <span>Активная подписка: <b>${esc(state.activeSub.tariff_code)}</b> до ${fmtDate(state.activeSub.expires_at)} · автопродление: <b>${state.activeSub.auto_renew ? 'вкл' : 'выкл'}</b></span>
+    </div>
+  ` : ''}
+
+  ${isParent ? `
+    <section class="card" style="margin-bottom:14px;padding:12px 16px;border:1.5px solid ${selectedChild ? '#86EFAC' : '#FCD34D'};background:${selectedChild ? '#F0FDF4' : '#FFFBEB'}">
+      ${children.length === 0 ? `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <span><b>Получатель не выбран:</b> сначала привяжите профиль ребёнка, чтобы подписка зачислилась точно ему.</span>
+          <button type="button" class="btn btn-primary btn-sm" data-tab="parent">Привязать ребёнка →</button>
+        </div>
+      ` : children.length === 1 ? `
+        <div><b>Получатель подписки:</b> ${esc(selectedChild.name)} (${selectedChild.grade ? `${selectedChild.grade} класс · ` : ''}${examTypeLabel(selectedChild.exam_type)})</div>
+      ` : `
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <label for="billing-child-select"><b>Получатель подписки:</b></label>
+          <select id="billing-child-select" class="route-inp">
+            ${children.map((c) => `<option value="${esc(c.id)}" ${String(selectedChild?.id) === String(c.id) ? 'selected' : ''}>${esc(c.name)} (${c.grade ? `${c.grade} кл. · ` : ''}${examTypeLabel(c.exam_type)})</option>`).join('')}
+          </select>
+        </div>
+      `}
+    </section>
+  ` : ''}
+
+  <h3 class="small muted" style="font-weight:800;margin-bottom:8px">ПОДПИСКИ</h3>
+  <div class="plan-grid" role="radiogroup" aria-label="Выбор тарифа подписки">
+    ${subPlans.map(planCardHTML).join('')}
+  </div>
+
+  <h3 class="small muted" style="font-weight:800;margin:14px 0 8px">РАЗОВЫЙ ДОПОЛНИТЕЛЬНЫЙ ПАКЕТ (БЕЗ АВТОПРОДЛЕНИЯ)</h3>
+  <div class="plan-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:16px">
+    ${boosterPlans.map(planCardHTML).join('')}
   </div>
 
   <section class="card" style="margin-bottom:16px">
@@ -3735,22 +3896,29 @@ function renderBillingTab() {
     </div>
 
     <div class="slider-row" style="margin-bottom:16px">
-      <label>
+      <label for="billing-bonus-input">
         <span>Списать бонусные баллы (баланс: ${balance}, лимит 20% = ${calc.maxBonus20} ₽)</span>
         <span class="mono">−${calc.bonusUsed} ₽</span>
       </label>
       <div style="display:flex;gap:10px;align-items:center">
-        <input type="range" id="billing-bonus-range" min="0" max="${calc.maxUsable}" value="${calc.bonusUsed}" ${calc.maxUsable === 0 ? 'disabled' : ''}>
+        <input type="range" id="billing-bonus-range" min="0" max="${calc.maxUsable}" value="${calc.bonusUsed}" aria-label="Ползунок списания бонусов" ${calc.maxUsable === 0 ? 'disabled' : ''}>
         <input type="number" id="billing-bonus-input" min="0" max="${calc.maxUsable}" value="${calc.bonusUsed}" ${calc.maxUsable === 0 ? 'disabled' : ''} style="width:92px;background:var(--bg);border:1.5px solid var(--line2);border-radius:10px;padding:7px 10px">
       </div>
     </div>
 
+    <div style="background:var(--bg);border:1px solid var(--line2);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:.86rem;display:grid;gap:4px">
+      <div><b>Тариф:</b> ${esc(calc.plan.title)} ${durDays > 0 ? `(${durDays} дней, до ${endDateStr})` : '(разовое начисление)'}</div>
+      <div><b>Получатель:</b> ${isParent ? (selectedChild ? esc(`${selectedChild.name}${selectedChild.grade ? ` (${selectedChild.grade} кл.)` : ''}`) : 'не выбран') : esc(state.user?.name || 'Текущий аккаунт')}</div>
+      <div><b>Полная цена:</b> ${fmtMoney(calc.subtotal)} · <b>Бонусы:</b> −${calc.bonusUsed} ₽</div>
+      <div><b>Продление:</b> ${calc.plan.oneTime ? 'Без автопродления (разовая покупка).' : 'Автопродление можно выключить в 1 клик в истории заказов.'}</div>
+    </div>
+
     <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)">
       <div>
-        <div class="xs muted">Итого к оплате (${esc(calc.plan.title)})</div>
+        <div class="xs muted">Итого к оплате сейчас</div>
         <div style="font-family:var(--fd);font-size:1.55rem;font-weight:800;color:var(--ink)">${fmtMoney(calc.total)}</div>
       </div>
-      <button type="button" class="btn btn-primary btn-lg" data-create-order>Создать заказ</button>
+      <button type="button" class="btn btn-primary btn-lg" data-create-order ${canCreate ? '' : 'disabled'}>Создать заказ</button>
     </div>
   </section>
 
@@ -3790,6 +3958,8 @@ function renderProfileTab() {
   const u = state.user || {};
   const subj = Array.isArray(u.subjects) ? u.subjects : String(u.subjects || 'math,inf').split(',');
   const inviteCode = u.parent_invite_code || u.invite_code || state.dashboard?.parent_invite_code || '';
+  const isOge = String(u.exam_type || 'ege').toLowerCase() === 'oge';
+  const curTarget = isOge ? Math.min(5, Math.max(3, Number(u.target_score) || 4)) : Math.min(100, Math.max(40, Number(u.target_score) || 82));
 
   return `
   <div class="grid-2">
@@ -3797,27 +3967,28 @@ function renderProfileTab() {
       <h3 class="card-title" style="margin-bottom:14px">Личные данные</h3>
       <form id="profile-form">
         <div class="field">
-          <label>Имя</label>
-          <input name="name" type="text" required value="${esc(u.name || '')}">
+          <label for="profile-name">Имя</label>
+          <input id="profile-name" name="name" type="text" required value="${esc(u.name || '')}">
         </div>
         <div class="field-row">
           <div class="field">
-            <label>Класс</label>
-            <select name="grade">
+            <label for="profile-grade">Класс</label>
+            <select id="profile-grade" name="grade">
               ${[8, 9, 10, 11].map((g) => `<option value="${g}" ${Number(u.grade) === g ? 'selected' : ''}>${g} класс</option>`).join('')}
+              <option value="12" ${Number(u.grade) === 12 ? 'selected' : ''}>Выпускник</option>
             </select>
           </div>
           <div class="field">
-            <label>Экзамен</label>
-            <select name="exam_type">
-              <option value="ege" ${String(u.exam_type || 'ege').toLowerCase() === 'ege' ? 'selected' : ''}>ЕГЭ</option>
-              <option value="oge" ${String(u.exam_type || '').toLowerCase() === 'oge' ? 'selected' : ''}>ОГЭ</option>
+            <label for="profile-exam-type">Экзамен</label>
+            <select id="profile-exam-type" name="exam_type">
+              <option value="ege" ${!isOge ? 'selected' : ''}>ЕГЭ (40–100)</option>
+              <option value="oge" ${isOge ? 'selected' : ''}>ОГЭ (3–5)</option>
             </select>
           </div>
         </div>
         <div class="field">
-          <label>Цель баллов</label>
-          <input name="target_score" type="number" min="40" max="100" value="${esc(u.target_score ?? 82)}">
+          <label id="profile-target-label" for="profile-target-score">${isOge ? 'Цель оценки ОГЭ (3–5)' : 'Цель баллов ЕГЭ (40–100)'}</label>
+          <input id="profile-target-score" name="target_score" type="number" min="${isOge ? 3 : 40}" max="${isOge ? 5 : 100}" value="${curTarget}">
         </div>
         <div class="field">
           <label>Предметы</label>
@@ -4691,6 +4862,7 @@ function render() {
       default: view = renderTodayTab();
     }
     root.innerHTML = renderShell(view) + renderTransitionModal() + renderOnboardingModal();
+    syncHashFromState();
     if (state.tab === 'tutor') {
       const box = document.getElementById('tutor-msgs');
       if (box) box.scrollTop = box.scrollHeight;
@@ -5225,9 +5397,24 @@ document.addEventListener('click', async (e) => {
     } else if (act === 'test' && tid) {
       await startTopicTest(tid);
     } else if (act === 'bank' && tid) {
+      const tpObj = (state.dashboard?.topics_progress || []).find((x) => x.topic_id === tid)
+        || (state.topics || []).find((x) => x.id === tid);
+      const pr = state.dashboard?.personal_route || {};
+      const stepObj = (pr.today_steps || []).find((x) => x.topic_id === tid && x.action === 'bank');
+      const mCount = stepObj?.title?.match(/Решить\s+(\d+)/);
+      const targetCount = mCount ? Number(mCount[1]) : 5;
+      state.bankSeries = {
+        topicId: tid,
+        topicTitle: tpObj?.title || stepObj?.title || tid,
+        targetCount,
+        solvedIds: [],
+        showAll: false
+      };
+      saveBankSeries();
       state.bankFilters.topic_id = tid;
-      state.bankFilters.exam_type = '';
-      state.bankFilters.subject = '';
+      state.bankFilters.exam_type = tpObj?.exam_type || '';
+      state.bankFilters.subject = tpObj?.subject || '';
+      state.bankFilters.difficulty = '';
       state.tab = 'bank';
       render();
       await loadCurrentTabData();
@@ -5415,10 +5602,16 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Auth mode toggle
+  // Auth mode toggle & password reset toggle
   const authMode = target.closest('[data-auth-mode]');
   if (authMode) {
     state.authMode = authMode.getAttribute('data-auth-mode');
+    state.authResetOpen = false;
+    render();
+    return;
+  }
+  if (target.closest('[data-auth-reset-toggle]')) {
+    state.authResetOpen = !state.authResetOpen;
     render();
     return;
   }
@@ -5647,6 +5840,13 @@ document.addEventListener('click', async (e) => {
     state.qaOpen = true;
     state.mascotState = 'thinking';
     render();
+    requestAnimationFrame(() => {
+      const inp = document.getElementById('qa-question-input');
+      if (inp) {
+        inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        inp.focus();
+      }
+    });
     return;
   }
   if (target.closest('[data-close-qa]')) {
@@ -5655,6 +5855,10 @@ document.addEventListener('click', async (e) => {
     state.mascotState = 'idle';
     render();
     await resumeLecture();
+    requestAnimationFrame(() => {
+      const focusEl = document.querySelector('[data-lec-play]') || document.getElementById('lecture-stage');
+      if (focusEl && typeof focusEl.focus === 'function') focusEl.focus();
+    });
     return;
   }
   const qaAlt = target.closest('[data-qa-alt]');
@@ -5892,19 +6096,66 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Task bank filter & hints
+  // Task bank filter, series toggle, report issue & hints
   if (target.closest('[data-apply-bank-filter]')) {
+    const newTopicId = document.getElementById('bank-filter-topic')?.value || '';
     state.bankFilters = {
       exam_type: document.getElementById('bank-filter-exam')?.value || '',
       subject: document.getElementById('bank-filter-subject')?.value || '',
-      topic_id: document.getElementById('bank-filter-topic')?.value || '',
+      topic_id: newTopicId,
       difficulty: document.getElementById('bank-filter-diff')?.value || ''
     };
+    if (state.bankSeries && state.bankSeries.topicId !== newTopicId) {
+      state.bankSeries = null;
+      saveBankSeries();
+    }
     try {
       state.bankTasks = await fetchBankTasks();
       render();
     } catch (err) {
       toast(err.message, 'error');
+    }
+    return;
+  }
+  if (target.closest('[data-reset-bank-filters]')) {
+    state.bankFilters = { exam_type: '', subject: '', topic_id: '', difficulty: '' };
+    state.bankSeries = null;
+    saveBankSeries();
+    try {
+      state.bankTasks = await fetchBankTasks();
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+  if (target.closest('[data-toggle-series-all]') && state.bankSeries) {
+    state.bankSeries.showAll = !state.bankSeries.showAll;
+    saveBankSeries();
+    render();
+    return;
+  }
+  const repTask = target.closest('[data-report-task]');
+  if (repTask) {
+    const tid = repTask.getAttribute('data-report-task');
+    repTask.disabled = true;
+    try {
+      await api('/api/leads', {
+        method: 'POST',
+        body: {
+          kind: 'support',
+          name: state.user?.name || 'Ученик',
+          email: state.user?.email || 'report@bezshpor.ru',
+          topic: 'task_issue',
+          message: `Пользователь сообщил о возможной неточности в задаче #${tid}`,
+          meta: { task_id: tid, tab: state.tab }
+        },
+        ignoreAuth: true
+      });
+      toast(`Спасибо! Отправили задачу #${tid} методистам на проверку.`, 'success');
+    } catch (err) {
+      toast(err.message || 'Не удалось отправить сообщение об ошибке', 'error');
+      repTask.disabled = false;
     }
     return;
   }
@@ -6206,9 +6457,78 @@ document.addEventListener('input', (e) => {
   }
 });
 
-// Admin toggles & selects
+// Admin toggles, auth/profile/billing/bank dynamic selects
 document.addEventListener('change', async (e) => {
   const t = e.target;
+  if (t.id === 'reg-role') {
+    state.authRole = t.value === 'parent' ? 'parent' : 'student';
+    render();
+    return;
+  }
+  if (t.id === 'reg-grade') {
+    state.authGrade = Number(t.value) || 11;
+    if (state.authGrade <= 9) {
+      state.authExam = 'oge';
+      if (state.authTarget < 3 || state.authTarget > 5) state.authTarget = 4;
+    } else {
+      state.authExam = 'ege';
+      if (state.authTarget < 40) state.authTarget = 80;
+    }
+    render();
+    return;
+  }
+  if (t.id === 'reg-exam') {
+    state.authExam = t.value === 'oge' ? 'oge' : 'ege';
+    if (state.authExam === 'oge') {
+      if (state.authTarget < 3 || state.authTarget > 5) state.authTarget = 4;
+    } else {
+      if (state.authTarget < 40) state.authTarget = 80;
+    }
+    render();
+    return;
+  }
+  if (t.id === 'profile-exam-type' || t.id === 'profile-grade') {
+    const examSel = document.getElementById('profile-exam-type');
+    const targetInp = document.getElementById('profile-target-score');
+    const targetLbl = document.getElementById('profile-target-label');
+    if (t.id === 'profile-grade' && examSel) {
+      const g = Number(t.value) || 11;
+      examSel.value = g <= 9 ? 'oge' : 'ege';
+    }
+    if (examSel && targetInp) {
+      const isOge = examSel.value === 'oge';
+      targetInp.min = isOge ? '3' : '40';
+      targetInp.max = isOge ? '5' : '100';
+      const v = Number(targetInp.value) || 0;
+      if (isOge && (v < 3 || v > 5)) targetInp.value = '4';
+      if (!isOge && v < 40) targetInp.value = '80';
+      if (targetLbl) targetLbl.textContent = isOge ? 'Цель оценки ОГЭ (3–5)' : 'Цель баллов ЕГЭ (40–100)';
+    }
+    return;
+  }
+  if (t.id === 'billing-child-select') {
+    state.billingTargetChildId = t.value || null;
+    render();
+    return;
+  }
+  if (t.id === 'bank-filter-exam' || t.id === 'bank-filter-subject') {
+    state.bankFilters.exam_type = document.getElementById('bank-filter-exam')?.value || '';
+    state.bankFilters.subject = document.getElementById('bank-filter-subject')?.value || '';
+    const curTid = state.bankFilters.topic_id;
+    if (curTid) {
+      const matchTopic = (state.topics || []).find((tp) => tp.id === curTid);
+      if (matchTopic && (
+        (state.bankFilters.exam_type && matchTopic.exam_type !== state.bankFilters.exam_type)
+        || (state.bankFilters.subject && matchTopic.subject !== state.bankFilters.subject)
+      )) {
+        state.bankFilters.topic_id = '';
+        state.bankSeries = null;
+        saveBankSeries();
+      }
+    }
+    render();
+    return;
+  }
   if (t.matches('[data-admin-task-active]')) {
     const tid = t.getAttribute('data-admin-task-active');
     try {
@@ -6269,6 +6589,30 @@ async function sendTutorMessage(text) {
 document.addEventListener('submit', async (e) => {
   const form = e.target;
 
+  if (form.id === 'auth-reset-form') {
+    e.preventDefault();
+    const email = String(new FormData(form).get('email') || '').trim();
+    if (!email) return;
+    try {
+      await api('/api/leads', {
+        method: 'POST',
+        body: {
+          kind: 'support',
+          email,
+          topic: 'password_reset',
+          message: `Запрос восстановления пароля для ${email}`
+        },
+        ignoreAuth: true
+      });
+      toast('Заявка на сброс пароля принята! Инструкция придёт на указанную почту.', 'success');
+      state.authResetOpen = false;
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось отправить запрос', 'error');
+    }
+    return;
+  }
+
   if (form.id === 'auth-form') {
     e.preventDefault();
     const fd = new FormData(form);
@@ -6280,26 +6624,57 @@ document.addEventListener('submit', async (e) => {
           toast('Необходимо согласие на обработку ПДн (152-ФЗ)', 'error');
           return;
         }
+        const role = String(fd.get('role') || state.authRole || 'student');
+        const isParentReg = role === 'parent';
         const subjects = [];
-        if (fd.get('subj_math')) subjects.push('math');
-        if (fd.get('subj_inf')) subjects.push('inf');
-        if (!subjects.length) subjects.push('math');
+        if (!isParentReg) {
+          if (fd.get('subj_math')) subjects.push('math');
+          if (fd.get('subj_inf')) subjects.push('inf');
+        }
+        if (!subjects.length) subjects.push('math', 'inf');
+        const examType = isParentReg ? 'ege' : String(fd.get('exam_type') || state.authExam || 'ege');
+        const rawTarget = Number(fd.get('target_score'));
+        const targetScore = isParentReg
+          ? 80
+          : (examType === 'oge'
+            ? Math.min(5, Math.max(3, rawTarget || 4))
+            : Math.min(100, Math.max(40, rawTarget || 80)));
+        const draft = state.authDiagDraft;
         const payload = {
           name: String(fd.get('name') || '').trim(),
           email,
           password,
-          role: String(fd.get('role') || 'student'),
-          grade: Number(fd.get('grade') || 11),
-          exam_type: String(fd.get('exam_type') || 'ege'),
+          role,
+          grade: isParentReg ? 11 : Number(fd.get('grade') || state.authGrade || 11),
+          exam_type: examType,
           subjects,
-          target_score: Number(fd.get('target_score') || 80),
+          target_score: targetScore,
           consent_pdn: true,
-          consent_parent: Boolean(fd.get('consent_parent')),
-          referral_code: String(fd.get('ref_code') || '').trim() || undefined
+          consent_parent: isParentReg ? false : Boolean(fd.get('consent_parent')),
+          referral_code: String(fd.get('ref_code') || '').trim() || undefined,
+          diag: (!isParentReg && draft) ? {
+            exam_type: draft.exam_type || examType,
+            subjects: draft.subjects || subjects,
+            target: draft.target || targetScore,
+            score_pct: draft.score_pct,
+            weak_topics: draft.weak_topics || []
+          } : undefined
         };
         const res = await api('/api/auth/register', { method: 'POST', body: payload, ignoreAuth: true });
         saveSession(res.token || res.access_token, res.user);
-        state.tab = payload.role === 'parent' ? 'parent' : 'today';
+        if (draft) {
+          try { localStorage.removeItem('bsp_diag_draft'); } catch { /* ignore */ }
+          state.authDiagDraft = null;
+          if (!isParentReg) {
+            try {
+              await api('/api/route/preferences', {
+                method: 'PATCH',
+                body: { target_score: targetScore, onboarding_done: true }
+              });
+            } catch { /* ignore */ }
+          }
+        }
+        state.tab = isParentReg ? 'parent' : 'today';
         toast('Аккаунт создан! Добро пожаловать в «без Шпор» 🎉', 'success');
       } else {
         const res = await api('/api/auth/login', { method: 'POST', body: { email, password }, ignoreAuth: true });
@@ -6398,6 +6773,15 @@ document.addEventListener('submit', async (e) => {
         const taskObj = (state.bankTasks || []).find((x) => String(x.id) === String(tid))
           || (state.activeTopic?.practice_tasks || []).find((x) => String(x.id) === String(tid));
         const topicId = taskObj?.topic_id || state.activeTopic?.id || state.bankFilters.topic_id;
+        if (state.bankSeries && state.bankSeries.topicId === topicId) {
+          const sid = String(tid);
+          if (!Array.isArray(state.bankSeries.solvedIds)) state.bankSeries.solvedIds = [];
+          if (!state.bankSeries.solvedIds.includes(sid)) {
+            state.bankSeries.solvedIds.push(sid);
+            saveBankSeries();
+            render();
+          }
+        }
         const tp = topicId ? (state.dashboard?.topics_progress || []).find((x) => x.topic_id === topicId) : null;
         if (tp) tp.solved_tasks = Number(tp.solved_tasks ?? tp.solved_count ?? 0) + 1;
         const inlineTasks = state.activeTopic?.id === topicId ? (state.activeTopic.practice_tasks || []) : [];
@@ -6788,8 +7172,15 @@ document.addEventListener('submit', async (e) => {
   }
 });
 
-// Enter-to-send in tutor textarea + YouTube-like lecture hotkeys
+// Enter-to-send in tutor textarea + keyboard radio cards + YouTube-like lecture hotkeys
 document.addEventListener('keydown', (e) => {
+  const planRadio = e.target?.closest?.('.plan-card[role="radio"]');
+  if (planRadio && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    state.billingPlanId = planRadio.getAttribute('data-bill-plan');
+    render();
+    return;
+  }
   if (e.key === 'Enter' && !e.shiftKey && e.target.closest('#tutor-form textarea')) {
     e.preventDefault();
     e.target.closest('#tutor-form').requestSubmit();
@@ -6853,6 +7244,15 @@ document.addEventListener('change', (e) => {
       render();
     };
     reader.readAsDataURL(file);
+  }
+});
+
+// URL hash navigation support (BS-16)
+window.addEventListener('hashchange', async () => {
+  if (!state.token) return;
+  if (applyHashRoute()) {
+    render();
+    await loadCurrentTabData();
   }
 });
 

@@ -843,3 +843,9 @@ code,pre{font-family:var(--fm)}
   .sidebar,.topbar,.assistant-fab,.assistant-panel,.toast-root{display:none!important}
   .content{padding:0!important;max-width:none!important}
 }
+
+/* BS-18: Mobile login form above fold & BS-20 keyboard focus */
+@media(max-width:860px){
+  .auth-card{order:-1}
+}
+.plan-card:focus-visible,.kim-tile:focus-visible,.booster-chip:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
