@@ -154,6 +154,9 @@ const state = {
   quad: { a: 1, b: -5, c: 6 },
   trigDeg: 150,
   geom: { a: 3, b: 4, k: 2 },
+  // Informatics widgets
+  graphW: { ab: 3, bc: 2, ac: 7, cd: 3, bd: 6 },
+  venn: { a: 220, b: 180, ab: 60 },
   // CS widget
   pyCode: DEFAULT_PYTHON_SNIPPETS[0].code,
   pyOutput: '',
@@ -1467,6 +1470,101 @@ function renderGeometrySVG(aRaw, bRaw, kRaw) {
   };
 }
 
+// =========================================================================
+// SVG Weighted Graph Shortest-Path Widget (for inf-6, oge-inf-4)
+// =========================================================================
+function renderGraphWidgetSVG(wRaw) {
+  const w = {
+    ab: Math.max(1, Number(wRaw?.ab) || 3),
+    bc: Math.max(1, Number(wRaw?.bc) || 2),
+    ac: Math.max(1, Number(wRaw?.ac) || 7),
+    cd: Math.max(1, Number(wRaw?.cd) || 3),
+    bd: Math.max(1, Number(wRaw?.bd) || 6)
+  };
+  const paths = [
+    { label: 'A → B → D', edges: ['ab', 'bd'], cost: w.ab + w.bd },
+    { label: 'A → C → D', edges: ['ac', 'cd'], cost: w.ac + w.cd },
+    { label: 'A → B → C → D', edges: ['ab', 'bc', 'cd'], cost: w.ab + w.bc + w.cd },
+    { label: 'A → C → B → D', edges: ['ac', 'bc', 'bd'], cost: w.ac + w.bc + w.bd }
+  ];
+  paths.sort((x, y) => x.cost - y.cost);
+  const best = paths[0];
+  const bestSet = new Set(best.edges);
+  const nodes = {
+    A: { x: 54, y: 118 },
+    B: { x: 190, y: 46 },
+    C: { x: 190, y: 190 },
+    D: { x: 326, y: 118 }
+  };
+  const edges = [
+    { key: 'ab', u: 'A', v: 'B', lx: 114, ly: 72 },
+    { key: 'ac', u: 'A', v: 'C', lx: 114, ly: 164 },
+    { key: 'bc', u: 'B', v: 'C', lx: 214, ly: 118 },
+    { key: 'bd', u: 'B', v: 'D', lx: 266, ly: 72 },
+    { key: 'cd', u: 'C', v: 'D', lx: 266, ly: 164 }
+  ];
+  const edgeSvg = edges.map((e) => {
+    const p1 = nodes[e.u], p2 = nodes[e.v];
+    const on = bestSet.has(e.key);
+    const stroke = on ? '#C5F467' : '#5E6B9C';
+    const sw = on ? 4.2 : 2.2;
+    const textCol = on ? '#0B1230' : '#E9ECFF';
+    const pillFill = on ? '#C5F467' : '#1A254E';
+    return `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" ${on ? '' : 'opacity=".78"'}/>`
+      + `<rect x="${e.lx - 13}" y="${e.ly - 11}" width="26" height="22" rx="7" fill="${pillFill}" stroke="${on ? '#C5F467' : 'rgba(255,255,255,.18)'}" stroke-width="1"/>`
+      + `<text x="${e.lx}" y="${e.ly + 4}" text-anchor="middle" font-size="12" font-weight="800" fill="${textCol}" font-family="monospace">${w[e.key]}</text>`;
+  }).join('');
+  const nodeSvg = Object.entries(nodes).map(([name, pos]) => {
+    const isEnd = name === 'A' || name === 'D';
+    const inBest = best.label.includes(name);
+    return `<circle cx="${pos.x}" cy="${pos.y}" r="20" fill="${isEnd ? '#315CFF' : '#121C42'}" stroke="${inBest ? '#C5F467' : '#7EA4FF'}" stroke-width="${inBest ? 3 : 2}"/>`
+      + `<text x="${pos.x}" y="${pos.y + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="#FFFFFF">${name}</text>`;
+  }).join('');
+  const svg = `<svg viewBox="0 0 380 236" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Взвешенный граф и кратчайший путь от A до D">
+    <text x="190" y="19" text-anchor="middle" font-size="11" font-weight="800" fill="#9AA3CE">КРАТЧАЙШИЙ ПУТЬ A → D</text>
+    ${edgeSvg}
+    ${nodeSvg}
+  </svg>`;
+  const alt = paths.slice(1).map((p) => `${p.label.replaceAll(' → ', '')}=${p.cost}`).join(', ');
+  return {
+    svg,
+    info: `Минимум: ${best.label} = ${best.cost} (остальные: ${alt})`,
+    bestLabel: `${best.label} = ${best.cost}`
+  };
+}
+
+// =========================================================================
+// SVG Euler / Venn Circles Widget (for oge-inf-7)
+// =========================================================================
+function renderVennWidgetSVG(aRaw, bRaw, abRaw) {
+  const a = Math.max(20, Math.round(Number(aRaw) || 220));
+  const b = Math.max(20, Math.round(Number(bRaw) || 180));
+  const ab = Math.max(0, Math.min(a, b, Math.round(Number(abRaw) ?? 60)));
+  const onlyA = a - ab;
+  const onlyB = b - ab;
+  const union = a + b - ab;
+  const svg = `<svg viewBox="0 0 380 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Круги Эйлера для поисковых запросов">
+    <text x="116" y="26" text-anchor="middle" font-size="13" font-weight="800" fill="#7EA4FF">Запрос А (${a})</text>
+    <text x="264" y="26" text-anchor="middle" font-size="13" font-weight="800" fill="#4DE2B3">Запрос Б (${b})</text>
+    <circle cx="144" cy="112" r="72" fill="rgba(49,92,255,.32)" stroke="#7EA4FF" stroke-width="2.6"/>
+    <circle cx="236" cy="112" r="72" fill="rgba(18,184,134,.30)" stroke="#4DE2B3" stroke-width="2.6"/>
+    <text x="112" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="#CFD6F8">только А</text>
+    <text x="112" y="126" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF" font-family="monospace">${onlyA}</text>
+    <text x="190" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="#C5F467">А &amp; Б</text>
+    <text x="190" y="126" text-anchor="middle" font-size="16" font-weight="800" fill="#C5F467" font-family="monospace">${ab}</text>
+    <text x="268" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="#CFD6F8">только Б</text>
+    <text x="268" y="126" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF" font-family="monospace">${onlyB}</text>
+    <rect x="64" y="192" width="252" height="28" rx="9" fill="rgba(197,244,103,.12)" stroke="rgba(197,244,103,.45)"/>
+    <text x="190" y="211" text-anchor="middle" font-size="12.5" font-weight="800" fill="#C5F467" font-family="monospace">|А | Б| = ${a} + ${b} − ${ab} = ${union}</text>
+  </svg>`;
+  return {
+    svg,
+    info: `|А | Б| = ${a} + ${b} − ${ab} = ${union} · только А = ${onlyA} · только Б = ${onlyB}`,
+    formula: `|А | Б| = ${union}`,
+    abClamped: ab
+  };
+}
+
 // SVG Quadratic Graph Widget (for Math lectures)
 // =========================================================================
 function renderQuadraticSVG(a, b, c) {
@@ -2405,9 +2503,12 @@ function renderLecturePlayerView() {
   const faqs = seg.faq || seg.faqs || [];
   const check = seg.check || seg.mini_check || null;
   const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
+  const infVisualKind = ['inf-6', 'oge-inf-4'].includes(topic.id) ? 'graph' : topic.id === 'oge-inf-7' ? 'venn' : null;
   const quad = widgetKind === 'quad' ? renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c) : null;
   const trig = widgetKind === 'trig' ? renderUnitCircleSVG(state.trigDeg) : null;
   const geom = widgetKind === 'geom' ? renderGeometrySVG(state.geom.a, state.geom.b, state.geom.k) : null;
+  const graphW = infVisualKind === 'graph' ? renderGraphWidgetSVG(state.graphW) : null;
+  const venn = infVisualKind === 'venn' ? renderVennWidgetSVG(state.venn.a, state.venn.b, state.venn.ab) : null;
   const tl = getLectureTimeline();
   const speechText = _segSpeechText(seg);
   const stepIdx = Math.max(0, Math.min(2, Number(state.lectureBoardStep) || 0));
@@ -2562,6 +2663,75 @@ function renderLecturePlayerView() {
           </form>
         `}
         ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${esc(state.segCheckResult.msg)}</div>` : ''}
+      </section>
+    ` : ''}
+
+    <!-- Topic-aware Informatics SVG Widget (Graphs / Euler-Venn) -->
+    ${infVisualKind === 'graph' ? `
+      <section class="widget-box">
+        <div class="card-head">
+          <h3 class="card-title">🕸️ Интерактивный граф: кратчайший путь A → D</h3>
+          <span class="chip chip-lime">0 ₽ · без сервера</span>
+        </div>
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="graph-svg-wrap">${graphW.svg}</div>
+            <p class="small muted" id="graph-info" style="margin-top:8px;text-align:center">${esc(graphW.info)}</p>
+          </div>
+          <div>
+            <div class="chip chip-lime" id="graph-best-chip" style="margin-bottom:14px;font-family:var(--fm);font-size:.92rem">${esc(graphW.bestLabel)}</div>
+            <div class="slider-row">
+              <label><span>Ребро A–B</span><span class="mono" id="graph-val-ab">${state.graphW.ab}</span></label>
+              <input type="range" min="1" max="12" step="1" value="${state.graphW.ab}" data-graph-w="ab">
+            </div>
+            <div class="slider-row">
+              <label><span>Ребро B–C</span><span class="mono" id="graph-val-bc">${state.graphW.bc}</span></label>
+              <input type="range" min="1" max="12" step="1" value="${state.graphW.bc}" data-graph-w="bc">
+            </div>
+            <div class="slider-row">
+              <label><span>Ребро A–C</span><span class="mono" id="graph-val-ac">${state.graphW.ac}</span></label>
+              <input type="range" min="1" max="12" step="1" value="${state.graphW.ac}" data-graph-w="ac">
+            </div>
+            <div class="slider-row">
+              <label><span>Ребро C–D</span><span class="mono" id="graph-val-cd">${state.graphW.cd}</span></label>
+              <input type="range" min="1" max="12" step="1" value="${state.graphW.cd}" data-graph-w="cd">
+            </div>
+            <div class="slider-row">
+              <label><span>Ребро B–D</span><span class="mono" id="graph-val-bd">${state.graphW.bd}</span></label>
+              <input type="range" min="1" max="12" step="1" value="${state.graphW.bd}" data-graph-w="bd">
+            </div>
+            <p class="xs muted">Меняй веса дорог — лаймовым цветом сразу подсветится кратчайший маршрут (логика алгоритма Дейкстры).</p>
+          </div>
+        </div>
+      </section>
+    ` : infVisualKind === 'venn' ? `
+      <section class="widget-box">
+        <div class="card-head">
+          <h3 class="card-title">⭕ Круги Эйлера: поисковые запросы (ОГЭ №8)</h3>
+          <span class="chip chip-lime">0 ₽ · без сервера</span>
+        </div>
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="venn-svg-wrap">${venn.svg}</div>
+            <p class="small muted" id="venn-info" style="margin-top:8px;text-align:center">${esc(venn.info)}</p>
+          </div>
+          <div>
+            <div class="chip chip-lime" id="venn-formula-chip" style="margin-bottom:14px;font-family:var(--fm);font-size:.92rem">|А | Б| = |А| + |Б| − |А &amp; Б|</div>
+            <div class="slider-row">
+              <label><span>Запрос А</span><span class="mono" id="venn-val-a">${state.venn.a}</span></label>
+              <input type="range" min="20" max="500" step="10" value="${state.venn.a}" data-venn="a">
+            </div>
+            <div class="slider-row">
+              <label><span>Запрос Б</span><span class="mono" id="venn-val-b">${state.venn.b}</span></label>
+              <input type="range" min="20" max="500" step="10" value="${state.venn.b}" data-venn="b">
+            </div>
+            <div class="slider-row">
+              <label><span>Пересечение А &amp; Б</span><span class="mono" id="venn-val-ab">${venn.abClamped}</span></label>
+              <input type="range" id="venn-slider-ab" min="0" max="${Math.min(state.venn.a, state.venn.b)}" step="10" value="${venn.abClamped}" data-venn="ab">
+            </div>
+            <p class="xs muted">Смотри, как меняется объединение «А | Б», чтобы не посчитать центральную область дважды.</p>
+          </div>
+        </div>
       </section>
     ` : ''}
 
@@ -4156,6 +4326,41 @@ document.addEventListener('click', async (e) => {
 // Live input events (sliders, bonus cap)
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.matches('[data-graph-w]')) {
+    const k = t.getAttribute('data-graph-w');
+    state.graphW[k] = Number(t.value) || 1;
+    const valEl = document.getElementById(`graph-val-${k}`);
+    if (valEl) valEl.textContent = state.graphW[k];
+    const g = renderGraphWidgetSVG(state.graphW);
+    const wrap = document.getElementById('graph-svg-wrap');
+    const info = document.getElementById('graph-info');
+    const best = document.getElementById('graph-best-chip');
+    if (wrap) wrap.innerHTML = g.svg;
+    if (info) info.textContent = g.info;
+    if (best) best.textContent = g.bestLabel;
+    return;
+  }
+  if (t.matches('[data-venn]')) {
+    const k = t.getAttribute('data-venn');
+    state.venn[k] = Number(t.value) || 0;
+    const maxAb = Math.min(state.venn.a, state.venn.b);
+    if (state.venn.ab > maxAb) state.venn.ab = maxAb;
+    const abSlider = document.getElementById('venn-slider-ab');
+    if (abSlider) {
+      abSlider.max = String(maxAb);
+      abSlider.value = String(state.venn.ab);
+    }
+    ['a', 'b', 'ab'].forEach((key) => {
+      const valEl = document.getElementById(`venn-val-${key}`);
+      if (valEl) valEl.textContent = state.venn[key];
+    });
+    const v = renderVennWidgetSVG(state.venn.a, state.venn.b, state.venn.ab);
+    const wrap = document.getElementById('venn-svg-wrap');
+    const info = document.getElementById('venn-info');
+    if (wrap) wrap.innerHTML = v.svg;
+    if (info) info.textContent = v.info;
+    return;
+  }
   if (t.matches('[data-trig-deg]')) {
     state.trigDeg = Number(t.value) || 0;
     const valEl = document.getElementById('trig-val-deg');
