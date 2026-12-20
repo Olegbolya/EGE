@@ -698,3 +698,41 @@ code,pre{font-family:var(--fm)}
 .stat-mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
 .stat-mini{background:var(--sur);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
 .stat-mini b{display:block;font-size:.98rem;color:var(--blue2)}
+
+/* Skill Tree (Карта пути) */
+.skill-chapter{background:var(--sur);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:16px;box-shadow:var(--sh1)}
+.skill-chapter-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.skill-track{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;position:relative}
+.skill-node{border:1.5px solid var(--line2);border-radius:14px;padding:12px 14px;background:var(--bg);display:flex;flex-direction:column;gap:7px;transition:transform .15s,border-color .15s}
+.skill-node:hover{transform:translateY(-2px);border-color:var(--blue)}
+.skill-node.done{background:#F0FDF4;border-color:#86EFAC}
+.skill-node.active{background:#EEF2FF;border-color:var(--blue);box-shadow:0 6px 18px rgba(49,92,255,.14)}
+.skill-node-top{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.skill-gain{font-size:.7rem;font-weight:800;color:#0B8A66;background:#E2F8F0;padding:2px 7px;border-radius:999px}
+
+/* Parent heatmap & pace traffic light */
+.pace-pill{display:flex;align-items:center;justify-content:space-between;gap:10px;border-radius:12px;padding:9px 12px;margin-bottom:10px;border:1px solid var(--line)}
+.pace-pill.great{background:#ECFDF5;border-color:#6EE7B7;color:#065F46}
+.pace-pill.on_track{background:#EFF6FF;border-color:#93C5FD;color:#1E40AF}
+.pace-pill.needs_support{background:#FFFBEB;border-color:#FCD34D;color:#92400E}
+.heatmap-wrap{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.heatmap-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px}
+.hm-cell{aspect-ratio:1;border-radius:5px;background:#E5E9F5;min-height:14px;position:relative}
+.hm-cell.lvl-1{background:#BFDBFE}
+.hm-cell.lvl-2{background:#60A5FA}
+.hm-cell.lvl-3{background:#1D4ED8}
+.milestone-list{display:flex;flex-direction:column;gap:5px;margin-top:6px}
+.milestone-row{font-size:.8rem;background:var(--sur);border:1px solid var(--line);border-radius:8px;padding:6px 9px;display:flex;justify-content:space-between;gap:8px}
+
+/* Sprint card & memo */
+.sprint-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:linear-gradient(135deg,#FEF3C7 0%,#EEF2FF 100%);border:1.5px solid #FDE68A;border-radius:16px;padding:13px 16px;margin-bottom:14px}
+.photo-preview{display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--bg);border:1px solid var(--line2);border-radius:10px}
+.photo-preview img{width:54px;height:54px;object-fit:cover;border-radius:8px}
+.memo-card{background:var(--sur);border:1.5px solid var(--line2);border-radius:16px;padding:16px;margin-bottom:16px}
+.memo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px}
+.memo-sec{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.memo-sec li{font-size:.82rem;margin:4px 0 0 14px;font-family:var(--fm)}
+
+/* Achievement progress bar */
+.ach-prog{width:100%;height:6px;background:var(--line);border-radius:999px;overflow:hidden;margin-top:4px}
+.ach-prog i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--teal));border-radius:999px}

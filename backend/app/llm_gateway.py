@@ -552,3 +552,68 @@ def check_part2_solution(
         "blocked_cheatsheet": False,
         "provider": provider,
     }
+
+
+def extract_text_from_image_b64(image_b64: str) -> tuple[str | None, str]:
+    """Extract handwritten/printed text from a base64 image via Yandex Vision OCR.
+
+    Accepts either raw base64 or a data URI (`data:image/jpeg;base64,...`).
+    Enforces image format (jpeg/png/webp) and <= 5 MB decoded size.
+    """
+    import base64
+
+    raw = (image_b64 or "").strip()
+    if not raw:
+        return None, "ocr-empty"
+
+    mime = "JPEG"
+    b64_data = raw
+    if raw.startswith("data:"):
+        m = re.match(r"^data:image/(jpeg|jpg|png|webp);base64,(.+)$", raw, re.IGNORECASE | re.DOTALL)
+        if not m:
+            return None, "ocr-invalid-format"
+        fmt = m.group(1).lower()
+        mime = "PNG" if fmt == "png" else ("WEBP" if fmt == "webp" else "JPEG")
+        b64_data = m.group(2).strip()
+
+    try:
+        decoded = base64.b64decode(b64_data, validate=True)
+    except Exception:
+        return None, "ocr-invalid-base64"
+
+    if len(decoded) > 5 * 1024 * 1024:
+        return None, "ocr-too-large"
+
+    api_key = settings.YANDEX_API_KEY
+    folder_id = settings.YANDEX_FOLDER_ID
+    if not (api_key and folder_id):
+        return None, "ocr-unconfigured"
+
+    url = "https://ocr.api.cloud.yandex.net/ocr/v1/recognizeText"
+    headers = {
+        "Authorization": f"Api-Key {api_key}",
+        "x-folder-id": folder_id,
+        "Content-Type": "application/json",
+    }
+    for model_name in ("handwritten", "page"):
+        payload = {
+            "mimeType": mime,
+            "languageCodes": ["ru", "en"],
+            "model": model_name,
+            "content": b64_data,
+        }
+        try:
+            with httpx.Client(timeout=20) as client:
+                resp = client.post(url, headers=headers, json=payload)
+                if resp.status_code != 200:
+                    continue
+                data = resp.json()
+                text_ann = data.get("result", {}).get("textAnnotation", {})
+                full_text = (text_ann.get("fullText") or "").strip()
+                if full_text:
+                    return anonymize_text(full_text), f"yandex-ocr:{model_name}"
+        except Exception as exc:
+            logger.warning("Yandex OCR (%s) failed: %s", model_name, exc)
+            continue
+
+    return None, "ocr-unavailable"

@@ -735,3 +735,108 @@ def test_diagnostic_notifications_and_parent_analytics(client: TestClient):
     assert child["mock_exams"][0]["subject"] == "math"
 
 
+def test_sprint_exam_memo_and_parent_pace(client: TestClient):
+    import uuid
+    from datetime import date, timedelta
+
+    uniq = uuid.uuid4().hex[:6]
+    s_reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Ученик Спринт",
+            "email": f"sprint_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "student",
+            "grade": 11,
+            "exam_type": "ege",
+            "consent_pdn": True,
+            "consent_parent": True,
+        },
+    )
+    assert s_reg.status_code == 200
+    s_headers = _auth(s_reg.json()["token"])
+    invite_code = s_reg.json()["user"]["invite_code"]
+
+    # 1. Sprint start/submit
+    sp = client.post("/api/sprint/start", headers=s_headers)
+    assert sp.status_code == 200
+    sp_tasks = sp.json()["tasks"]
+    assert len(sp_tasks) == 5
+    assert all("answer" not in t for t in sp_tasks)
+
+    sp_sub = client.post(
+        "/api/sprint/submit",
+        headers=s_headers,
+        json={"answers": [{"task_id": t["id"], "answer": "0"} for t in sp_tasks]},
+    )
+    assert sp_sub.status_code == 200
+    assert sp_sub.json()["total"] == 5
+
+    # 2. Full mock exam mode (18 tasks, 90 min)
+    ex_full = client.post(
+        "/api/exams/start",
+        headers=s_headers,
+        json={"subject": "math", "exam_type": "ege", "mode": "full"},
+    )
+    assert ex_full.status_code == 200
+    assert ex_full.json()["time_limit_sec"] == 5400
+    assert len(ex_full.json()["tasks"]) == 18
+
+    # 3. Pre-exam memo strictly locked without exam_date / when far away
+    memo_locked = client.get("/api/exam-memo", headers=s_headers).json()
+    assert memo_locked["unlocked"] is False
+
+    far_date = (date.today() + timedelta(days=30)).isoformat()
+    client.put("/api/auth/me", headers=s_headers, json={"exam_date": far_date})
+    memo_far = client.get("/api/exam-memo", headers=s_headers).json()
+    assert memo_far["unlocked"] is False
+
+    # 4. Unlocked within 3 days via DB update (test both endpoint contract)
+    from app.database import SessionLocal
+    from app.models import User
+
+    with SessionLocal() as db:
+        u = db.get(User, s_reg.json()["user"]["id"])
+        u.exam_date = date.today() + timedelta(days=2)
+        db.commit()
+
+    memo_open = client.get("/api/exam-memo", headers=s_headers).json()
+    assert memo_open["unlocked"] is True
+    assert len(memo_open["sections"]) == 4
+
+    # 5. Photo check-part2 validation (invalid format handled gracefully without 500)
+    bad_photo = client.post(
+        "/api/tutor/check-part2",
+        headers=s_headers,
+        json={"subject": "math", "kim_number": "13", "image_base64": "data:image/gif;base64,R0lGODlhAQABAAAAACw="},
+    )
+    assert bad_photo.status_code == 200
+    assert bad_photo.json()["provider"] == "ocr-validation"
+
+    # 6. Achievements progress bars
+    gam = client.get("/api/gamification", headers=s_headers).json()
+    assert len(gam["achievements"]) >= 1
+    assert "progress_pct" in gam["achievements"][0]
+    assert "progress_target" in gam["achievements"][0]
+
+    # 7. Parent pace traffic light, 28-day heatmap, recent milestones
+    p_reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Родитель 2.0",
+            "email": f"par2_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "parent",
+            "consent_pdn": True,
+        },
+    )
+    p_headers = _auth(p_reg.json()["token"])
+    client.post("/api/parent/link", headers=p_headers, json={"invite_code": invite_code})
+    child = client.get("/api/parent/children", headers=p_headers).json()["children"][0]
+    assert len(child["activity_heatmap"]) == 28
+    assert child["pace_status"]["code"] in ("great", "on_track", "needs_support")
+    assert isinstance(child["recent_milestones"], list)
+    assert "messages" not in child
+
+
+

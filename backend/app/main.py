@@ -18,7 +18,13 @@ from app.config import settings
 from app.database import Base, SessionLocal, engine, get_db
 from app.generators import generate_batch_for_topic, generate_task
 from app.lectures import get_lecture
-from app.llm_gateway import MASCOT_META, answer_site_assistant, ask_mascot, check_part2_solution
+from app.llm_gateway import (
+    MASCOT_META,
+    answer_site_assistant,
+    ask_mascot,
+    check_part2_solution,
+    extract_text_from_image_b64,
+)
 from app.models import (
     Achievement,
     AnalyticsEvent,
@@ -629,6 +635,7 @@ class TestSubmitIn(BaseModel):
 class MockExamStartIn(BaseModel):
     subject: Literal["math", "inf"]
     exam_type: Literal["ege", "oge"]
+    mode: Literal["quick", "full"] = "quick"
 
 
 class MockExamSubmitIn(BaseModel):
@@ -1387,7 +1394,12 @@ def _score_mock_exam(subject: str, exam_type: str, correct_count: int, total: in
     return pct, grade
 
 
-def _assemble_mock_exam_tasks(db: Session, subject: str, exam_type: str) -> tuple[list[Task], dict[str, Topic]]:
+def _assemble_mock_exam_tasks(
+    db: Session,
+    subject: str,
+    exam_type: str,
+    mode: str = "quick",
+) -> tuple[list[Task], dict[str, Topic]]:
     topics = list(
         db.scalars(
             select(Topic)
@@ -1401,7 +1413,8 @@ def _assemble_mock_exam_tasks(db: Session, subject: str, exam_type: str) -> tupl
     chosen: list[Task] = []
     chosen_ids: set[int] = set()
 
-    for diff, needed in ((1, 4), (2, 4), (3, 2)):
+    plan_counts = ((1, 6), (2, 7), (3, 5)) if mode == "full" else ((1, 4), (2, 4), (3, 2))
+    for diff, needed in plan_counts:
         buckets: dict[str, list[Task]] = {}
         for t in topics:
             rows = list(
@@ -1473,15 +1486,16 @@ def start_mock_exam(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    tasks, topic_map = _assemble_mock_exam_tasks(db, payload.subject, payload.exam_type)
+    tasks, topic_map = _assemble_mock_exam_tasks(db, payload.subject, payload.exam_type, mode=payload.mode)
     now = utcnow()
+    time_limit = 5400 if payload.mode == "full" else 1800
     exam = MockExam(
         user_id=user.id,
         subject=payload.subject,
         exam_type=payload.exam_type,
         status="in_progress",
         task_ids=[t.id for t in tasks],
-        time_limit_sec=1800,
+        time_limit_sec=time_limit,
         total=len(tasks),
         started_at=now,
     )
@@ -1850,7 +1864,8 @@ class Part2CheckIn(BaseModel):
     subject: Literal["math", "inf"] = "math"
     kim_number: str = Field(default="13", max_length=16)
     statement: str = Field(default="", max_length=2000)
-    solution: str = Field(..., min_length=1, max_length=4000)
+    solution: str = Field(default="", max_length=4000)
+    image_base64: str | None = Field(default=None, max_length=7_500_000)
     max_points: int = Field(default=2, ge=1, le=4)
 
 
@@ -1882,11 +1897,59 @@ def tutor_check_part2(
             )
         free_demo = True
 
+    combined_sol = (payload.solution or "").strip()
+    ocr_provider: str | None = None
+    ocr_note: str | None = None
+    if payload.image_base64:
+        ocr_text, ocr_provider = extract_text_from_image_b64(payload.image_base64)
+        if ocr_text:
+            combined_sol = f"{combined_sol}\n\n[Распознано с фото]:\n{ocr_text}".strip()
+            ocr_note = "Текст решения успешно распознан с фото — проверь ниже и при желании дополни."
+        elif ocr_provider == "ocr-too-large":
+            return {
+                "score": 0,
+                "max_points": payload.max_points,
+                "verdict": "Файл слишком большой",
+                "criteria_md": "Фото должно быть не больше 5 МБ (JPG, PNG или WEBP). Сожми снимок или вставь решение текстом.",
+                "blocked_cheatsheet": False,
+                "provider": "ocr-validation",
+                "ocr_note": "Размер фото превышает 5 МБ.",
+                "free_demo": free_demo,
+                "quota": _get_quota(db, user),
+            }
+        elif ocr_provider in ("ocr-invalid-format", "ocr-invalid-base64"):
+            return {
+                "score": 0,
+                "max_points": payload.max_points,
+                "verdict": "Неподдерживаемый формат фото",
+                "criteria_md": "Загрузи фото решения в формате JPG, PNG или WEBP, либо введи шаги текстом.",
+                "blocked_cheatsheet": False,
+                "provider": "ocr-validation",
+                "ocr_note": "Неподдерживаемый формат изображения.",
+                "free_demo": free_demo,
+                "quota": _get_quota(db, user),
+            }
+        else:
+            ocr_note = "Не удалось автоматически распознать рукописный текст с фото — перепиши или поправь ключевые шаги текстом (квота не списана)."
+
+    if not combined_sol:
+        return {
+            "score": 0,
+            "max_points": payload.max_points,
+            "verdict": "Нужен текст или чёткое фото решения",
+            "criteria_md": ocr_note or "Приложи более чёткое фото тетради или впиши свои шаги решения текстом.",
+            "blocked_cheatsheet": False,
+            "provider": ocr_provider or "ocr-empty",
+            "ocr_note": ocr_note,
+            "free_demo": free_demo,
+            "quota": _get_quota(db, user),
+        }
+
     result = check_part2_solution(
         subject=payload.subject,
         kim_number=payload.kim_number,
         statement=payload.statement,
-        student_solution=payload.solution,
+        student_solution=combined_sol,
         max_points=payload.max_points,
     )
 
@@ -1898,7 +1961,7 @@ def tutor_check_part2(
                 AnalyticsEvent(
                     user_id=user.id,
                     event="part2_demo_check",
-                    meta={"subject": payload.subject, "kim_number": payload.kim_number},
+                    meta={"subject": payload.subject, "kim_number": payload.kim_number, "has_photo": bool(payload.image_base64)},
                 )
             )
         _touch_streak(user)
@@ -1912,6 +1975,8 @@ def tutor_check_part2(
         "criteria_md": result["criteria_md"],
         "blocked_cheatsheet": result["blocked_cheatsheet"],
         "provider": result["provider"],
+        "ocr_provider": ocr_provider,
+        "ocr_note": ocr_note,
         "free_demo": free_demo,
         "quota": quota,
     }
@@ -1946,6 +2011,67 @@ def get_gamification(user: User = Depends(get_current_user), db: Session = Depen
         )
     ) or 0
 
+    lec_done_cnt = db.scalar(select(func.count(LectureCompletion.id)).where(LectureCompletion.user_id == user.id)) or 0
+    tests_pass_cnt = db.scalar(
+        select(func.count(func.distinct(TestSubmission.topic_id))).where(
+            TestSubmission.user_id == user.id, TestSubmission.passed.is_(True)
+        )
+    ) or 0
+    mocks_done_cnt = db.scalar(
+        select(func.count(MockExam.id)).where(MockExam.user_id == user.id, MockExam.status == "finished")
+    ) or 0
+    solved_cnt = db.scalar(
+        select(func.count(func.distinct(Attempt.task_id))).where(Attempt.user_id == user.id, Attempt.correct.is_(True))
+    ) or 0
+    no_hint_cnt = db.scalar(
+        select(func.count(func.distinct(Attempt.task_id))).where(
+            Attempt.user_id == user.id, Attempt.correct.is_(True), Attempt.used_hints == 0
+        )
+    ) or 0
+
+    def _ach_progress(code: str, unlocked: bool) -> tuple[int, int, int]:
+        if unlocked:
+            return 1, 1, 100
+        c = code.lower()
+        if "streak_7" in c or "7" in c and "streak" in c:
+            cur, tgt = int(user.streak_days or 0), 7
+        elif "streak" in c:
+            cur, tgt = int(user.streak_days or 0), 3
+        elif "mock" in c or "exam" in c:
+            cur, tgt = int(mocks_done_cnt), 1
+        elif "test" in c:
+            cur, tgt = int(tests_pass_cnt), 1
+        elif "lecture" in c:
+            cur, tgt = int(lec_done_cnt), 1
+        elif "hint" in c:
+            cur, tgt = int(no_hint_cnt), 5
+        elif "ref" in c:
+            cur, tgt = int(paid_count), 1
+        elif "50" in c:
+            cur, tgt = int(solved_cnt), 50
+        elif "10" in c or "task" in c:
+            cur, tgt = int(solved_cnt), 10
+        else:
+            cur, tgt = 0, 1
+        cur_c = min(tgt, max(0, cur))
+        return cur_c, tgt, round(cur_c / max(1, tgt) * 100)
+
+    ach_items = []
+    for a in all_ach:
+        unlocked = a.id in unlocked_rows
+        pc, pt, pp = _ach_progress(a.code, unlocked)
+        ach_items.append({
+            "code": a.code,
+            "title": a.title,
+            "description": a.description,
+            "icon": a.icon,
+            "unlocked": unlocked,
+            "unlocked_at": unlocked_rows[a.id].isoformat() if unlocked else None,
+            "progress_current": pc,
+            "progress_target": pt,
+            "progress_pct": pp,
+        })
+
     return {
         "bonus_points": user.bonus_points,
         "bonus_ledger": [
@@ -1958,17 +2084,7 @@ def get_gamification(user: User = Depends(get_current_user), db: Session = Depen
             }
             for item in ledger
         ],
-        "achievements": [
-            {
-                "code": a.code,
-                "title": a.title,
-                "description": a.description,
-                "icon": a.icon,
-                "unlocked": a.id in unlocked_rows,
-                "unlocked_at": unlocked_rows[a.id].isoformat() if a.id in unlocked_rows else None,
-            }
-            for a in all_ach
-        ],
+        "achievements": ach_items,
         "referral": {
             "code": user.referral_code,
             "invited_count": len(invited_users),
@@ -2367,6 +2483,79 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
                 "score_inf": scored_fwd[idx_b][1],
             })
 
+        # Activity heatmap (last 28 days) + pace traffic light + recent milestones
+        child_lectures = list(
+            db.scalars(
+                select(LectureCompletion).where(
+                    LectureCompletion.user_id == child.id,
+                    LectureCompletion.completed_at >= four_weeks_ago,
+                )
+            )
+        )
+        day_counts: dict[str, int] = {}
+        for a in recent_attempts:
+            dk = a.created_at.date().isoformat()
+            day_counts[dk] = day_counts.get(dk, 0) + 1
+        for ts in recent_tests:
+            dk = ts.created_at.date().isoformat()
+            day_counts[dk] = day_counts.get(dk, 0) + 2
+        for lc in child_lectures:
+            dk = lc.completed_at.date().isoformat()
+            day_counts[dk] = day_counts.get(dk, 0) + 2
+
+        today_d = date.today()
+        activity_heatmap: list[dict[str, Any]] = []
+        for offset in range(27, -1, -1):
+            dd = today_d - timedelta(days=offset)
+            cnt = int(day_counts.get(dd.isoformat(), 0))
+            lvl = 0 if cnt == 0 else (1 if cnt <= 2 else (2 if cnt <= 5 else 3))
+            activity_heatmap.append({
+                "date": dd.isoformat(),
+                "label": dd.strftime("%d.%m"),
+                "count": cnt,
+                "level": lvl,
+            })
+
+        streak_now = int(summary["streak_days"] or 0)
+        if weekly_attempts >= 15 or weekly_tests >= 2 or streak_now >= 5:
+            pace_status = {
+                "code": "great",
+                "label": "Отличный рывок",
+                "hint": "Регулярный высокий темп — так держать!",
+            }
+        elif weekly_attempts >= 3 or weekly_tests >= 1:
+            pace_status = {
+                "code": "on_track",
+                "label": "Идёт по плану",
+                "hint": "Хороший рабочий ритм. Можно добавить 1–2 повторения SM-2.",
+            }
+        else:
+            pace_status = {
+                "code": "needs_support",
+                "label": "Нужна поддержка",
+                "hint": "На этой неделе мало занятий — поддержите ребёнка мягко, без давления.",
+            }
+
+        milestones: list[dict[str, Any]] = []
+        for e in child_exams[:3]:
+            subj_lbl = "Математика" if e.subject == "math" else "Информатика"
+            sc = f"Оценка {e.grade_oge}" if e.exam_type == "oge" else f"{e.scaled_score}/100"
+            milestones.append({
+                "kind": "mock_exam",
+                "title": f"Пробник {e.exam_type.upper()} · {subj_lbl}: {sc}",
+                "date": e.finished_at.isoformat() if e.finished_at else None,
+            })
+        for ts in sorted(recent_tests, key=lambda x: x.created_at, reverse=True)[:3]:
+            if ts.passed:
+                t_obj = all_topics.get(ts.topic_id)
+                milestones.append({
+                    "kind": "test_passed",
+                    "title": f"Зачёт по теме «{t_obj.title if t_obj else ts.topic_id}» ({ts.score_pct}%)",
+                    "date": ts.created_at.isoformat(),
+                })
+        milestones.sort(key=lambda x: x["date"] or "", reverse=True)
+        recent_milestones = milestones[:5]
+
         # NOTE: AI chat history is intentionally NOT included for student privacy
         result.append({
             "id": child.id,
@@ -2388,6 +2577,9 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
             "subscription": _serialize_subscription(sub),
             "mock_exams": mock_exams_list,
             "weekly_dynamics": weekly_dynamics,
+            "activity_heatmap": activity_heatmap,
+            "pace_status": pace_status,
+            "recent_milestones": recent_milestones,
             "weekly_report": {
                 "attempts": weekly_attempts,
                 "correct": weekly_correct,
@@ -2905,6 +3097,232 @@ def diagnostic_submit(
         "details": details,
         "bonus_awarded": bonus_awarded,
         "diag": user.diag,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 7c. Weak-Spot Sprint & 3-Day Pre-Exam Memo
+# ---------------------------------------------------------------------------
+
+class SprintSubmitIn(BaseModel):
+    answers: list[TestAnswerItem]
+
+
+@app.post("/api/sprint/start")
+def sprint_start(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    topic_map = {t.id: t for t in db.scalars(select(Topic))}
+    weak_tids: list[str] = []
+
+    # 1. Wrong attempts
+    wrong_rows = list(
+        db.scalars(
+            select(Attempt.topic_id)
+            .where(Attempt.user_id == user.id, Attempt.correct.is_(False))
+            .order_by(desc(Attempt.created_at))
+            .limit(40)
+        )
+    )
+    for tid in wrong_rows:
+        if tid in topic_map and tid not in weak_tids:
+            weak_tids.append(tid)
+
+    # 2. Diagnostic weak topics
+    if isinstance(user.diag, dict):
+        for tid in user.diag.get("weak_topics") or []:
+            if tid in topic_map and tid not in weak_tids:
+                weak_tids.append(tid)
+
+    # 3. Failed topic tests
+    failed_tests = list(
+        db.scalars(
+            select(TestSubmission.topic_id)
+            .where(TestSubmission.user_id == user.id, TestSubmission.passed.is_(False))
+            .order_by(desc(TestSubmission.created_at))
+            .limit(20)
+        )
+    )
+    for tid in failed_tests:
+        if tid in topic_map and tid not in weak_tids:
+            weak_tids.append(tid)
+
+    # Fallback to user's exam_type topics if fewer than 5 weak topics
+    ex = (user.exam_type or "ege").lower()
+    for t in sorted(topic_map.values(), key=lambda x: (x.exam_type != ex, x.order_index, x.id)):
+        if len(weak_tids) >= 5:
+            break
+        if t.id not in weak_tids:
+            weak_tids.append(t.id)
+
+    picked: list[Task] = []
+    picked_ids: set[int] = set()
+    for tid in weak_tids:
+        if len(picked) >= 5:
+            break
+        task = db.scalar(
+            select(Task)
+            .where(Task.topic_id == tid, Task.is_active.is_(True), Task.id.notin_(picked_ids or {-1}))
+            .order_by(Task.difficulty, Task.id)
+        )
+        if task:
+            picked.append(task)
+            picked_ids.add(task.id)
+
+    if len(picked) < 5:
+        extra = list(
+            db.scalars(
+                select(Task)
+                .where(Task.is_active.is_(True), Task.id.notin_(picked_ids or {-1}))
+                .order_by(Task.difficulty, Task.id)
+                .limit(5 - len(picked))
+            )
+        )
+        picked.extend(extra)
+
+    return {
+        "tasks": [
+            {
+                "id": t.id,
+                "topic_id": t.topic_id,
+                "topic_title": topic_map[t.topic_id].title if t.topic_id in topic_map else t.topic_id,
+                "subject": t.subject,
+                "kim_number": t.kim_number,
+                "difficulty": t.difficulty,
+                "statement_md": t.statement_md,
+            }
+            for t in picked
+        ]
+    }
+
+
+@app.post("/api/sprint/submit")
+def sprint_submit(
+    payload: SprintSubmitIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not payload.answers:
+        raise HTTPException(status_code=400, detail="Передайте ответы спринта.")
+    topic_map = {t.id: t for t in db.scalars(select(Topic))}
+    correct_count = 0
+    details: list[dict[str, Any]] = []
+    now = utcnow()
+    for ans in payload.answers[:5]:
+        task = db.get(Task, ans.task_id)
+        if not task:
+            continue
+        ok = _answers_match(ans.answer, task.answer) if ans.answer.strip() else False
+        if ok:
+            correct_count += 1
+        db.add(
+            Attempt(
+                user_id=user.id,
+                task_id=task.id,
+                topic_id=task.topic_id,
+                user_answer=ans.answer.strip(),
+                correct=ok,
+                used_hints=0,
+            )
+        )
+        if ok:
+            rev = db.scalar(
+                select(SpacedReview).where(SpacedReview.user_id == user.id, SpacedReview.topic_id == task.topic_id)
+            )
+            if rev and rev.next_review_at <= now:
+                rev.stage = min(len(REVIEW_INTERVALS) - 1, rev.stage + 1)
+                rev.interval_days = REVIEW_INTERVALS[rev.stage]
+                rev.next_review_at = now + timedelta(days=rev.interval_days)
+                rev.updated_at = now
+        details.append({
+            "task_id": task.id,
+            "topic_title": topic_map[task.topic_id].title if task.topic_id in topic_map else task.topic_id,
+            "correct": ok,
+            "expected_answer": task.answer,
+        })
+
+    total = len(details)
+    perfect = total >= 5 and correct_count == total
+    bonus_awarded = 0
+    if perfect:
+        bonus_awarded = 30
+        _add_bonus(db, user, bonus_awarded, "weak_sprint_perfect", "Спринт слабых мест 5/5 (100%)")
+        _notify_linked_parents(
+            db,
+            user,
+            "test_passed",
+            f"Спринт закрыт на 100%: {user.name}",
+            "Все 5 задач из слабых тем решены верно без подсказок!",
+        )
+    _touch_streak(user)
+    db.commit()
+    return {
+        "correct_count": correct_count,
+        "total": total,
+        "perfect": perfect,
+        "bonus_awarded": bonus_awarded,
+        "details": details,
+    }
+
+
+@app.get("/api/exam-memo")
+def get_exam_memo(user: User = Depends(get_current_user)):
+    """Short formula/algorithm memo unlocked strictly within 3 days of exam_date."""
+    if not user.exam_date:
+        return {
+            "unlocked": False,
+            "days_left": None,
+            "reason": "Укажи дату экзамена в «Профиле» — краткая памятка откроется ровно за 3 дня до экзамена (принцип «без шпор»).",
+        }
+    days_left = (user.exam_date - date.today()).days
+    if days_left > 3 or days_left < -1:
+        return {
+            "unlocked": False,
+            "days_left": days_left,
+            "reason": f"Без шпор! Краткая памятка откроется за 3 дня до экзамена (осталось {max(0, days_left)} дн.).",
+        }
+    return {
+        "unlocked": True,
+        "days_left": max(0, days_left),
+        "sections": [
+            {
+                "title": "Алгебра и анализ",
+                "items": [
+                    "D = b² − 4ac;  x₁,₂ = (−b ± √D) / (2a)",
+                    "Виет: x₁ + x₂ = −b/a,  x₁·x₂ = c/a",
+                    "logₐ(b·c) = logₐb + logₐc  (ОДЗ: a>0, a≠1, b>0)",
+                    "(u·v)' = u'v + uv';  экстремум: смена знака f'(x)",
+                ],
+            },
+            {
+                "title": "Геометрия и тригонометрия",
+                "items": [
+                    "sin²α + cos²α = 1;  sin 2α = 2 sin α cos α",
+                    "S△ = ½·a·h = ½·a·b·sin γ;  Sтрап = ½·(a+b)·h",
+                    "Подобие: площади как k², объёмы как k³",
+                    "Теорема косинусов: c² = a² + b² − 2ab cos γ",
+                ],
+            },
+            {
+                "title": "Python и алгоритмы",
+                "items": [
+                    "range(start, stop, step) — stop НЕ входит!",
+                    "n // k — целая часть;  n % k — остаток",
+                    "int(s, base) — в 10-чную;  bin(n).count('1') — единицы",
+                    "@lru_cache(None) — кэш рекурсии для теории игр №19–21",
+                ],
+            },
+            {
+                "title": "Логика, кодирование и графы",
+                "items": [
+                    "A → B ложно только при A=1, B=0",
+                    "НЕ(A И B) = НЕ A ИЛИ НЕ B (закон де Моргана)",
+                    "Условие Фано: ни один код не является началом другого",
+                    "|A ∪ B| = |A| + |B| − |A ∩ B|",
+                ],
+            },
+        ],
     }
 
 
