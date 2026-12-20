@@ -53,7 +53,7 @@ def _extract_v3_mp3(raw_text: str) -> bytes:
         if not line:
             continue
         obj = json.loads(line)
-        b64 = obj.get("result", {}).get("audioChunk", {}).get("data")
+        b64 = ((obj.get("result") or {}).get("audioChunk") or {}).get("data")
         if b64:
             chunks.append(base64.b64decode(b64))
     return b"".join(chunks)
