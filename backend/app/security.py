@@ -141,3 +141,33 @@ def generate_code(prefix: str = "BS", length: int = 6) -> str:
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     body = "".join(secrets.choice(alphabet) for _ in range(length))
     return f"{prefix}-{body}"
+
+
+# ---------------------------------------------------------------------------
+# Lightweight thread-safe in-memory rate limiter
+# ---------------------------------------------------------------------------
+import os
+import threading
+import time
+from collections import defaultdict, deque
+
+_RL_LOCK = threading.Lock()
+_RL_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def check_rate_limit(bucket: str, max_calls: int, window_sec: int = 60) -> None:
+    """Enforce sliding-window rate limit per bucket; raises HTTP 429 on overflow."""
+    if os.getenv("DISABLE_RATE_LIMIT") == "1":
+        return
+    now = time.monotonic()
+    cutoff = now - window_sec
+    with _RL_LOCK:
+        dq = _RL_BUCKETS[bucket]
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        if len(dq) >= max_calls:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Слишком много запросов подряд — подожди немного и попробуй снова.",
+            )
+        dq.append(now)

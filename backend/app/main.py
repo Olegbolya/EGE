@@ -47,6 +47,7 @@ from app.models import (
     utcnow,
 )
 from app.security import (
+    check_rate_limit,
     create_access_token,
     generate_code,
     get_current_user,
@@ -698,6 +699,7 @@ def health(db: Session = Depends(get_db)):
 
 @app.post("/api/leads")
 def create_lead(payload: LeadIn, db: Session = Depends(get_db)):
+    check_rate_limit(f"leads:{(payload.email or 'anon').strip().lower()}", 10, 60)
     lead = Lead(
         ticket_number=_new_ticket_number(),
         kind=payload.kind,
@@ -1790,6 +1792,7 @@ def tutor_chat(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"tutor_chat:{user.id}", 30, 60)
     sub = _get_active_subscription(db, user.id)
     quota = _get_quota(db, user)
     lite_mode = quota["messages_used"] >= quota["messages_limit"]
@@ -1875,6 +1878,7 @@ def tutor_check_part2(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"part2:{user.id}", 15, 60)
     sub = _get_active_subscription(db, user.id)
     free_demo = False
     if sub:
@@ -3473,6 +3477,70 @@ def admin_list_leads(
     ]
 
 
+@app.get("/api/admin/funnel")
+def admin_funnel(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    landing_views = db.scalar(
+        select(func.count(AnalyticsEvent.id)).where(AnalyticsEvent.event == "landing_view")
+    ) or 0
+    diag_done = db.scalar(
+        select(func.count(AnalyticsEvent.id)).where(AnalyticsEvent.event == "diagnostic_complete")
+    ) or 0
+    users_total = db.scalar(select(func.count(User.id)).where(User.role == "student")) or 0
+    lectures_completed = db.scalar(select(func.count(LectureCompletion.id))) or 0
+    tests_passed = db.scalar(
+        select(func.count(TestSubmission.id)).where(TestSubmission.passed.is_(True))
+    ) or 0
+    mock_exams_finished = db.scalar(
+        select(func.count(MockExam.id)).where(MockExam.status == "finished")
+    ) or 0
+    orders_paid = db.scalar(select(func.count(Order.id)).where(Order.status == "paid")) or 0
+    feedback_total = db.scalar(
+        select(func.count(Lead.id)).where(Lead.kind == "beta_feedback")
+    ) or 0
+    return {
+        "landing_views": int(landing_views),
+        "diagnostic_complete": int(diag_done),
+        "students_total": int(users_total),
+        "lectures_completed": int(lectures_completed),
+        "tests_passed": int(tests_passed),
+        "mock_exams_finished": int(mock_exams_finished),
+        "orders_paid": int(orders_paid),
+        "feedback_total": int(feedback_total),
+    }
+
+
+class BetaFeedbackIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    area: str = Field(default="platform", max_length=60)
+    message: str = Field(min_length=3, max_length=2000)
+
+
+@app.post("/api/feedback")
+def submit_beta_feedback(
+    payload: BetaFeedbackIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_rate_limit(f"feedback:{user.id}", 10, 60)
+    lead = Lead(
+        ticket_number=_new_ticket_number(),
+        kind="beta_feedback",
+        name=user.name,
+        email=user.email,
+        topic=f"Бета-отзыв ({payload.area}) · {payload.rating}/5",
+        message=payload.message.strip(),
+        meta={"rating": payload.rating, "area": payload.area, "role": user.role},
+        status="new",
+    )
+    db.add(lead)
+    db.commit()
+    db.refresh(lead)
+    return {"ok": True, "id": lead.id, "ticket_number": lead.ticket_number}
+
+
 class CodeRunIn(BaseModel):
     code: str = Field(..., min_length=1, max_length=4000)
     stdin: str = Field(default="", max_length=1000)
@@ -3483,6 +3551,7 @@ def code_run(
     payload: CodeRunIn,
     _current_user: User = Depends(get_current_user),
 ):
+    check_rate_limit(f"code_run:{_current_user.id}", 30, 60)
     return run_python_sandbox(payload.code, payload.stdin)
 
 
@@ -3496,6 +3565,7 @@ def tts_synthesize(
     payload: TtsIn,
     _current_user: User = Depends(get_current_user),
 ):
+    check_rate_limit(f"tts:{_current_user.id}", 90, 60)
     try:
         audio, media_type, hit, voice = synthesize_speech(payload.text, payload.mascot)
     except (RuntimeError, httpx.HTTPError) as exc:

@@ -235,6 +235,7 @@ const state = {
   diagHours: 4,
   // Admin
   adminOverview: null,
+  adminFunnel: null,
   adminTasks: [],
   adminLeads: [],
   // Assistant widget
@@ -2428,13 +2429,15 @@ async function loadCurrentTabData() {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
     } else if (t === 'admin') {
-      const [ov, ts, ls, topicsRes] = await Promise.all([
+      const [ov, ts, ls, topicsRes, fnRes] = await Promise.all([
         api('/api/admin/overview').catch(() => null),
         api('/api/admin/tasks').catch(() => api('/api/tasks').catch(() => [])),
         api('/api/admin/leads').catch(() => []),
-        api('/api/topics').catch(() => [])
+        api('/api/topics').catch(() => []),
+        api('/api/admin/funnel').catch(() => null)
       ]);
       state.adminOverview = ov;
+      state.adminFunnel = fnRes;
       state.adminTasks = Array.isArray(ts) ? ts : (ts?.items || ts?.tasks || []);
       state.adminLeads = Array.isArray(ls) ? ls : (ls?.items || ls?.leads || []);
       state.topics = Array.isArray(topicsRes) ? topicsRes : (topicsRes?.items || []);
@@ -4824,6 +4827,31 @@ function renderProfileTab() {
         </div>
       ` : `<p class="small muted">Код приглашения генерируется сервером в профиле ученика.</p>`}
     </section>
+
+    <section class="card" style="grid-column:1/-1">
+      <h3 class="card-title" style="margin-bottom:8px">💬 Оставить отзыв бета-теста</h3>
+      <p class="small muted" style="margin-bottom:10px">Что вызвало «вау», а что стоит улучшить? Отзыв сразу попадёт в админку команды.</p>
+      <form id="beta-feedback-form" style="display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <select name="rating" class="select" style="width:auto;min-width:130px">
+            <option value="5">⭐⭐⭐⭐⭐ 5 — вау!</option>
+            <option value="4">⭐⭐⭐⭐ 4 — хорошо</option>
+            <option value="3">⭐⭐⭐ 3 — нормально</option>
+            <option value="2">⭐⭐ 2 — есть проблемы</option>
+            <option value="1">⭐ 1 — неудобно</option>
+          </select>
+          <select name="area" class="select" style="width:auto;min-width:160px">
+            <option value="lectures">Лекции и голос</option>
+            <option value="tutor">ИИ-репетитор / фото ч.2</option>
+            <option value="exams">Пробники и спринт</option>
+            <option value="parent">Кабинет родителя</option>
+            <option value="mobile">Мобильная версия</option>
+          </select>
+        </div>
+        <textarea name="message" rows="2" required minlength="3" placeholder="Коротко напиши свои впечатления или идею…"></textarea>
+        <button type="submit" class="btn btn-primary btn-sm" style="align-self:flex-start">Отправить отзыв</button>
+      </form>
+    </section>
   </div>`;
 }
 
@@ -4984,6 +5012,17 @@ function renderAdminTab() {
     <div class="kpi"><span class="kpi-label">Оплаченных заказов</span><span class="kpi-val teal">${ov.orders_paid ?? 0}</span></div>
     <div class="kpi"><span class="kpi-label">Заявок с лендинга</span><span class="kpi-val">${ov.leads_total ?? leads.length}</span></div>
   </div>
+  ${state.adminFunnel ? `
+    <section class="card" style="margin-bottom:16px">
+      <h3 class="card-title" style="margin-bottom:10px">📊 Воронка и активность (Этап 7)</h3>
+      <div class="kpi-grid" style="margin-bottom:0">
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Визитов лендинга</span><b class="kpi-val">${state.adminFunnel.landing_views ?? 0}</b></div>
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Диагностик</span><b class="kpi-val blue">${state.adminFunnel.diagnostic_complete ?? 0}</b></div>
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Лекций / тестов</span><b class="kpi-val violet">${state.adminFunnel.lectures_completed ?? 0} / ${state.adminFunnel.tests_passed ?? 0}</b></div>
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Пробников / отзывов</span><b class="kpi-val teal">${state.adminFunnel.mock_exams_finished ?? 0} / ${state.adminFunnel.feedback_total ?? 0}</b></div>
+      </div>
+    </section>
+  ` : ''}
 
   <div class="grid-2">
     <section class="card">
@@ -6468,6 +6507,26 @@ document.addEventListener('submit', async (e) => {
       await loadCurrentTabData();
     } catch (err) {
       toast(err.message, 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'beta-feedback-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      const res = await api('/api/feedback', {
+        method: 'POST',
+        body: {
+          rating: Number(fd.get('rating') || 5),
+          area: String(fd.get('area') || 'platform'),
+          message: String(fd.get('message') || '').trim()
+        }
+      });
+      form.reset();
+      toast(`Спасибо за отзыв (#${res.ticket_number})!`, 'success');
+    } catch (err) {
+      toast(err.message || 'Не удалось отправить отзыв', 'error');
     }
     return;
   }

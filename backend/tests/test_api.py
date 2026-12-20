@@ -839,4 +839,32 @@ def test_sprint_exam_memo_and_parent_pace(client: TestClient):
     assert "messages" not in child
 
 
+def test_tts_audit_funnel_and_feedback(client: TestClient):
+    from app import tts_service
+
+    # New pronunciation rules from 360-segment audit
+    n1 = tts_service.normalize_speech_text("x₁ + x₂ = 5, A ∪ B, x ∈ ℝ, ½·h, ⊥", mascot="pifagor")
+    assert "один" in n1 and "два" in n1 and "объединение" in n1 and "принадлежит" in n1 and "перпендикулярно" in n1
+    n2 = tts_service.normalize_speech_text("for i in range(len(a)): if a and b or None:", mascot="bayt")
+    assert "фор" in n2 and "рэйндж" in n2 and "лэн" in n2 and "нан" in n2
+
+    # Admin funnel endpoint
+    adm_tok = client.post("/api/auth/demo-login", json={"role": "admin"}).json()["token"]
+    fn = client.get("/api/admin/funnel", headers=_auth(adm_tok))
+    assert fn.status_code == 200
+    assert "students_total" in fn.json()
+    assert "mock_exams_finished" in fn.json()
+
+    # Student beta feedback saved
+    st_tok = client.post("/api/auth/demo-login", json={"role": "student"}).json()["token"]
+    fb = client.post(
+        "/api/feedback",
+        headers=_auth(st_tok),
+        json={"rating": 5, "area": "lectures", "message": "Крутой lip-sync и KaTeX!"},
+    )
+    assert fb.status_code == 200
+    assert fb.json()["ok"] is True
+
+
+
 
