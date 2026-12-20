@@ -934,13 +934,45 @@ def test_alembic_upgrade_head_on_fresh_sqlite(tmp_path):
     engine = create_engine(db_url)
     try:
         tables = set(inspect(engine).get_table_names())
-        for required in ("alembic_version", "users", "topics", "tasks", "mock_exams", "notifications"):
+        for required in (
+            "alembic_version",
+            "users",
+            "topics",
+            "tasks",
+            "mock_exams",
+            "notifications",
+            "rate_limit_events",
+        ):
             assert required in tables, f"Missing table: {required}"
         with engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert ver == "0001_initial_baseline"
+        assert ver == "0002_rate_limit_events"
     finally:
         engine.dispose()
+
+
+def test_persistent_db_rate_limiter(client: TestClient):
+    import uuid
+
+    from fastapi import HTTPException
+    from sqlalchemy import func, select
+
+    from app.models import RateLimitEvent
+    from app.security import check_rate_limit
+
+    bucket = f"pytest_rl_{uuid.uuid4().hex[:6]}"
+    check_rate_limit(bucket, 2, 60)
+    check_rate_limit(bucket, 2, 60)
+
+    with SessionLocal() as db:
+        cnt = db.execute(
+            select(func.count(RateLimitEvent.id)).where(RateLimitEvent.bucket == bucket)
+        ).scalar_one()
+    assert cnt == 2
+
+    with pytest.raises(HTTPException) as exc_info:
+        check_rate_limit(bucket, 2, 60)
+    assert exc_info.value.status_code == 429
 
 
 

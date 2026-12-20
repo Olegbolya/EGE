@@ -153,9 +153,21 @@ PROMO_CODES = {
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    with SessionLocal() as db:
-        seed_database(db)
+    if engine.dialect.name == "postgresql":
+        with engine.connect() as lock_conn:
+            lock_conn.execute(text("SELECT pg_advisory_lock(84729103)"))
+            lock_conn.commit()
+            try:
+                Base.metadata.create_all(bind=engine)
+                with SessionLocal() as db:
+                    seed_database(db)
+            finally:
+                lock_conn.execute(text("SELECT pg_advisory_unlock(84729103)"))
+                lock_conn.commit()
+    else:
+        Base.metadata.create_all(bind=engine)
+        with SessionLocal() as db:
+            seed_database(db)
     yield
 
 
