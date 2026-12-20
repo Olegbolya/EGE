@@ -31,6 +31,7 @@ _MATH_REPLACEMENTS = (
     ("⇒", " следовательно "),
     ("→", " следовательно "),
     ("⇔", " тогда и только тогда "),
+    ("±", " плюс минус "),
     ("²", " в квадрате "),
     ("³", " в кубе "),
     ("√", " корень из "),
@@ -40,6 +41,42 @@ _MATH_REPLACEMENTS = (
     ("×", " умножить на "),
     ("−", " минус "),
 )
+
+_MATH_COMBOS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"(?<![A-Za-zА-Яа-яЁё])ax(?=\s|²|в\s+квадрате|$|[+\-=,;.)])", re.IGNORECASE), "а икс"),
+    (re.compile(r"(?<![A-Za-zА-Яа-яЁё])bx(?=\s|$|[+\-=,;.)])", re.IGNORECASE), "бэ икс"),
+    (re.compile(r"(?<![A-Za-zА-Яа-яЁё])4ac(?![A-Za-zА-Яа-яЁё])", re.IGNORECASE), "четыре а цэ"),
+    (re.compile(r"(?<![A-Za-zА-Яа-яЁё])2a(?![A-Za-zА-Яа-яЁё])", re.IGNORECASE), "два а"),
+    (re.compile(r"(?<![A-Za-zА-Яа-яЁё])x₁,₂"), "икс один и два"),
+    (re.compile(r"(?<![A-Za-zА-Яа-яЁё])x₁"), "икс один"),
+    (re.compile(r"(?<![A-Za-zА-Яа-яЁё])x₂"), "икс два"),
+]
+
+_MATH_LETTERS: dict[str, str] = {
+    "D": "дискримин+ант",
+    "S": "эс",
+    "V": "вэ",
+    "P": "пэ",
+    "R": "эр",
+    "a": "а",
+    "b": "бэ",
+    "c": "цэ",
+    "d": "дэ",
+    "x": "икс",
+    "y": "игрек",
+    "k": "ка",
+    "n": "эн",
+    "m": "эм",
+    "q": "ку",
+    "r": "эр",
+    "h": "аш",
+    "t": "тэ",
+}
+
+_MATH_LETTER_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(rf"(?<![A-Za-zА-Яа-яЁё]){re.escape(ch)}(?![A-Za-zА-Яа-яЁё])"), repl)
+    for ch, repl in _MATH_LETTERS.items()
+]
 
 _TERM_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\brange\s*\(\s*\)", re.IGNORECASE), "рэйндж"),
@@ -95,13 +132,18 @@ _STRESS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
-def normalize_speech_text(text: str) -> str:
+def normalize_speech_text(text: str, mascot: str = "pifagor") -> str:
     s = _TAG_RE.sub(" ", text or "")
     s = _MD_RE.sub("", s)
     for src, dst in _MATH_REPLACEMENTS:
         s = s.replace(src, dst)
     for pat, repl in _TERM_PATTERNS:
         s = pat.sub(repl, s)
+    if mascot == "pifagor":
+        for pat, repl in _MATH_COMBOS:
+            s = pat.sub(repl, s)
+        for pat, repl in _MATH_LETTER_PATTERNS:
+            s = pat.sub(repl, s)
     for pat, repl in _STRESS_PATTERNS:
         s = pat.sub(repl, s)
     s = _WS_RE.sub(" ", s).strip()
@@ -171,14 +213,14 @@ def _extract_v3_mp3(raw_text: str) -> bytes:
 
 
 def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, bool, str]:
-    norm = normalize_speech_text(text)
+    norm = normalize_speech_text(text, mascot=mascot)
     if not norm:
         raise RuntimeError("Empty speech text")
 
     voice = settings.YANDEX_TTS_VOICE_INF if mascot == "bayt" else settings.YANDEX_TTS_VOICE_MATH
     role, speed = VOICE_STYLE_PRESETS.get(voice, (None, 1.05))
     cache_dir = Path(settings.MEDIA_DIR) / "tts"
-    digest = hashlib.sha256(f"v3chunk:{voice}:{role}:{speed}:{norm}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"v3ru:{voice}:{role}:{speed}:{norm}".encode("utf-8")).hexdigest()
     cache_path = cache_dir / f"{digest}.mp3"
 
     if cache_path.is_file() and cache_path.stat().st_size > 100:

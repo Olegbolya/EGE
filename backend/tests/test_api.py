@@ -550,6 +550,14 @@ def test_tts_endpoint_cache_and_auth(client: TestClient, monkeypatch, tmp_path):
     assert "Пит+он" in norm
     assert "к+осинус" in norm
 
+    math_norm = tts_service.normalize_speech_text("Выпиши a, b и c, посчитай D = b² − 4ac", mascot="pifagor")
+    assert "а" in math_norm
+    assert "бэ" in math_norm
+    assert "цэ" in math_norm
+    assert "дискримин+ант" in math_norm
+    import re as _re
+    assert not _re.search(r"(?<![A-Za-z])[abcD](?![A-Za-z])", math_norm)
+
     long_text = " ".join(["Первое предложение с объяснением формулы."] * 8)
     chunks = tts_service._split_text_chunks(long_text, max_len=190)
     assert len(chunks) >= 2

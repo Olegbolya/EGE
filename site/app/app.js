@@ -150,8 +150,10 @@ const state = {
   qaAnswer: null,
   qaLoading: false,
   segCheckResult: null,
-  // Math widget
+  // Math widgets
   quad: { a: 1, b: -5, c: 6 },
+  trigDeg: 150,
+  geom: { a: 3, b: 4, k: 2 },
   // CS widget
   pyCode: DEFAULT_PYTHON_SNIPPETS[0].code,
   pyOutput: '',
@@ -1382,6 +1384,89 @@ function runMiniPython(source) {
 }
 
 // =========================================================================
+// SVG Unit Circle Widget (for math-7 trigonometry)
+// =========================================================================
+function renderUnitCircleSVG(degRaw) {
+  const deg = ((Number(degRaw) || 0) % 360 + 360) % 360;
+  const rad = (deg * Math.PI) / 180;
+  const cosV = Math.cos(rad);
+  const sinV = Math.sin(rad);
+  const cx = 170, cy = 128, R = 88;
+  const px = cx + R * cosV;
+  const py = cy - R * sinV;
+  const quadNum = deg === 0 || deg === 90 || deg === 180 || deg === 270
+    ? 'на оси'
+    : deg < 90 ? 'I четверть' : deg < 180 ? 'II четверть' : deg < 270 ? 'III четверть' : 'IV четверть';
+  const cosSign = Math.abs(cosV) < 1e-4 ? '0' : cosV > 0 ? '+' : '−';
+  const sinSign = Math.abs(sinV) < 1e-4 ? '0' : sinV > 0 ? '+' : '−';
+  const arcFlag = deg > 180 ? 1 : 0;
+  const arcEndX = cx + 28 * cosV;
+  const arcEndY = cy - 28 * sinV;
+  const arcPath = deg > 0 && deg < 360
+    ? `<path d="M ${cx + 28} ${cy} A 28 28 0 ${arcFlag} 0 ${arcEndX.toFixed(1)} ${arcEndY.toFixed(1)}" fill="none" stroke="#C5F467" stroke-width="2.4" opacity=".85"/>`
+    : '';
+  const svg = `<svg viewBox="0 0 340 256" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Тригонометрическая окружность">
+    <line x1="28" y1="${cy}" x2="312" y2="${cy}" stroke="#6E7AAE" stroke-width="1.6"/>
+    <line x1="${cx}" y1="16" x2="${cx}" y2="240" stroke="#6E7AAE" stroke-width="1.6"/>
+    <text x="306" y="${cy - 8}" font-size="11" font-weight="700" fill="#9AA3CE">cos (x)</text>
+    <text x="${cx + 8}" y="24" font-size="11" font-weight="700" fill="#9AA3CE">sin (y)</text>
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="rgba(49,92,255,.1)" stroke="#7EA4FF" stroke-width="2.4"/>
+    <text x="${cx + 38}" y="${cy - 34}" font-size="11" font-weight="800" fill="${deg > 0 && deg < 90 ? '#C5F467' : '#5E6B9C'}">I</text>
+    <text x="${cx - 46}" y="${cy - 34}" font-size="11" font-weight="800" fill="${deg > 90 && deg < 180 ? '#C5F467' : '#5E6B9C'}">II</text>
+    <text x="${cx - 48}" y="${cy + 42}" font-size="11" font-weight="800" fill="${deg > 180 && deg < 270 ? '#C5F467' : '#5E6B9C'}">III</text>
+    <text x="${cx + 36}" y="${cy + 42}" font-size="11" font-weight="800" fill="${deg > 270 && deg < 360 ? '#C5F467' : '#5E6B9C'}">IV</text>
+    ${arcPath}
+    <line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${px.toFixed(1)}" y2="${cy}" stroke="#12B886" stroke-width="2.2" stroke-dasharray="4 3"/>
+    <line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${cx}" y2="${py.toFixed(1)}" stroke="#FF9E64" stroke-width="2.2" stroke-dasharray="4 3"/>
+    <line x1="${cx}" y1="${cy}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="#C5F467" stroke-width="3"/>
+    <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="6" fill="#C5F467" stroke="#0B1230" stroke-width="2"/>
+  </svg>`;
+  const fmt = (v) => (Math.abs(v) < 1e-4 ? '0' : v.toFixed(2));
+  return {
+    svg,
+    info: `${quadNum} · cos(${deg}°) = ${fmt(cosV)} (${cosSign}) · sin(${deg}°) = ${fmt(sinV)} (${sinSign})`
+  };
+}
+
+// =========================================================================
+// SVG Geometry & Scaling Widget (for math-4, math-6, oge-math-3)
+// =========================================================================
+function renderGeometrySVG(aRaw, bRaw, kRaw) {
+  const a = Math.max(1, Number(aRaw) || 3);
+  const b = Math.max(1, Number(bRaw) || 4);
+  const k = Math.max(1, Number(kRaw) || 2);
+  const c = Math.sqrt(a * a + b * b);
+  const area = (a * b) / 2;
+  const maxLeg = Math.max(a, b, 1);
+  const scale = 128 / maxLeg;
+  const triW = b * scale;
+  const triH = a * scale;
+  const x0 = 36, y0 = 198;
+  const svg = `<svg viewBox="0 0 380 236" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Треугольник Пифагора и масштаб">
+    <polygon points="${x0},${y0} ${(x0 + triW).toFixed(1)},${y0} ${x0},${(y0 - triH).toFixed(1)}" fill="rgba(49,92,255,.22)" stroke="#7EA4FF" stroke-width="2.6" stroke-linejoin="round"/>
+    <rect x="${x0}" y="${y0 - 12}" width="12" height="12" fill="none" stroke="#C5F467" stroke-width="2"/>
+    <text x="${x0 - 12}" y="${(y0 - triH / 2).toFixed(1)}" text-anchor="end" font-size="12" font-weight="800" fill="#C5F467">a=${a}</text>
+    <text x="${(x0 + triW / 2).toFixed(1)}" y="${y0 + 18}" text-anchor="middle" font-size="12" font-weight="800" fill="#C5F467">b=${b}</text>
+    <text x="${(x0 + triW / 2 + 16).toFixed(1)}" y="${(y0 - triH / 2 - 4).toFixed(1)}" font-size="12" font-weight="800" fill="#FF9E64">c=${c % 1 === 0 ? c : c.toFixed(2)}</text>
+
+    <rect x="218" y="28" width="144" height="176" rx="14" fill="rgba(255,255,255,.045)" stroke="rgba(255,255,255,.12)"/>
+    <text x="290" y="54" text-anchor="middle" font-size="11" font-weight="800" fill="#9AA3CE">МАСШТАБ k = ${k}</text>
+    <text x="234" y="88" font-size="12" font-weight="700" fill="#E9ECFF">Длина</text>
+    <text x="346" y="88" text-anchor="end" font-size="13" font-weight="800" fill="#7EA4FF">×${k}</text>
+    <rect x="234" y="96" width="${Math.min(112, 18 * k)}" height="8" rx="4" fill="#7EA4FF"/>
+    <text x="234" y="130" font-size="12" font-weight="700" fill="#E9ECFF">Площадь (k²)</text>
+    <text x="346" y="130" text-anchor="end" font-size="13" font-weight="800" fill="#12B886">×${k * k}</text>
+    <rect x="234" y="138" width="${Math.min(112, 10 + 3 * k * k)}" height="8" rx="4" fill="#12B886"/>
+    <text x="234" y="172" font-size="12" font-weight="700" fill="#E9ECFF">Объём (k³)</text>
+    <text x="346" y="172" text-anchor="end" font-size="13" font-weight="800" fill="#C5F467">×${k * k * k}</text>
+    <rect x="234" y="180" width="${Math.min(112, 8 + k * k * k * 0.9)}" height="8" rx="4" fill="#C5F467"/>
+  </svg>`;
+  return {
+    svg,
+    info: `c = √(${a}² + ${b}²) = ${c % 1 === 0 ? c : c.toFixed(2)} · S = ${area % 1 === 0 ? area : area.toFixed(1)} · при k=${k}: S ×${k * k}, V ×${k * k * k}`
+  };
+}
+
 // SVG Quadratic Graph Widget (for Math lectures)
 // =========================================================================
 function renderQuadraticSVG(a, b, c) {
@@ -2319,7 +2404,10 @@ function renderLecturePlayerView() {
   const altExample = seg.alt?.example || seg.alt_example || 'Пример: подставь конкретное число и проследи результат — так формула запомнится сразу.';
   const faqs = seg.faq || seg.faqs || [];
   const check = seg.check || seg.mini_check || null;
-  const quad = renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c);
+  const widgetKind = inf ? 'python' : topic.id === 'math-7' ? 'trig' : ['math-4', 'math-6', 'oge-math-3'].includes(topic.id) ? 'geom' : 'quad';
+  const quad = widgetKind === 'quad' ? renderQuadraticSVG(state.quad.a, state.quad.b, state.quad.c) : null;
+  const trig = widgetKind === 'trig' ? renderUnitCircleSVG(state.trigDeg) : null;
+  const geom = widgetKind === 'geom' ? renderGeometrySVG(state.geom.a, state.geom.b, state.geom.k) : null;
   const tl = getLectureTimeline();
   const speechText = _segSpeechText(seg);
   const stepIdx = Math.max(0, Math.min(2, Number(state.lectureBoardStep) || 0));
@@ -2477,13 +2565,21 @@ function renderLecturePlayerView() {
       </section>
     ` : ''}
 
-    <!-- Interactive Widget: Math SVG Quadratic Plotter OR CS Mini-Python Runner -->
+    <!-- Interactive Widget: topic-aware Math SVG widget OR CS Python 3.12 Sandbox -->
     <section class="widget-box">
       <div class="card-head">
-        <h3 class="card-title">${inf ? '💻 Песочница Python 3.12 (ЕГЭ/ОГЭ)' : '📈 Интерактивный график y = ax² + bx + c'}</h3>
+        <h3 class="card-title">${
+          widgetKind === 'python'
+            ? '💻 Песочница Python 3.12 (ЕГЭ/ОГЭ)'
+            : widgetKind === 'trig'
+              ? '🧭 Интерактивная тригонометрическая окружность'
+              : widgetKind === 'geom'
+                ? '📐 Чертёж: Пифагор и масштабирование k² / k³'
+                : '📈 Интерактивный график y = ax² + bx + c'
+        }</h3>
         <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${inf ? 'Python 3.12 · песочница' : '0 ₽ · без сервера'}</span>
       </div>
-      ${inf ? `
+      ${widgetKind === 'python' ? `
         <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px">
           ${DEFAULT_PYTHON_SNIPPETS.map((sn, si) => `
             <button type="button" class="btn btn-soft btn-sm" data-py-preset="${si}">${esc(sn.label)}</button>
@@ -2495,6 +2591,43 @@ function renderLecturePlayerView() {
           <span class="xs muted">Поддерживается полный Python 3.12: def, while, list/dict, itertools, functools, math (лимит 2 сек).</span>
         </div>
         <div class="py-out ${state.pyError ? 'err' : ''}" id="py-out">${esc(state.pyOutput || 'Нажми «Запустить код», чтобы увидеть вывод.')}</div>
+      ` : widgetKind === 'trig' ? `
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="trig-svg-wrap">${trig.svg}</div>
+            <p class="small muted" id="trig-info" style="margin-top:8px;text-align:center">${esc(trig.info)}</p>
+          </div>
+          <div>
+            <div class="chip chip-lime" style="margin-bottom:14px;font-family:var(--fm);font-size:.92rem">sin²(α) + cos²(α) = 1</div>
+            <div class="slider-row">
+              <label><span>Угол α</span><span class="mono" id="trig-val-deg">${state.trigDeg}°</span></label>
+              <input type="range" min="0" max="360" step="15" value="${state.trigDeg}" data-trig-deg>
+            </div>
+            <p class="xs muted">Двигай ползунок и смотри, как меняются знаки cos (ось X, оранжевая линия) и sin (ось Y, зелёная линия) в каждой четверти.</p>
+          </div>
+        </div>
+      ` : widgetKind === 'geom' ? `
+        <div class="widget-grid">
+          <div>
+            <div class="svg-graph-wrap" id="geom-svg-wrap">${geom.svg}</div>
+            <p class="small muted" id="geom-info" style="margin-top:8px;text-align:center">${esc(geom.info)}</p>
+          </div>
+          <div>
+            <div class="chip chip-lime" style="margin-bottom:14px;font-family:var(--fm);font-size:.92rem">c² = a² + b² · S ~ k² · V ~ k³</div>
+            <div class="slider-row">
+              <label><span>Катет a</span><span class="mono" id="geom-val-a">${state.geom.a}</span></label>
+              <input type="range" min="1" max="12" step="1" value="${state.geom.a}" data-geom="a">
+            </div>
+            <div class="slider-row">
+              <label><span>Катет b</span><span class="mono" id="geom-val-b">${state.geom.b}</span></label>
+              <input type="range" min="1" max="12" step="1" value="${state.geom.b}" data-geom="b">
+            </div>
+            <div class="slider-row">
+              <label><span>Коэффициент подобия k</span><span class="mono" id="geom-val-k">${state.geom.k}</span></label>
+              <input type="range" min="1" max="5" step="1" value="${state.geom.k}" data-geom="k">
+            </div>
+          </div>
+        </div>
       ` : `
         <div class="widget-grid">
           <div>
@@ -4023,6 +4156,29 @@ document.addEventListener('click', async (e) => {
 // Live input events (sliders, bonus cap)
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.matches('[data-trig-deg]')) {
+    state.trigDeg = Number(t.value) || 0;
+    const valEl = document.getElementById('trig-val-deg');
+    if (valEl) valEl.textContent = `${state.trigDeg}°`;
+    const trig = renderUnitCircleSVG(state.trigDeg);
+    const wrap = document.getElementById('trig-svg-wrap');
+    const info = document.getElementById('trig-info');
+    if (wrap) wrap.innerHTML = trig.svg;
+    if (info) info.textContent = trig.info;
+    return;
+  }
+  if (t.matches('[data-geom]')) {
+    const k = t.getAttribute('data-geom');
+    state.geom[k] = Number(t.value) || 1;
+    const valEl = document.getElementById(`geom-val-${k}`);
+    if (valEl) valEl.textContent = state.geom[k];
+    const geom = renderGeometrySVG(state.geom.a, state.geom.b, state.geom.k);
+    const wrap = document.getElementById('geom-svg-wrap');
+    const info = document.getElementById('geom-info');
+    if (wrap) wrap.innerHTML = geom.svg;
+    if (info) info.textContent = geom.info;
+    return;
+  }
   if (t.matches('[data-quad]')) {
     const k = t.getAttribute('data-quad');
     state.quad[k] = Number(t.value);

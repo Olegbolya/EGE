@@ -239,27 +239,24 @@ function baytSVG(state) {
     `;
 
   const brows = isStrict
-    ? `<path d="M45 60l20 6M115 60l-20 6" stroke="#3A2012" stroke-width="4.2" stroke-linecap="round"/>`
+    ? `<path d="M47 61l18 5M113 61l-18 5" stroke="#5A3318" stroke-width="3.4" stroke-linecap="round"/>`
     : isThinking
-    ? `<path d="M46 60q9-5.5 18-2" fill="none" stroke="#3A2012" stroke-width="3.6" stroke-linecap="round"/><path d="M96 63.5q9.5-1 19 1.5" fill="none" stroke="#3A2012" stroke-width="3.6" stroke-linecap="round"/>`
+    ? `<path d="M47 60q9-5 17-2" fill="none" stroke="#5A3318" stroke-width="3" stroke-linecap="round"/><path d="M96 63.5q9-1 18 1.5" fill="none" stroke="#5A3318" stroke-width="3" stroke-linecap="round"/>`
     : isHappy
-    ? `<path d="M46 59q10-6.5 19-1M95 58q9.5-6 19 1" fill="none" stroke="#3A2012" stroke-width="3.4" stroke-linecap="round"/>`
-    : `<path d="M48 61.5q9-3.5 17-1M95 60.5q9-3 17 1" fill="none" stroke="#4D2B17" stroke-width="2.8" stroke-linecap="round" opacity=".68"/>`;
+    ? `<path d="M47 59q9.5-6 18-1M95 58.5q9-5.5 18 1" fill="none" stroke="#5A3318" stroke-width="3" stroke-linecap="round"/>`
+    : `<path d="M49 61.5q8.5-3.2 16-1M95 60.5q8.5-2.8 16 1" fill="none" stroke="#6B3D1E" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>`;
 
-  const teeth = `
-    <rect x="74" y="96.5" width="5.4" height="8.5" rx="1.6" fill="#FFFFFF" stroke="#2D180C" stroke-width="1.4"/>
-    <rect x="80.6" y="96.5" width="5.4" height="8.5" rx="1.6" fill="#FFFFFF" stroke="#2D180C" stroke-width="1.4"/>
-  `;
+  const softTooth = `<rect x="76.2" y="98.8" width="7.6" height="4.8" rx="2.4" fill="#FFFDF9" opacity=".95"/>`;
 
   const mouth = isSpeaking
-    ? `<ellipse class="m-mouth-talk" cx="80" cy="101.5" rx="10" ry="7.2" fill="#2A1214"/>${teeth}`
+    ? `<path class="m-mouth-talk" d="M69 96.5q11 13.5 22 0q-11-3-22 0z" fill="#4B212A"/><ellipse cx="80" cy="101.8" rx="5.6" ry="2.8" fill="#FF8DA9"/>`
     : isHappy
-    ? `<path d="M65 95.5q15 16.5 30 0z" fill="#2A1214" stroke="#23140B" stroke-width="2.6" stroke-linejoin="round"/>${teeth}`
+    ? `<path d="M65.5 95q14.5 15.5 29 0" fill="#4B212A" stroke="#3B2012" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="80" cy="101.2" rx="6.6" ry="3.1" fill="#FF92AE"/>`
     : isStrict
-    ? `<path d="M68 100q12-4.2 24 0" fill="none" stroke="#23140B" stroke-width="3.6" stroke-linecap="round"/><rect x="74.5" y="99" width="4.8" height="5.8" rx="1.2" fill="#FFFFFF" stroke="#2D180C" stroke-width="1.2"/><rect x="80.7" y="99" width="4.8" height="5.8" rx="1.2" fill="#FFFFFF" stroke="#2D180C" stroke-width="1.2"/>`
+    ? `<path d="M69 99.5q11-3.5 22 0" fill="none" stroke="#3B2012" stroke-width="3.2" stroke-linecap="round"/>`
     : isThinking
-    ? `<path d="M70 98.5h20" stroke="#23140B" stroke-width="3.4" stroke-linecap="round"/>${teeth}`
-    : `<path d="M68 95.5q6 5 12 0q6 5 12 0" fill="none" stroke="#23140B" stroke-width="2.8" stroke-linecap="round"/>${teeth}`;
+    ? `<path d="M71 99q9 1.2 16-2.5" fill="none" stroke="#3B2012" stroke-width="3" stroke-linecap="round"/>`
+    : `<path d="M69 95.5q5.5 4.8 11 0q5.5 4.8 11 0" fill="none" stroke="#3B2012" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>${softTooth}`;
 
   const fx = isStrict
     ? `<g class="m-fx-strict"><circle cx="134" cy="30" r="14" fill="#FF5454" stroke="#FFFFFF" stroke-width="3"/><path d="M134 22v9M134 36.5v.8" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/></g>`
@@ -292,8 +289,8 @@ function baytSVG(state) {
         <stop offset="100%" stop-color="#DDB08B"/>
       </radialGradient>
       <linearGradient id="${u}iris" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#23D59C"/>
-        <stop offset="100%" stop-color="#0B6E55"/>
+        <stop offset="0%" stop-color="#D98A3C"/>
+        <stop offset="100%" stop-color="#6B3A14"/>
       </linearGradient>
       <linearGradient id="${u}hoodie" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stop-color="#1AD19B"/>
@@ -344,8 +341,8 @@ function baytSVG(state) {
       <!-- Soft muzzle -->
       <ellipse cx="80" cy="95" rx="28" ry="18.5" fill="url(#${u}muzzle)"/>
       <!-- Cheek highlights -->
-      <ellipse cx="45" cy="90" rx="7.5" ry="4.5" fill="#FF9898" opacity="${isHappy ? '.55' : '.26'}"/>
-      <ellipse cx="115" cy="90" rx="7.5" ry="4.5" fill="#FF9898" opacity="${isHappy ? '.55' : '.26'}"/>
+      <ellipse cx="45" cy="90" rx="8.5" ry="5.2" fill="#FF9292" opacity="${isHappy ? '.66' : '.4'}"/>
+      <ellipse cx="115" cy="90" rx="8.5" ry="5.2" fill="#FF9292" opacity="${isHappy ? '.66' : '.4'}"/>
 
       <!-- Headphone ear cups with neon ring -->
       <rect x="21" y="64" width="16" height="29" rx="7.5" fill="url(#${u}cup)" stroke="#C5F467" stroke-width="2.8"/>
