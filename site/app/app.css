@@ -297,6 +297,7 @@ code,pre{font-family:var(--fm)}
 .visual-board{background:linear-gradient(160deg,#0A112C 0%,#0E173B 100%);border:1.5px solid rgba(197,244,103,.28);border-radius:20px;padding:18px 20px;display:flex;flex-direction:column;gap:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 42px rgba(0,0,0,.28);min-height:310px;justify-content:space-between;width:100%;box-sizing:border-box}
 .visual-board.inf{border-color:rgba(18,184,134,.38)}
 .vb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.vb-mini-svg{width:124px;height:74px;max-width:100%;flex-shrink:0;display:block}
 .vb-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:rgba(49,92,255,.2);border:1px solid rgba(126,164,255,.35);color:#CFD9FF;font-size:.72rem;font-weight:800;letter-spacing:.02em;text-transform:uppercase}
 .visual-board.inf .vb-badge{background:rgba(18,184,134,.18);border-color:rgba(18,184,134,.45);color:#9FF5D8}
 .vb-workspace{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(240px,0.9fr);gap:16px;align-items:start;flex:1;min-width:0}
@@ -311,7 +312,7 @@ code,pre{font-family:var(--fm)}
 .vb-line:hover{opacity:.92;border-color:rgba(255,255,255,.22)}
 .vb-line.is-done{opacity:.86;border-color:rgba(18,184,134,.28)}
 .vb-line.is-focus{opacity:1;background:rgba(197,244,103,.12);border-color:rgba(197,244,103,.7);box-shadow:0 0 22px rgba(197,244,103,.14);transform:translateX(2px)}
-.vb-expr{font-family:var(--fm);font-size:clamp(1.02rem,1.65vw,1.32rem);font-weight:700;color:#F3F6FF;line-height:1.55;word-break:break-word;overflow-x:auto;max-width:100%}
+.vb-expr{font-family:var(--fm);font-size:clamp(1.02rem,1.65vw,1.32rem);font-weight:700;color:#F3F6FF;line-height:2.15;padding:4px 0;word-break:break-word;overflow-x:auto;overflow-y:hidden;max-width:100%}
 .vb-expr .katex{font-size:1.08em;color:#F8FAFF}
 .vb-expr .katex .mfrac{margin:0 .12em}
 .vb-lines.mono code{font-family:var(--fm);font-size:clamp(.84rem,1.35vw,1.02rem);color:#E5EBFF;line-height:1.5;white-space:pre-wrap;word-break:break-word}

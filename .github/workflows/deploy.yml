@@ -137,6 +137,7 @@ jobs:
           sudo chown "$USER:$USER" "$OPT"
           rm -rf "$OPT/backend" "$OPT/deploy" "$OPT/scripts"
           tar -xzf /tmp/ege-api.tgz -C "$OPT"
+          echo "$REV" > "$OPT/backend/version.txt"
           rm -f /tmp/ege-api.tgz
           chmod +x "$OPT/scripts/vps-migrate.sh" "$OPT/scripts/backup_db.sh"
 
