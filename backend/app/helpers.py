@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from datetime import date, timedelta
+from fractions import Fraction
 from typing import Any
 
 from sqlalchemy import desc, func, select
@@ -189,74 +191,141 @@ def _touch_streak(user: User) -> None:
 
 
 def _normalize_token(raw: str) -> str:
-    s = raw.strip().lower().replace(",", ".").replace(" ", "")
-    s = s.replace("−", "-").replace("–", "-")
+    s = (raw or "").strip().lower().replace(",", ".").replace(" ", "")
+    s = s.replace("−", "-").replace("–", "-").replace("—", "-").replace("ё", "е")
     if not s:
         return ""
+    if re.fullmatch(r"0\d+", s):
+        # Preserve leading zeros in bitstrings / codes (e.g. "001" != "1")
+        return s
+    if re.fullmatch(r"-?\d+/-?\d+", s):
+        try:
+            num_s, den_s = s.split("/", 1)
+            den = int(den_s)
+            if den != 0:
+                fr = Fraction(int(num_s), den)
+                if fr.denominator == 1:
+                    return str(fr.numerator)
+                return f"{fr.numerator}/{fr.denominator}"
+        except ValueError:
+            pass
     try:
-        num = float(s)
-        if num.is_integer():
-            return str(int(num))
-        # Trim trailing zeros
-        return f"{num:.6f}".rstrip("0").rstrip(".")
-    except ValueError:
+        fr = Fraction(s)
+        if fr.denominator == 1:
+            return str(fr.numerator)
+        return f"{fr.numerator}/{fr.denominator}"
+    except (ValueError, ZeroDivisionError):
         return s
 
 
-def _answers_match(user_answer: str, expected_answer: str) -> bool:
-    u_parts = [_normalize_token(p) for p in (user_answer or "").split(";")]
-    e_parts = [_normalize_token(p) for p in (expected_answer or "").split(";")]
-    u_parts = [p for p in u_parts if p]
-    e_parts = [p for p in e_parts if p]
-    if not u_parts or not e_parts:
-        return False
-    if len(u_parts) == 1 and len(e_parts) == 1:
-        return u_parts[0] == e_parts[0]
-    return sorted(u_parts) == sorted(e_parts)
+def _parse_numeric_fraction(raw: str) -> Fraction | None:
+    s = (raw or "").strip().replace(",", ".").replace(" ", "")
+    s = s.replace("−", "-").replace("–", "-").replace("—", "-")
+    if not s:
+        return None
+    if re.fullmatch(r"-?\d+/-?\d+", s):
+        num_s, den_s = s.split("/", 1)
+        den = int(den_s)
+        if den == 0:
+            return None
+        return Fraction(int(num_s), den)
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", s):
+        try:
+            return Fraction(s)
+        except (ValueError, ZeroDivisionError):
+            return None
+    return None
 
 
-def _compute_topic_progress(db: Session, user_id: int, topic: Topic) -> dict[str, Any]:
-    lecture_done = db.scalar(
-        select(LectureCompletion.id).where(
-            LectureCompletion.user_id == user_id,
-            LectureCompletion.topic_id == topic.id,
-        )
-    ) is not None
+def _single_answer_matches(user_answer: str, expected_answer: str, answer_type: str | None = None) -> dict[str, Any]:
+    u_raw = (user_answer or "").strip().replace("−", "-").replace("–", "-").replace("—", "-")
+    e_raw = (expected_answer or "").strip().replace("−", "-").replace("–", "-").replace("—", "-")
+    if not u_raw:
+        return {"ok": False, "format_error": True, "format_hint": "Введите ответ перед проверкой."}
 
-    attempts = list(
-        db.scalars(
-            select(Attempt).where(
-                Attempt.user_id == user_id,
-                Attempt.topic_id == topic.id,
-            )
-        )
-    )
-    solved_task_ids = {a.task_id for a in attempts if a.correct}
-    total_attempts = len(attempts)
-    correct_attempts = sum(1 for a in attempts if a.correct)
+    atype = (answer_type or "").strip().lower() or None
+
+    # Auto-detect ordered pair e.g. "(-5; 6)" or "(x; y)"
+    if atype == "ordered_pair" or (e_raw.startswith("(") and e_raw.endswith(")") and ";" in e_raw):
+        u_clean = u_raw.strip("()[] ")
+        e_clean = e_raw.strip("()[] ")
+        u_parts = [p for p in (_normalize_token(x) for x in u_clean.split(";")) if p]
+        e_parts = [p for p in (_normalize_token(x) for x in e_clean.split(";")) if p]
+        if len(u_parts) != len(e_parts):
+            return {"ok": False, "format_error": True, "format_hint": f"Ожидается упорядоченная пара из {len(e_parts)} чисел через точку с запятой."}
+        return {"ok": u_parts == e_parts, "format_error": False, "format_hint": None}
+
+    # Auto-detect bitstring/code with leading zeros (e.g. "001")
+    if atype == "code" or re.fullmatch(r"0\d+", e_raw):
+        return {"ok": u_raw.strip() == e_raw.strip(), "format_error": False, "format_hint": None}
+
+    # Boolean answers
+    if atype == "boolean" or e_raw.lower() in ("true", "false"):
+        ul = u_raw.lower()
+        el = e_raw.lower()
+        if ul in ("true", "false"):
+            return {"ok": ul == el, "format_error": False, "format_hint": None}
+        return {"ok": False, "format_error": True, "format_hint": "Введите True или False."}
+
+    # Explicit numeric types (fraction / decimal / integer)
+    if atype in ("fraction", "decimal", "integer"):
+        u_fr = _parse_numeric_fraction(u_raw)
+        e_fr = _parse_numeric_fraction(e_raw)
+        if u_fr is None:
+            return {"ok": False, "format_error": True, "format_hint": "Ожидается число или дробь (например, 0,5 или 1/3)."}
+        if e_fr is not None:
+            return {"ok": u_fr == e_fr, "format_error": False, "format_hint": None}
+
+    # Multi-value set separated by ";"
+    u_list = [p for p in (_normalize_token(x) for x in u_raw.split(";")) if p]
+    e_list = [p for p in (_normalize_token(x) for x in e_raw.split(";")) if p]
+    if not u_list or not e_list:
+        return {"ok": False, "format_error": False, "format_hint": None}
+    if len(u_list) == 1 and len(e_list) == 1:
+        if u_list[0] == e_list[0]:
+            return {"ok": True, "format_error": False, "format_hint": None}
+        # Exact rational comparison fallback for decimal vs fraction like 0.50 vs 0.5 or 2/6 vs 1/3
+        u_fr = _parse_numeric_fraction(u_raw)
+        e_fr = _parse_numeric_fraction(e_raw)
+        if u_fr is not None and e_fr is not None:
+            return {"ok": u_fr == e_fr, "format_error": False, "format_hint": None}
+        return {"ok": False, "format_error": False, "format_hint": None}
+    return {"ok": sorted(u_list) == sorted(e_list), "format_error": False, "format_hint": None}
+
+
+def evaluate_typed_answer(
+    user_answer: str,
+    expected_answer: str,
+    answer_type: str | None = None,
+) -> dict[str, Any]:
+    """Unified typed answer evaluator (R07) supporting alternatives separated by '|'."""
+    alternatives = [alt.strip() for alt in (expected_answer or "").split("|") if alt.strip()]
+    if not alternatives:
+        return {"ok": False, "format_error": False, "format_hint": None}
+    last_res: dict[str, Any] = {"ok": False, "format_error": False, "format_hint": None}
+    for alt in alternatives:
+        res = _single_answer_matches(user_answer, alt, answer_type=answer_type)
+        if res["ok"]:
+            return res
+        last_res = res
+    return last_res
+
+
+def _answers_match(user_answer: str, expected_answer: str, answer_type: str | None = None) -> bool:
+    return bool(evaluate_typed_answer(user_answer, expected_answer, answer_type=answer_type)["ok"])
+
+
+def _format_topic_progress_row(
+    topic: Topic,
+    lecture_done: bool,
+    solved_task_ids: set[int],
+    total_attempts: int,
+    correct_attempts: int,
+    best_test: int | None,
+    passed_test: bool,
+    review: SpacedReview | None,
+) -> dict[str, Any]:
     accuracy_pct = round(correct_attempts / total_attempts * 100) if total_attempts else 0
-
-    best_test = db.scalar(
-        select(func.max(TestSubmission.score_pct)).where(
-            TestSubmission.user_id == user_id,
-            TestSubmission.topic_id == topic.id,
-        )
-    )
-    passed_test = db.scalar(
-        select(TestSubmission.id).where(
-            TestSubmission.user_id == user_id,
-            TestSubmission.topic_id == topic.id,
-            TestSubmission.passed.is_(True),
-        )
-    ) is not None
-
-    review = db.scalar(
-        select(SpacedReview).where(
-            SpacedReview.user_id == user_id,
-            SpacedReview.topic_id == topic.id,
-        )
-    )
-
     progress_pct = 0
     if lecture_done:
         progress_pct += 30
@@ -289,6 +358,118 @@ def _compute_topic_progress(db: Session, user_id: int, topic: Topic) -> dict[str
     }
 
 
+def _compute_topic_progress(db: Session, user_id: int, topic: Topic) -> dict[str, Any]:
+    lecture_done = db.scalar(
+        select(LectureCompletion.id).where(
+            LectureCompletion.user_id == user_id,
+            LectureCompletion.topic_id == topic.id,
+        )
+    ) is not None
+
+    attempts = list(
+        db.scalars(
+            select(Attempt).where(
+                Attempt.user_id == user_id,
+                Attempt.topic_id == topic.id,
+            )
+        )
+    )
+    solved_task_ids = {a.task_id for a in attempts if a.correct}
+    total_attempts = len(attempts)
+    correct_attempts = sum(1 for a in attempts if a.correct)
+
+    best_test = db.scalar(
+        select(func.max(TestSubmission.score_pct)).where(
+            TestSubmission.user_id == user_id,
+            TestSubmission.topic_id == topic.id,
+        )
+    )
+    passed_test = db.scalar(
+        select(TestSubmission.id).where(
+            TestSubmission.user_id == user_id,
+            TestSubmission.topic_id == topic.id,
+            TestSubmission.passed.is_(True),
+        )
+    ) is not None
+
+    review = db.scalar(
+        select(SpacedReview).where(
+            SpacedReview.user_id == user_id,
+            SpacedReview.topic_id == topic.id,
+        )
+    )
+
+    return _format_topic_progress_row(
+        topic=topic,
+        lecture_done=lecture_done,
+        solved_task_ids=solved_task_ids,
+        total_attempts=total_attempts,
+        correct_attempts=correct_attempts,
+        best_test=best_test,
+        passed_test=passed_test,
+        review=review,
+    )
+
+
+def _compute_all_topics_progress_batched(
+    db: Session,
+    user_id: int,
+    topics: list[Topic],
+    prefetched_attempts: list[Attempt] | None = None,
+) -> list[dict[str, Any]]:
+    """Compute progress across all topics in 4 batched SQL queries instead of N*5 (R19)."""
+    done_lectures = set(
+        db.scalars(
+            select(LectureCompletion.topic_id).where(LectureCompletion.user_id == user_id)
+        )
+    )
+    attempts = (
+        prefetched_attempts
+        if prefetched_attempts is not None
+        else list(db.scalars(select(Attempt).where(Attempt.user_id == user_id)))
+    )
+    tests = list(
+        db.scalars(select(TestSubmission).where(TestSubmission.user_id == user_id))
+    )
+    reviews = list(
+        db.scalars(select(SpacedReview).where(SpacedReview.user_id == user_id))
+    )
+
+    att_solved: dict[str, set[int]] = {}
+    att_total: dict[str, int] = {}
+    att_correct: dict[str, int] = {}
+    for a in attempts:
+        att_total[a.topic_id] = att_total.get(a.topic_id, 0) + 1
+        if a.correct:
+            att_correct[a.topic_id] = att_correct.get(a.topic_id, 0) + 1
+            att_solved.setdefault(a.topic_id, set()).add(a.task_id)
+
+    best_by_topic: dict[str, int] = {}
+    passed_by_topic: set[str] = set()
+    for ts in tests:
+        prev = best_by_topic.get(ts.topic_id)
+        if prev is None or ts.score_pct > prev:
+            best_by_topic[ts.topic_id] = ts.score_pct
+        if ts.passed:
+            passed_by_topic.add(ts.topic_id)
+
+    review_by_topic = {r.topic_id: r for r in reviews}
+
+    return [
+        _format_topic_progress_row(
+            topic=t,
+            lecture_done=t.id in done_lectures,
+            solved_task_ids=att_solved.get(t.id, set()),
+            total_attempts=att_total.get(t.id, 0),
+            correct_attempts=att_correct.get(t.id, 0),
+            best_test=best_by_topic.get(t.id),
+            passed_test=t.id in passed_by_topic,
+            review=review_by_topic.get(t.id),
+        )
+        for t in topics
+    ]
+
+
 def _build_student_summary(db: Session, user: User) -> dict[str, Any]:
     attempts = list(db.scalars(select(Attempt).where(Attempt.user_id == user.id)))
     solved_total = len({a.task_id for a in attempts if a.correct})
@@ -296,33 +477,10 @@ def _build_student_summary(db: Session, user: User) -> dict[str, Any]:
     correct_attempts = sum(1 for a in attempts if a.correct)
     accuracy_pct = round(correct_attempts / total_attempts * 100) if total_attempts else 0
 
-    tests_passed = db.scalar(
-        select(func.count(func.distinct(TestSubmission.topic_id))).where(
-            TestSubmission.user_id == user.id,
-            TestSubmission.passed.is_(True),
-        )
-    ) or 0
-
     topics = list(db.scalars(select(Topic).order_by(Topic.subject, Topic.order_index)))
-    topics_progress = [_compute_topic_progress(db, user.id, t) for t in topics]
+    topics_progress = _compute_all_topics_progress_batched(db, user.id, topics, prefetched_attempts=attempts)
 
-    def _pred_score(subj: str) -> int:
-        sub_topics = [tp for tp in topics_progress if tp["subject"] == subj]
-        if not sub_topics:
-            base = 45
-        else:
-            avg_prog = sum(tp["progress_pct"] for tp in sub_topics) / len(sub_topics)
-            base = min(98, round(42 + avg_prog * 0.52))
-        ege_exams = [
-            e.scaled_score
-            for e in finished_mock_exams
-            if e.subject == subj and e.exam_type == "ege"
-        ]
-        if not ege_exams:
-            return base
-        avg_mock = sum(ege_exams) / len(ege_exams)
-        mock_blend = 0.6 * ege_exams[0] + 0.4 * avg_mock
-        return max(0, min(100, round(0.65 * base + 0.35 * mock_blend)))
+    tests_passed = sum(1 for tp in topics_progress if tp["test_passed"])
 
     finished_mock_exams = list(
         db.scalars(
@@ -332,6 +490,62 @@ def _build_student_summary(db: Session, user: User) -> dict[str, Any]:
         )
     )
 
+    user_exam = (user.exam_type or "ege").lower()
+    diag = user.diag if isinstance(user.diag, dict) else None
+    diag_weak_set = {
+        (w.get("topic_id") if isinstance(w, dict) else str(w))
+        for w in (diag.get("weak_topics") or [])
+        if w
+    } if diag else set()
+
+    def _has_subject_data(subj: str) -> bool:
+        if any(
+            tp["subject"] == subj
+            and tp["exam_type"] == user_exam
+            and (tp["attempts_total"] > 0 or tp["best_test_score_pct"] is not None)
+            for tp in topics_progress
+        ):
+            return True
+        return any(e.subject == subj and e.exam_type == user_exam for e in finished_mock_exams)
+
+    def _pred_score(subj: str) -> tuple[int, bool]:
+        """Return (score, untested_flag). Never fabricate 42 points on empty history (R16)."""
+        if not _has_subject_data(subj):
+            return 0, True
+        sub_topics = [
+            tp for tp in topics_progress
+            if tp["subject"] == subj and tp["exam_type"] == user_exam
+        ]
+        if not sub_topics:
+            sub_topics = [tp for tp in topics_progress if tp["subject"] == subj]
+        avg_prog = (sum(tp["progress_pct"] for tp in sub_topics) / len(sub_topics)) if sub_topics else 0
+        if user_exam == "oge":
+            # For OGE keep average accuracy/progress percentage rather than EGE 100-pt formula
+            exams_oge = [e.scaled_score for e in finished_mock_exams if e.subject == subj and e.exam_type == "oge"]
+            if exams_oge:
+                return max(0, min(100, round(0.5 * avg_prog + 0.5 * (sum(exams_oge) / len(exams_oge))))), False
+            return max(0, min(100, round(avg_prog))), False
+        base = min(98, round(42 + avg_prog * 0.52))
+        ege_exams = [
+            e.scaled_score
+            for e in finished_mock_exams
+            if e.subject == subj and e.exam_type == "ege"
+        ]
+        if not ege_exams:
+            return base, False
+        avg_mock = sum(ege_exams) / len(ege_exams)
+        mock_blend = 0.6 * ege_exams[0] + 0.4 * avg_mock
+        return max(0, min(100, round(0.65 * base + 0.35 * mock_blend))), False
+
+    math_score, math_untested = _pred_score("math")
+    inf_score, inf_untested = _pred_score("inf")
+
+    weak_candidates = [
+        tp for tp in topics_progress
+        if tp["exam_type"] == user_exam
+        and tp["progress_pct"] < 70
+        and (tp["attempts_total"] > 0 or tp["best_test_score_pct"] is not None or tp["topic_id"] in diag_weak_set)
+    ]
     weak_topics = [
         {
             "topic_id": tp["topic_id"],
@@ -340,8 +554,7 @@ def _build_student_summary(db: Session, user: User) -> dict[str, Any]:
             "progress_pct": tp["progress_pct"],
             "accuracy_pct": tp["accuracy_pct"],
         }
-        for tp in sorted(topics_progress, key=lambda x: (x["progress_pct"], x["accuracy_pct"]))
-        if tp["progress_pct"] < 70
+        for tp in sorted(weak_candidates, key=lambda x: (x["progress_pct"], x["accuracy_pct"]))
     ][:3]
 
     return {
@@ -352,33 +565,53 @@ def _build_student_summary(db: Session, user: User) -> dict[str, Any]:
         "streak_days": user.streak_days or 0,
         "bonus_points": user.bonus_points or 0,
         "predicted_scores": {
-            "math": _pred_score("math"),
-            "inf": _pred_score("inf"),
+            "math": math_score,
+            "inf": inf_score,
+        },
+        "predicted_untested": {
+            "math": math_untested,
+            "inf": inf_untested,
         },
         "topics_progress": topics_progress,
         "weak_topics": weak_topics,
     }
 
 
-def _ensure_test_tasks(db: Session, topic_id: str) -> list[Task]:
+def _ensure_test_tasks(
+    db: Session,
+    topic_id: str,
+    exclude_ids: set[int] | None = None,
+) -> list[Task]:
     needed = {1: 4, 2: 3, 3: 2}
+    excl = set(exclude_ids or ())
     chosen: list[Task] = []
+    existing_statements = {
+        s.strip()
+        for s in db.scalars(select(Task.statement_md).where(Task.topic_id == topic_id))
+        if s
+    }
     for diff in (1, 2, 3):
-        existing = list(
-            db.scalars(
-                select(Task)
-                .where(Task.topic_id == topic_id, Task.difficulty == diff, Task.is_active.is_(True))
-                .order_by(Task.id)
-                .limit(needed[diff])
-            )
+        stmt = select(Task).where(
+            Task.topic_id == topic_id,
+            Task.difficulty == diff,
+            Task.is_active.is_(True),
         )
+        if excl:
+            stmt = stmt.where(~Task.id.in_(excl))
+        existing = list(db.scalars(stmt.order_by(Task.id).limit(needed[diff])))
         if len(existing) < needed[diff]:
             missing = needed[diff] - len(existing)
-            batch = generate_batch_for_topic(topic_id, counts={diff: missing})
+            batch = generate_batch_for_topic(topic_id, counts={diff: missing + 6}, seed_prefix=1700 + len(existing_statements))
             for item in batch:
+                if len(existing) >= needed[diff]:
+                    break
+                st_txt = (item.get("statement_md") or "").strip()
+                if st_txt in existing_statements:
+                    continue
                 new_t = Task(**item)
                 db.add(new_t)
                 db.flush()
+                existing_statements.add(st_txt)
                 existing.append(new_t)
             db.commit()
         chosen.extend(existing[: needed[diff]])

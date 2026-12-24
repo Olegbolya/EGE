@@ -281,8 +281,8 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
                 next_b = raw_buckets[idx_rev + 1]
                 step_m = 2 + (2 if next_b["tests_passed"] > 0 else 0) + (1 if next_b["attempts"] >= 5 else 0)
                 step_i = 2 + (2 if next_b["tests_passed"] > 0 else 0) + (1 if next_b["attempts"] >= 5 else 0)
-                m_val = b["exam_math"] if b["exam_math"] is not None else max(35, min(98, m_val - step_m))
-                i_val = b["exam_inf"] if b["exam_inf"] is not None else max(35, min(98, i_val - step_i))
+                m_val = b["exam_math"] if b["exam_math"] is not None else (0 if cur_math == 0 else max(35, min(98, m_val - step_m)))
+                i_val = b["exam_inf"] if b["exam_inf"] is not None else (0 if cur_inf == 0 else max(35, min(98, i_val - step_i)))
                 scored_rev.append((m_val, i_val))
         scored_fwd = list(reversed(scored_rev))
         for idx_b, b in enumerate(raw_buckets):
@@ -654,11 +654,15 @@ def diagnostic_submit(
     now_iso = utcnow().isoformat()
 
     user.exam_type = payload.exam_type
-    user.target_score = payload.target_score
+    if payload.exam_type == "oge":
+        clamped_target = max(3, min(5, int(payload.target_score or 4)))
+    else:
+        clamped_target = max(40, min(100, int(payload.target_score or 80)))
+    user.target_score = clamped_target
     user.diag = {
         "completed_at": now_iso,
         "exam_type": payload.exam_type,
-        "target_score": payload.target_score,
+        "target_score": clamped_target,
         "hours_per_week": payload.hours_per_week,
         "correct_count": correct_count,
         "total": total,

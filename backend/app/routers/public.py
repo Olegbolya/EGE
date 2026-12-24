@@ -114,10 +114,78 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+import os
+import subprocess
+from pathlib import Path
+
+
+def _read_app_version() -> str:
+    env_ver = (os.getenv("APP_VERSION") or "").strip()
+    if env_ver:
+        return env_ver
+    for candidate in (Path("/app/version.txt"), Path("/opt/ege/site/version.txt"), Path(__file__).resolve().parents[3] / "site" / "version.txt"):
+        try:
+            if candidate.is_file():
+                val = candidate.read_text(encoding="utf-8").strip()
+                if val:
+                    return val
+        except OSError:
+            pass
+    try:
+        out = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL, timeout=2)
+        val = out.decode("utf-8").strip()
+        if val:
+            return val
+    except Exception:
+        pass
+    return "dev"
+
+
 @router.get("/api/health")
 def health(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
-    return {"status": "ok", "service": "bez-shpor-api", "db": "ok"}
+    return {
+        "status": "ok",
+        "service": "bez-shpor-api",
+        "db": "ok",
+        "version": _read_app_version(),
+    }
+
+
+@router.get("/api/meta/version")
+def meta_version(db: Session = Depends(get_db)):
+    """Service build & catalog report without any personal data (R01)."""
+    topics = list(db.scalars(select(Topic)))
+    task_counts_rows = db.execute(
+        select(Task.exam_type, Task.subject, func.count(Task.id))
+        .where(Task.is_active.is_(True))
+        .group_by(Task.exam_type, Task.subject)
+    ).all()
+    by_track: dict[str, int] = {
+        "ege_math": 0,
+        "ege_inf": 0,
+        "oge_math": 0,
+        "oge_inf": 0,
+    }
+    active_tasks_total = 0
+    for exam_t, subj, cnt in task_counts_rows:
+        key = f"{(exam_t or '').lower()}_{(subj or '').lower()}"
+        c_int = int(cnt or 0)
+        active_tasks_total += c_int
+        if key in by_track:
+            by_track[key] += c_int
+    return {
+        "service": "bez-shpor-api",
+        "version": _read_app_version(),
+        "demo_login_enabled": bool(settings.ENABLE_DEMO_LOGIN),
+        "llm_configured": bool(settings.LLM_API_KEY or settings.LLM_FALLBACK_API_KEY),
+        "tts_configured": bool(settings.YANDEX_API_KEY or settings.SALUTE_API_KEY),
+        "catalog": {
+            "topics_total": len(topics),
+            "active_tasks_total": active_tasks_total,
+            "by_track": by_track,
+        },
+    }
 
 
 @router.post("/api/leads")

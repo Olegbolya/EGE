@@ -18,6 +18,7 @@ from app.helpers import (
     _add_bonus,
     _answers_match,
     _build_student_summary,
+    _compute_all_topics_progress_batched,
     _compute_topic_progress,
     _create_notification,
     _ensure_smart_notifications,
@@ -212,6 +213,7 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
             "streak_days": summary["streak_days"],
             "bonus_points": summary["bonus_points"],
             "predicted_scores": summary["predicted_scores"],
+            "predicted_untested": summary.get("predicted_untested", {"math": False, "inf": False}),
         },
         "today_plan": today_plan[:6],
         "personal_route": personal_route,
@@ -237,7 +239,7 @@ def list_topics(
         stmt = stmt.where(Topic.exam_type == exam_type)
     topics = list(db.scalars(stmt))
     if user:
-        return [_compute_topic_progress(db, user.id, t) for t in topics]
+        return _compute_all_topics_progress_batched(db, user.id, topics)
     return [
         {
             "topic_id": t.id,
@@ -371,6 +373,7 @@ def list_tasks(
 def get_task_hint(
     task_id: int,
     payload: HintIn,
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     task = db.get(Task, task_id)
@@ -380,6 +383,23 @@ def get_task_hint(
     if not hints:
         raise HTTPException(status_code=404, detail="Для этой задачи нет подсказок.")
     idx = min(payload.step, len(hints)) - 1
+    if user:
+        ev_name = f"task_hint:{task.id}"
+        exists = db.scalar(
+            select(AnalyticsEvent.id).where(
+                AnalyticsEvent.user_id == user.id,
+                AnalyticsEvent.event == ev_name,
+            )
+        )
+        if not exists:
+            db.add(
+                AnalyticsEvent(
+                    user_id=user.id,
+                    event=ev_name,
+                    meta={"task_id": task.id, "step": idx + 1},
+                )
+            )
+            db.commit()
     return {
         "step": idx + 1,
         "hint": hints[idx],
@@ -399,6 +419,22 @@ def submit_attempt(
         raise HTTPException(status_code=404, detail="Задача не найдена.")
 
     used_hints_int = int(payload.used_hints) if not isinstance(payload.used_hints, bool) else (1 if payload.used_hints else 0)
+    # R08: Server-side hint audit — cannot bypass hint penalty by reloading or sending used_hints=0
+    hint_ev = db.scalar(
+        select(AnalyticsEvent.id).where(
+            AnalyticsEvent.user_id == user.id,
+            AnalyticsEvent.event == f"task_hint:{task.id}",
+        )
+    ) is not None
+    prev_hinted_att = db.scalar(
+        select(Attempt.id).where(
+            Attempt.user_id == user.id,
+            Attempt.task_id == task.id,
+            Attempt.used_hints > 0,
+        )
+    ) is not None
+    effective_hints = max(used_hints_int, 1 if (hint_ev or prev_hinted_att) else 0)
+
     is_correct = _answers_match(payload.answer, task.answer)
 
     already_solved = db.scalar(
@@ -416,7 +452,7 @@ def submit_attempt(
             topic_id=task.topic_id,
             user_answer=payload.answer.strip(),
             correct=is_correct,
-            used_hints=used_hints_int,
+            used_hints=effective_hints,
         )
     )
     _touch_streak(user)
@@ -424,13 +460,13 @@ def submit_attempt(
     bonus_awarded = 0
     if is_correct:
         if not already_solved:
-            bonus_awarded = 5 if used_hints_int == 0 else 2
+            bonus_awarded = 5 if effective_hints == 0 else 2
             _add_bonus(
                 db,
                 user,
                 bonus_awarded,
                 "task_solve",
-                f"Верное решение задачи #{task.id}" + (" (без подсказок)" if used_hints_int == 0 else " (с подсказкой)"),
+                f"Верное решение задачи #{task.id}" + (" (без подсказок)" if effective_hints == 0 else " (с подсказкой)"),
             )
         _unlock_achievement(db, user.id, "first_solve")
         no_hints_solved = db.scalar(
@@ -441,7 +477,7 @@ def submit_attempt(
             )
         ) or 0
         # Account for the current unflushed attempt
-        if not already_solved and used_hints_int == 0:
+        if not already_solved and effective_hints == 0:
             no_hints_solved += 1
         if no_hints_solved >= 5:
             _unlock_achievement(db, user.id, "no_hints_5")
@@ -473,11 +509,35 @@ def submit_attempt(
 
 
 @router.get("/api/topics/{topic_id}/test")
-def get_topic_test(topic_id: str, db: Session = Depends(get_db)):
+def get_topic_test(
+    topic_id: str,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     topic = db.get(Topic, topic_id)
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
-    tasks = _ensure_test_tasks(db, topic_id)
+    # R13: Exclude the 3 inline lecture practice tasks (+ student's already solved tasks) from the control test
+    practice_ids = set(
+        db.scalars(
+            select(Task.id)
+            .where(Task.topic_id == topic_id, Task.is_active.is_(True))
+            .order_by(Task.difficulty.asc(), Task.id.asc())
+            .limit(3)
+        )
+    )
+    if user:
+        solved_ids = set(
+            db.scalars(
+                select(Attempt.task_id).where(
+                    Attempt.user_id == user.id,
+                    Attempt.topic_id == topic_id,
+                    Attempt.correct.is_(True),
+                )
+            )
+        )
+        practice_ids |= solved_ids
+    tasks = _ensure_test_tasks(db, topic_id, exclude_ids=practice_ids)
     return {
         "topic_id": topic_id,
         "title": topic.title,
@@ -811,7 +871,7 @@ def get_exam_memo(user: User = Depends(get_current_user)):
                 "items": [
                     "D = b² − 4ac;  x₁,₂ = (−b ± √D) / (2a)",
                     "Виет: x₁ + x₂ = −b/a,  x₁·x₂ = c/a",
-                    "logₐ(b·c) = logₐb + logₐc  (ОДЗ: a>0, a≠1, b>0)",
+                    "logₐ(b·c) = logₐb + logₐc  (ОДЗ: a>0, a≠1, b>0, c>0)",
                     "(u·v)' = u'v + uv';  экстремум: смена знака f'(x)",
                 ],
             },

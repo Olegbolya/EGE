@@ -313,7 +313,7 @@ def tutor_check_part2(
         max_points=payload.max_points,
     )
 
-    if not result["blocked_cheatsheet"] and result["provider"] != "policy-filter":
+    if not result["blocked_cheatsheet"] and result.get("verification_status") == "verified":
         if sub:
             sub.part2_used += 1
         elif free_demo:
@@ -334,6 +334,7 @@ def tutor_check_part2(
         "verdict": result["verdict"],
         "criteria_md": result["criteria_md"],
         "blocked_cheatsheet": result["blocked_cheatsheet"],
+        "verification_status": result.get("verification_status", "unavailable"),
         "provider": result["provider"],
         "ocr_provider": ocr_provider,
         "ocr_note": ocr_note,

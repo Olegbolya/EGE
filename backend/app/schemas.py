@@ -237,7 +237,7 @@ class DiagnosticAnswerIn(BaseModel):
 
 class DiagnosticSubmitIn(BaseModel):
     exam_type: Literal["ege", "oge"] = "ege"
-    target_score: int = Field(default=80, ge=30, le=100)
+    target_score: int = Field(default=80, ge=3, le=100)
     hours_per_week: int = Field(default=4, ge=1, le=30)
     answers: list[DiagnosticAnswerIn]
 

@@ -126,16 +126,9 @@ def _score_mock_exam(subject: str, exam_type: str, correct_count: int, total: in
         scale = EGE_MATH_SCALE_10 if subject == "math" else EGE_INF_SCALE_10
         key = max(0, min(10, round(correct_count * 10 / max(total, 1))))
         return scale[key], None
+    # R04: For short OGE training sessions, do NOT fabricate an official exam grade (2-5) from raw counts.
     pct = round(correct_count / max(total, 1) * 100)
-    if correct_count >= 8:
-        grade = 5
-    elif correct_count >= 6:
-        grade = 4
-    elif correct_count >= 4:
-        grade = 3
-    else:
-        grade = 2
-    return pct, grade
+    return pct, None
 
 
 def _assemble_mock_exam_tasks(
@@ -215,13 +208,14 @@ def _build_mock_exam_mascot_summary(
         if weak_topics
         else " Ошибок нет — отличная форма!"
     )
+    pct = round(correct_count / max(total, 1) * 100)
     if exam_type == "ege":
-        score_text = f"прогноз {scaled_score} из 100 баллов ЕГЭ"
+        score_text = f"тренировочный ориентир {scaled_score}/100 ({pct}% верных)"
     else:
-        score_text = f"оценка «{grade_oge}» ({scaled_score}%)"
+        score_text = f"{pct}% верных · тренировка формата КИМ"
     if subject == "math":
-        return f"Мяу, пробник сдан: {correct_count} из {total} — {score_text}.{weak_note}"
-    return f"Бобёр Байт проверил пробник: {correct_count} из {total} — {score_text}.{weak_note}"
+        return f"Мяу, тренировка сдана: {correct_count} из {total} — {score_text}.{weak_note}"
+    return f"Бобёр Байт проверил тренировку: {correct_count} из {total} — {score_text}.{weak_note}"
 
 
 @router.post("/api/exams/start")
@@ -408,9 +402,9 @@ def submit_mock_exam(
 
     subj_label = "Математика" if exam.subject == "math" else "Информатика"
     score_desc = (
-        f"{scaled_score}/100"
+        f"ориентир {scaled_score}/100"
         if exam.exam_type == "ege"
-        else f"оценка {grade_oge} ({primary_score}/{total})"
+        else f"{scaled_score}% верных ({primary_score}/{total})"
     )
     _create_notification(
         db,

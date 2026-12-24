@@ -420,34 +420,37 @@ def _heuristic_part2_review(
     statement: str,
     solution: str,
     max_points: int,
-) -> tuple[int, str, str]:
+) -> tuple[None, str, str]:
+    """Offline format-only review when no LLM provider is available (R03).
+
+    Never assigns a numeric score or 'passed' verdict because mathematical correctness is NOT verified.
+    """
     sol_l = solution.lower()
     has_odz = any(k in sol_l for k in ("одз", "> 0", "!= 0", "≠ 0", "не равно", "проверк", "t > 0", "t >= 0"))
     has_steps = len(solution.splitlines()) >= 2 or "=" in solution or "=>" in solution or "⇒" in solution
     has_answer = any(k in sol_l for k in ("ответ", "x =", "x=", "print(", "return"))
-    score = 0
     bullets: list[str] = []
     if has_steps:
-        score += 1
-        bullets.append("- **Ход решения (К1):** ✅ Есть последовательные шаги / преобразования.")
+        bullets.append("- **Оформление шагов:** ✅ Есть последовательные строки / выкладки.")
     else:
-        bullets.append("- **Ход решения (К1):** ⚠️ Решение слишком краткое — распиши промежуточные шаги для эксперта.")
-    if has_answer and (has_odz or subject == "inf"):
-        score += 1
-        bullets.append("- **Обоснование и ответ (К2):** ✅ Указан итог и базовые ограничения / логика проверки.")
-    elif has_answer:
-        bullets.append("- **Обоснование и ответ (К2):** ⚠️ Ответ записан, но проверь ОДЗ / ограничения и граничные случаи.")
+        bullets.append("- **Оформление шагов:** ⚠️ Добавь промежуточные преобразования — эксперт оценивает ход мысли.")
+    if has_odz or subject == "inf":
+        bullets.append("- **Ограничения / условия:** ✅ В тексте упомянуты ограничения или проверка.")
     else:
-        bullets.append("- **Обоснование и ответ (К2):** ❌ Нет явно выделенной строки «Ответ: …».")
-    score = min(max_points, score)
-    verdict = "Зачтено полностью" if score >= max_points else ("Частично зачтено" if score > 0 else "Нужна доработка")
+        bullets.append("- **Ограничения / условия:** ⚠️ Убедись, что выписаны ОДЗ / ограничения области допустимых значений.")
+    if has_answer:
+        bullets.append("- **Финальный ответ:** ✅ Присутствует выделенный итог.")
+    else:
+        bullets.append("- **Финальный ответ:** ⚠️ Добавь явную строку «Ответ: …».")
+
+    verdict = "Проверка правильности временно недоступна"
     criteria_md = (
-        f"**Предварительная оценка (локальный разбор): {score} / {max_points}** (КИМ №{kim_number})\n\n"
+        f"**Я могу проверить оформление. Правильность решения пока не проверена.** (КИМ №{kim_number}, макс. {max_points} б.)\n\n"
         + "\n".join(bullets)
-        + "\n\n**Что улучшить:** проверь, чтобы каждый переход был обоснован, ограничения выписаны явно, "
-        + "а итоговый ответ совпадал с вопросом условия."
+        + "\n\n**Что произошло:** внешняя модель проверки сейчас недоступна, поэтому балл не выставлен "
+        + "и лимит проверок **не списан**. Черновик сохранён — нажми «Проверить позже»."
     )
-    return score, verdict, criteria_md
+    return None, verdict, criteria_md
 
 
 def check_part2_solution(
@@ -470,6 +473,7 @@ def check_part2_solution(
             "verdict": "Отклонено («без шпор»)",
             "criteria_md": meta["cheatsheet_refusals"][0],
             "blocked_cheatsheet": True,
+            "verification_status": "rejected",
             "provider": "policy-filter",
         }
 
@@ -483,6 +487,7 @@ def check_part2_solution(
                 "Мы работаем **без шпор** и проверяем именно твой ход мысли!"
             ),
             "blocked_cheatsheet": False,
+            "verification_status": "rejected",
             "provider": "policy-filter",
         }
 
@@ -503,7 +508,7 @@ def check_part2_solution(
     )
 
     raw_reply: str | None = None
-    provider = "heuristic"
+    provider = "offline-format-only"
 
     # Primary LLM
     raw_reply = _call_openai_compat(
@@ -540,6 +545,7 @@ def check_part2_solution(
             "verdict": verdict,
             "criteria_md": raw_reply,
             "blocked_cheatsheet": False,
+            "verification_status": "verified",
             "provider": provider,
         }
 
@@ -550,7 +556,8 @@ def check_part2_solution(
         "verdict": verdict,
         "criteria_md": criteria_md,
         "blocked_cheatsheet": False,
-        "provider": provider,
+        "verification_status": "unavailable",
+        "provider": "offline-format-only",
     }
 
 
