@@ -351,14 +351,14 @@ INTRO_FULL_LECTURES: dict[str, dict[str, Any]] = {
                     "Важная тонкость для вложенных циклов: break останавливает только тот самый ближайший цикл, "
                     "внутри которого он написан, а внешний цикл продолжает спокойно работать дальше!"
                 ),
-                "formula_or_code": "break     → немедленно выйти из цикла\ncontinue  → пропустить остаток текущего шага\nfor x in range(1, 10):\n    if x == 4: break   # выведет 1, 2, 3",
+                "formula_or_code": "for x in range(1, 10):\n    if x == 5:\n        break\n    print(x)\n# Вывод: 1, 2, 3, 4\n# Если заменить break на continue → пропустит 5 (выведет 1..4, 6..9)",
                 "kind": "inf",
-                "widget": {"type": "break_continue", "params": {"stop": 4}},
+                "widget": {"type": "loop_trace", "params": {"stop": 5}},
                 "alt_simpler": (
-                    "break — это «хватит, выходим из комнаты!», а continue — «эту карточку пропускаем, давай следующую!»."
+                    "break — это «хватит, выходим из цикла сразу!», а continue — «пятёрку пропускаем, идём к шестёрке!»."
                 ),
                 "alt_example": (
-                    "for x in range(1, 5):\n    if x == 2: continue\n    print(x)\nВыведет: 1, 3, 4."
+                    "for x in range(1, 5):\n    if x == 2:\n        continue\n    print(x)\nВыведет: 1, 3, 4."
                 ),
                 "faq": [
                     {
@@ -367,9 +367,11 @@ INTRO_FULL_LECTURES: dict[str, dict[str, Any]] = {
                     },
                 ],
                 "check": {
-                    "q": "Какое число последним напечатает цикл for x in range(1, 10): if x == 5: break; print(x)?",
+                    "q": "Какое число последним напечатает цикл:\nfor x in range(1, 10):\n    if x == 5:\n        break\n    print(x)",
                     "answer": "4",
-                    "hint": "При x = 5 цикл прерывается до команды print(x).",
+                    "step_hint": "Проследи шаги x = 1, 2, 3, 4, 5: print(x) стоит после проверки if x == 5.",
+                    "hint": "При x = 5 срабатывает break и цикл прерывается до команды print(x), значит последнее напечатанное число — 4.",
+                    "explanation": "На шагах x = 1, 2, 3, 4 условие x == 5 ложно, поэтому выполняется print(x). При x = 5 выполняется break и цикл завершается до печати — последнее число 4.",
                 },
             },
             {
