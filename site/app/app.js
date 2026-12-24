@@ -2,14 +2,15 @@ import { MASCOTS, mascotSVG, normalizeMascot, mascotQuote } from './mascots.js';
 import {
   ICONS, EXAM_TRACKS, esc, _toLatexSimple, renderMathHTML, fireConfetti,
   fmtMd, ACH_ICON_MAP, achIcon, fmtMoney, fmtDate, fmtDateTime, initials,
-  subjLabel, isInf, examTypeLabel, fmtTimer, roleLabel, diffStars, extractRefParam, ruPlural
+  subjLabel, isInf, examTypeLabel, fmtTimer, roleLabel, diffStars, extractRefParam, ruPlural,
+  checkTypedAnswer
 } from './modules/utils.js';
 import { runMiniPython } from './modules/mini_python.js';
 import {
   renderUnitCircleSVG, renderGeometrySVG, renderGraphWidgetSVG, renderVennWidgetSVG,
   renderFanoTreeSVG, _fanoCleanSet, renderGridShapeSVG, renderFuncFitSVG, renderQuadraticSVG,
   renderDerivSVG, renderStereoSVG, renderProbTreeSVG, evalTruthOp,
-  renderTruthTableHTML, ROBOT_WALLS, renderRobotGridHTML
+  renderTruthTableHTML, ROBOT_WALLS, renderRobotGridHTML, renderBoardVisualDiagram
 } from './modules/widgets.js';
 
 // =========================================================================
@@ -96,7 +97,7 @@ const DEFAULT_PYTHON_SNIPPETS = [
   },
   {
     label: 'Теория игр (@lru_cache)',
-    code: 'from functools import lru_cache\n\nT = 30\n@lru_cache(None)\ndef f(s):\n    if s >= T: return 0\n    nxt = [f(s + 1), f(s * 2)]\n    if any(x == 0 for x in nxt): return 1\n    if all(x == 1 for x in nxt): return -1\n    if any(x == -1 for x in nxt): return 2\n    return -2 if all(x in (1, 2) for x in nxt) else 0\n\nprint("L1:", [s for s in range(1, T) if f(s) == -1])\nprint("W2:", [s for s in range(1, T) if f(s) == 2])'
+    code: 'from functools import lru_cache\n\nT = 30\n@lru_cache(None)\ndef f(s):\n    if s >= T: return 0\n    nxt = [f(s + 1), f(s * 2)]\n    if any(x == 0 for x in nxt): return 1\n    if all(x == 1 for x in nxt): return -1\n    if any(x == -1 for x in nxt): return 2\n    return -2 if all(x in (1, 2) for x in nxt) else 99\n\nprint("L1:", [s for s in range(1, T) if f(s) == -1])\nprint("W2:", [s for s in range(1, T) if f(s) == 2])'
   }
 ];
 
@@ -132,6 +133,8 @@ const state = {
   qaAnswer: null,
   qaLoading: false,
   segCheckResult: null,
+  segCheckAttempts: {},
+  segHintOpen: {},
   // Math widgets
   quad: { a: 1, b: -5, c: 6 },
   trigDeg: 150,
@@ -772,8 +775,8 @@ function updateBoardStepDOM(stepIdx) {
   if (!board) return;
   const lines = board.querySelectorAll('.vb-line');
   const count = lines.length;
-  const focusIdx = count > 0 ? Math.min(count - 1, Math.floor((stepIdx / 3) * count)) : 0;
-  board.dataset.step = String(stepIdx);
+  const focusIdx = count > 0 ? Math.max(0, Math.min(count - 1, Number(stepIdx) || 0)) : 0;
+  board.dataset.step = String(focusIdx);
   board.dataset.focus = String(focusIdx);
   lines.forEach((el, i) => {
     el.classList.toggle('is-focus', i === focusIdx);
@@ -781,18 +784,32 @@ function updateBoardStepDOM(stepIdx) {
   });
   const dots = board.querySelectorAll('[data-vb-step]');
   dots.forEach((d) => {
-    d.classList.toggle('on', Number(d.getAttribute('data-vb-step')) === stepIdx);
+    d.classList.toggle('on', Number(d.getAttribute('data-vb-step')) === focusIdx);
   });
+  const linesBox = board.querySelector('.vb-lines');
   const arrow = board.querySelector('.vb-arrow-wrap');
   const targetLine = lines[focusIdx];
   if (arrow && targetLine) {
-    const top = targetLine.offsetTop + (targetLine.offsetHeight / 2) - 18;
-    arrow.style.transform = `translateY(${Math.max(0, top)}px)`;
+    if (linesBox && linesBox.scrollHeight > linesBox.clientHeight + 2) {
+      const topEdge = targetLine.offsetTop;
+      const botEdge = topEdge + targetLine.offsetHeight;
+      if (topEdge < linesBox.scrollTop || botEdge > linesBox.scrollTop + linesBox.clientHeight) {
+        linesBox.scrollTop = Math.max(0, topEdge - Math.round((linesBox.clientHeight - targetLine.offsetHeight) / 2));
+      }
+    }
+    const alignArrow = () => {
+      const curBox = board.querySelector('.vb-lines');
+      const top = targetLine.offsetTop - (curBox ? curBox.scrollTop : 0) + (targetLine.offsetHeight / 2) - 18;
+      arrow.style.transform = `translateY(${Math.max(0, top)}px)`;
+    };
+    alignArrow();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(alignArrow);
   }
   const callout = document.getElementById('vb-callout-text');
-  const tips = board.dataset.tips ? JSON.parse(board.dataset.tips) : [];
-  if (callout && tips[stepIdx]) {
-    callout.textContent = tips[stepIdx];
+  let tips = [];
+  try { tips = board.dataset.tips ? JSON.parse(board.dataset.tips) : []; } catch { tips = []; }
+  if (callout && tips.length) {
+    callout.textContent = tips[focusIdx % tips.length];
   }
 }
 
@@ -823,7 +840,17 @@ function updateLectureProgressDOM() {
   });
 
   if (currentAudio && !currentAudio.paused) {
-    const nextStep = Math.min(2, Math.floor((tl.segPct / 100) * 3));
+    const board = document.getElementById('lecture-visual-board');
+    let cues = [];
+    try { cues = board?.dataset?.cues ? JSON.parse(board.dataset.cues) : []; } catch { cues = []; }
+    const lineCount = board ? board.querySelectorAll('.vb-line').length : 0;
+    if (!Array.isArray(cues) || !cues.length) {
+      cues = lineCount > 0 ? Array.from({ length: lineCount }, (_, i) => (i / lineCount) * 100) : [0];
+    }
+    let nextStep = 0;
+    for (let i = 0; i < cues.length; i++) {
+      if (tl.segPct >= Number(cues[i] || 0)) nextStep = i;
+    }
     if (nextStep !== state.lectureBoardStep) {
       state.lectureBoardStep = nextStep;
       updateBoardStepDOM(nextStep);
@@ -1120,7 +1147,8 @@ function updateMascotDOM() {
   const statusEl = document.getElementById('lec-status-pill');
   if (wrap && state.activeTopic) {
     const kind = isInf(state.activeTopic.subject) ? 'bayt' : 'pifagor';
-    wrap.innerHTML = mascotSVG(kind, state.mascotState, 120);
+    const size = wrap.closest('.cinema-mascot-pip') ? 46 : 120;
+    wrap.innerHTML = mascotSVG(kind, state.mascotState, size);
   }
   if (eq) eq.classList.toggle('on', state.speaking);
   if (playBtn) {
@@ -1872,6 +1900,8 @@ function renderTodayTab() {
   const st = d.stats || {};
   const mathScore = st.predicted_scores?.math ?? 0;
   const infScore = st.predicted_scores?.inf ?? 0;
+  const mathUntested = Boolean(st.predicted_untested?.math) && Number(mathScore) === 0;
+  const infUntested = Boolean(st.predicted_untested?.inf) && Number(infScore) === 0;
   const streak = st.streak_days ?? 0;
   const bonus = getBonusBalance();
   const mockExamsCount = Number(st.mock_exams_count ?? 0);
@@ -1900,13 +1930,13 @@ function renderTodayTab() {
   <div class="kpi-grid">
     <div class="kpi">
       <span class="kpi-label">Прогноз · Математика</span>
-      <span class="kpi-val blue">${mathScore}<small style="font-size:.6em;color:var(--mut2)">/100</small></span>
-      <span class="kpi-sub">Кот Пифагор следит за ОДЗ</span>
+      <span class="kpi-val blue">${mathUntested ? '—' : `${mathScore}<small style="font-size:.6em;color:var(--mut2)">/100</small>`}</span>
+      <span class="kpi-sub">${mathUntested ? 'Ещё не проверено — пройди диагностику' : 'Кот Пифагор следит за ОДЗ'}</span>
     </div>
     <div class="kpi">
       <span class="kpi-label">Прогноз · Информатика</span>
-      <span class="kpi-val violet">${infScore}<small style="font-size:.6em;color:var(--mut2)">/100</small></span>
-      <span class="kpi-sub">Бобёр Байт проверяет range()</span>
+      <span class="kpi-val violet">${infUntested ? '—' : `${infScore}<small style="font-size:.6em;color:var(--mut2)">/100</small>`}</span>
+      <span class="kpi-sub">${infUntested ? 'Ещё не проверено — пройди диагностику' : 'Бобёр Байт проверяет range()'}</span>
     </div>
     <div class="kpi">
       <span class="kpi-label">Серия дней</span>
@@ -2372,53 +2402,108 @@ function _buildBoardTips(seg, inf) {
   return [tips[0], tips[1], tips[2]];
 }
 
+function _computeBoardLineCues(seg, lines) {
+  const n = lines.length;
+  if (!n) return [0];
+  if (Array.isArray(seg?.line_cues) && seg.line_cues.length === n) {
+    let prev = 0;
+    return seg.line_cues.map((v, i) => {
+      const raw = Number(v);
+      if (i === 0) return 0;
+      const clamped = Number.isFinite(raw) ? Math.max(prev + 1, Math.min(98, raw)) : Math.round((i / n) * 100);
+      prev = clamped;
+      return clamped;
+    });
+  }
+  const speech = _segSpeechText(seg).toLowerCase();
+  const speechLen = Math.max(1, speech.length);
+  let cursor = 0;
+  const rawCues = lines.map((line, i) => {
+    if (i === 0) return 0;
+    const clean = String(line || '')
+      .replace(/\\[a-z]+/g, ' ')
+      .replace(/[{}^_]/g, ' ')
+      .trim()
+      .toLowerCase();
+    const tokens = (clean.match(/[a-zа-яё0-9]{2,}|\d+/g) || [])
+      .filter((t) => !['dfrac', 'frac', 'sqrt', 'cdot', 'text', 'left', 'right', 'imes', 'pm', 'leq', 'geq'].includes(t))
+      .slice(0, 4);
+    let found = -1;
+    for (const tok of tokens) {
+      const pos = speech.indexOf(tok, cursor);
+      if (pos >= 0 && pos < speechLen) {
+        found = pos;
+        break;
+      }
+    }
+    if (found >= 0) {
+      cursor = found + 1;
+      return Math.round((found / speechLen) * 100);
+    }
+    return Math.round((i / n) * 100);
+  });
+  let prev = 0;
+  return rawCues.map((c, i) => {
+    if (i === 0) return 0;
+    const val = Math.max(prev + 2, Math.min(96, c));
+    prev = val;
+    return val;
+  });
+}
+
 function renderLectureVisualBoard(seg, topic, stepIdx) {
   const inf = isInf(topic?.subject);
   const raw = String(seg?.formula_or_code || seg?.formula || seg?.code || '').trim();
-  let lines = raw ? raw.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0).slice(0, 6) : [];
+  let lines = raw ? raw.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0).slice(0, 10) : [];
   if (!lines.length) {
     lines = _segSpeechText(seg)
       .split(/(?<=[.!?])\s+/)
       .filter(Boolean)
-      .slice(0, 3);
+      .slice(0, 4);
   }
-  const focusIdx = lines.length ? Math.min(lines.length - 1, Math.floor((stepIdx / 3) * lines.length)) : 0;
-  const tips = _buildBoardTips(seg, inf);
-  const miniSvg = _renderBoardMiniDiagram(seg, topic, inf);
+  const focusIdx = lines.length ? Math.max(0, Math.min(lines.length - 1, Number(stepIdx) || 0)) : 0;
+  const baseTips = _buildBoardTips(seg, inf);
+  const tips = Array.from({ length: Math.max(lines.length, 3) }, (_, i) => baseTips[i % baseTips.length]);
+  const cues = _computeBoardLineCues(seg, lines);
+  const diagHTML = renderBoardVisualDiagram(seg, topic, focusIdx);
+  const miniSvg = diagHTML ? '' : _renderBoardMiniDiagram(seg, topic, inf);
 
   return `
-    <div class="visual-board ${inf ? 'inf' : ''}" id="lecture-visual-board" data-step="${stepIdx}" data-focus="${focusIdx}" data-tips="${esc(JSON.stringify(tips))}">
+    <div class="visual-board ${inf ? 'inf' : ''}" id="lecture-visual-board" data-step="${focusIdx}" data-focus="${focusIdx}" data-cues="${esc(JSON.stringify(cues))}" data-tips="${esc(JSON.stringify(tips))}">
       <div class="vb-head">
-        <span class="vb-badge">${inf ? 'Трассировка и код' : 'Ключевая формула'}</span>
+        <span class="vb-badge">${inf ? 'Трассировка и код' : 'Пошаговый разбор'}</span>
         ${miniSvg}
       </div>
 
-      <div class="vb-stage">
-        <div class="vb-arrow-col" aria-hidden="true">
-          <div class="vb-arrow-wrap">
-            <svg viewBox="0 0 44 36" class="vb-arrow-svg">
-              <path d="M2 18 H32" stroke="#C5F467" stroke-width="4" stroke-linecap="round"/>
-              <path d="M24 9 L36 18 L24 27" fill="none" stroke="#C5F467" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+      <div class="vb-workspace ${diagHTML ? '' : 'no-diag'}">
+        <div class="vb-stage">
+          <div class="vb-arrow-col" aria-hidden="true">
+            <div class="vb-arrow-wrap">
+              <svg viewBox="0 0 44 36" class="vb-arrow-svg">
+                <path d="M2 18 H32" stroke="#C5F467" stroke-width="4" stroke-linecap="round"/>
+                <path d="M24 9 L36 18 L24 27" fill="none" stroke="#C5F467" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="vb-lines ${inf ? 'mono' : ''}">
+            ${lines.map((line, i) => `
+              <div class="vb-line ${i === focusIdx ? 'is-focus' : i < focusIdx ? 'is-done' : ''}" data-vb-line="${i}">
+                ${inf ? `<span class="vb-ln">${i + 1}</span><code>${_highlightCodeLine(line)}</code>` : `<span class="vb-expr">${typeof window !== 'undefined' && window.katex ? renderMathHTML(line, { auto: true }) : _highlightMathLine(line)}</span>`}
+              </div>
+            `).join('')}
           </div>
         </div>
-
-        <div class="vb-lines ${inf ? 'mono' : ''}">
-          ${lines.map((line, i) => `
-            <div class="vb-line ${i === focusIdx ? 'is-focus' : i < focusIdx ? 'is-done' : ''}" data-vb-line="${i}">
-              ${inf ? `<span class="vb-ln">${i + 1}</span><code>${_highlightCodeLine(line)}</code>` : `<span class="vb-expr">${typeof window !== 'undefined' && window.katex ? renderMathHTML(line, { auto: true }) : _highlightMathLine(line)}</span>`}
-            </div>
-          `).join('')}
-        </div>
+        ${diagHTML ? `<div class="vb-diagram-slot" id="vb-diagram-slot">${diagHTML}</div>` : ''}
       </div>
 
       <div class="vb-footer">
         <div class="vb-callout">
           <span class="vb-callout-dot"></span>
-          <span id="vb-callout-text">${esc(tips[stepIdx] || tips[0])}</span>
+          <span id="vb-callout-text">${esc(tips[focusIdx % tips.length] || tips[0])}</span>
         </div>
-        <div class="vb-steps" role="group" aria-label="Акцент на элементе">
-          ${[0, 1, 2].map((s) => `<button type="button" class="vb-step-dot ${s === stepIdx ? 'on' : ''}" data-vb-step="${s}">${s + 1}</button>`).join('')}
+        <div class="vb-steps" role="group" aria-label="Акцент на строке">
+          ${lines.map((_, s) => `<button type="button" class="vb-step-dot ${s === focusIdx ? 'on' : ''}" data-vb-step="${s}">${s + 1}</button>`).join('')}
         </div>
       </div>
     </div>`;
@@ -2465,7 +2550,7 @@ function renderLecturePlayerView() {
   const tl = getLectureTimeline();
   const speechText = _segSpeechText(seg);
   const activeCue = _getActiveSubtitleCue(seg, tl.segPct);
-  const stepIdx = Math.max(0, Math.min(2, Number(state.lectureBoardStep) || 0));
+  const stepIdx = Math.max(0, Number(state.lectureBoardStep) || 0);
 
   const isFs = Boolean(document.fullscreenElement);
   const statusLabel = state.lectureLoadingAudio
@@ -2491,9 +2576,18 @@ function renderLecturePlayerView() {
 
     <section class="stage-card cinema ${inf ? 'inf' : ''}" id="lecture-stage">
       <div class="stage-top">
-        <div class="stage-meta">
-          <b>${esc(topic.title)}</b>
-          <span>Блок ${idx + 1} из ${segs.length} · ${esc(seg.title || topic.title)}</span>
+        <div class="stage-top-left">
+          <div class="cinema-mascot-pip">
+            <div id="stage-mascot-slot">${mascotSVG(kind, state.mascotState, 46)}</div>
+            <div class="cinema-mascot-pip-meta">
+              <b>${esc(mascot.shortName || mascot.name)}</b>
+              <span id="stage-eq" class="speech-eq ${state.speaking ? 'on' : ''}"><i></i><i></i><i></i><i></i></span>
+            </div>
+          </div>
+          <div class="stage-meta">
+            <b>${esc(topic.title)}</b>
+            <span>Блок ${idx + 1} из ${segs.length} · ${esc(seg.title || topic.title)}</span>
+          </div>
         </div>
         <div class="stage-controls">
           <span class="lec-status-pill" id="lec-status-pill">${esc(statusLabel)}</span>
@@ -2505,14 +2599,6 @@ function renderLecturePlayerView() {
       </div>
 
       <div class="cinema-body">
-        <div class="cinema-mascot-col">
-          <div id="stage-mascot-slot">${mascotSVG(kind, state.mascotState, 120)}</div>
-          <div class="cinema-mascot-name">
-            <b>${esc(mascot.name)}</b>
-            <span id="stage-eq" class="speech-eq ${state.speaking ? 'on' : ''}"><i></i><i></i><i></i><i></i></span>
-          </div>
-        </div>
-
         <div class="cinema-content-col">
           ${renderLectureVisualBoard(seg, topic, stepIdx)}
         </div>
@@ -2603,7 +2689,7 @@ function renderLecturePlayerView() {
     ${state.qaOpen ? `
       <section class="qa-drawer" id="qa-drawer">
         <div class="qa-drawer-head">
-          <h3>✋ Пауза! Задай вопрос ${esc(mascot.name)}</h3>
+          <h3>✋ Пауза! Задай вопрос ${inf ? 'Бобру Байту' : 'Коту Пифагору'}</h3>
           <button type="button" class="btn btn-teal btn-sm" data-close-qa>Понятно, продолжаем ▶</button>
         </div>
         <div class="qa-quick">
@@ -2615,7 +2701,7 @@ function renderLecturePlayerView() {
           `).join('')}
         </div>
         ${state.qaLoading ? `<div class="qa-answer">Думаю над объяснением…</div>` : ''}
-        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${esc(state.qaAnswer)} <div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-speak-qa>🔊 Прослушать ответ</button></div></div>` : ''}
+        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${fmtMd(state.qaAnswer)} <div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-speak-qa>🔊 Прослушать ответ</button></div></div>` : ''}
         <form id="qa-free-form" class="qa-input-row">
           <input name="question" id="qa-question-input" type="text" required placeholder="Свой вопрос по этому блоку лекции…">
           <button type="button" id="btn-qa-voice" class="btn btn-ghost btn-sm mic-btn ${state.qaListening ? 'recording' : ''}" data-qa-voice title="Задать вопрос голосом (STT)">${state.qaListening ? '🔴 Слушаю…' : '🎙️ Голос'}</button>
@@ -2628,8 +2714,12 @@ function renderLecturePlayerView() {
 
     ${check ? `
       <section class="check-box">
-        <h4>Проверь себя</h4>
-        <p style="font-size:.9rem;margin-bottom:10px">${esc(check.q || check.question || check.prompt)}</p>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+          <h4 style="margin:0">Проверь себя</h4>
+          ${(check.step_hint || check.hint || check.explanation) ? `<button type="button" class="btn btn-soft btn-sm" data-seg-hint-toggle>${state.segHintOpen[seg.id] ? 'Скрыть подсказку' : '💡 Подсказка'}</button>` : ''}
+        </div>
+        <p style="font-size:.9rem;margin-bottom:10px">${fmtMd(check.q || check.question || check.prompt)}</p>
+        ${state.segHintOpen[seg.id] && (check.step_hint || check.hint || check.explanation) ? `<div class="hint-box" style="margin-bottom:10px"><b>Подсказка:</b> ${fmtMd(check.step_hint || check.hint || check.explanation)}</div>` : ''}
         ${Array.isArray(check.options) && check.options.length ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${check.options.map((opt, oi) => `
@@ -2642,7 +2732,12 @@ function renderLecturePlayerView() {
             <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
           </form>
         `}
-        ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${esc(state.segCheckResult.msg)}</div>` : ''}
+        ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${fmtMd(state.segCheckResult.msg)}</div>` : ''}
+        <div class="signal-row">
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="fast">🐢 Слишком быстро</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="step">🔍 Не понимаю переход</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="simpler">💡 Объясни проще</button>
+        </div>
       </section>
     ` : ''}
 
@@ -2768,7 +2863,7 @@ function renderLecturePlayerView() {
     ` : infVisualKind === 'robot' ? `
       <section class="widget-box">
         <div class="card-head">
-          <h3 class="card-title">🤖 Пошаговый исполнитель Робот (ОГЭ №15.1)</h3>
+          <h3 class="card-title">🤖 Пошаговый исполнитель Робот (ОГЭ №15 (Робот))</h3>
           <span class="chip chip-lime">0 ₽ · без сервера</span>
         </div>
         <div class="widget-grid">
@@ -3231,7 +3326,7 @@ function renderExamsTab() {
               const correct = Number(h.correct_count ?? 0);
               const pct = total ? Math.round((correct / total) * 100) : 0;
               const scoreText = isOge
-                ? `Оценка ${esc(h.grade_oge ?? '—')} (${pct}%)`
+                ? (h.grade_oge != null ? `Оценка ${esc(h.grade_oge)} (${pct}%)` : `${pct}% верных (тренировка)`)
                 : `${esc(h.scaled_score ?? 0)}/100`;
               const scoreSub = isOge ? '' : `<div class="xs muted">перв.: ${esc(h.primary_score ?? correct)}</div>`;
               const weaks = Array.isArray(h.weak_topics) ? h.weak_topics : [];
@@ -3329,7 +3424,7 @@ function renderExamResultView() {
   const total = Number(res.total ?? (res.items?.length || 10));
   const correct = Number(res.correct_count ?? 0);
   const pct = total ? Math.round((correct / total) * 100) : 0;
-  const good = isOge ? Number(res.grade_oge || 0) >= 4 : Number(res.scaled_score || 0) >= 60;
+  const good = isOge ? (res.grade_oge != null ? Number(res.grade_oge) >= 4 : pct >= 70) : Number(res.scaled_score || 0) >= 60;
   const weakTopics = Array.isArray(res.weak_topics) ? res.weak_topics : [];
   const items = Array.isArray(res.items) ? res.items : [];
 
@@ -3342,8 +3437,8 @@ function renderExamResultView() {
 
     <div class="exam-result-hero">
       <div class="exam-score-badge">
-        <div class="exam-score-num">${isOge ? `Оценка ${esc(res.grade_oge ?? '—')}` : `${esc(res.scaled_score ?? 0)}<small style="font-size:.5em;opacity:.75">/100</small>`}</div>
-        <div class="exam-score-sub">${isOge ? `${pct}% выполнено` : `Первичный балл: ${esc(res.primary_score ?? correct)}`}</div>
+        <div class="exam-score-num">${isOge ? (res.grade_oge != null ? `Оценка ${esc(res.grade_oge)}` : `${pct}%`) : `${esc(res.scaled_score ?? 0)}<small style="font-size:.5em;opacity:.75">/100</small>`}</div>
+        <div class="exam-score-sub">${isOge ? (res.grade_oge != null ? `${pct}% выполнено` : `Тренировка ОГЭ (${correct} из ${total})`) : `Первичный балл: ${esc(res.primary_score ?? correct)}`}</div>
       </div>
       ${mascotSVG(mascotKind, good ? 'happy' : 'strict', 78)}
       <div style="flex:1;min-width:220px">
@@ -3601,16 +3696,22 @@ function renderTutorTab() {
         <span class="xs muted">Перед отправкой ФИО/email/телефоны обезличиваются (152-ФЗ).</span>
       </div>
     </form>
-    ${state.part2Result ? `
-      <div class="attempt-box ${state.part2Result.blocked_cheatsheet ? 'bad' : state.part2Result.score >= state.part2Result.max_points ? 'ok' : ''}" style="margin-top:12px">
+    ${state.part2Result ? (() => {
+      const p2 = state.part2Result;
+      const isUnavailable = p2.verification_status === 'unavailable' || p2.score === null || p2.score === undefined;
+      return `
+      <div class="attempt-box ${p2.blocked_cheatsheet ? 'bad' : isUnavailable ? '' : p2.score >= p2.max_points ? 'ok' : ''}" style="margin-top:12px">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
-          <span class="chip ${state.part2Result.score >= state.part2Result.max_points ? 'chip-teal' : state.part2Result.score > 0 ? 'chip-amber' : 'chip-coral'}">Балл: ${state.part2Result.score} / ${state.part2Result.max_points}</span>
-          <b>${esc(state.part2Result.verdict || '')}</b>
-          ${state.part2Result.free_demo ? '<span class="chip chip-blue">Демо-проверка</span>' : ''}
+          ${isUnavailable
+            ? `<span class="chip chip-amber">⏳ ИИ-проверка временно недоступна (квота не списана)</span>`
+            : `<span class="chip ${p2.score >= p2.max_points ? 'chip-teal' : p2.score > 0 ? 'chip-amber' : 'chip-coral'}">Балл: ${p2.score} / ${p2.max_points}</span>`}
+          <b>${esc(p2.verdict || (isUnavailable ? 'Проверка правильности временно недоступна' : ''))}</b>
+          ${p2.free_demo ? '<span class="chip chip-blue">Демо-проверка</span>' : ''}
         </div>
-        <div class="small" style="white-space:pre-line">${fmtMd(state.part2Result.criteria_md || '')}</div>
-      </div>
-    ` : ''}
+        <div class="small" style="white-space:pre-line">${fmtMd(p2.criteria_md || '')}</div>
+        ${isUnavailable ? `<button type="button" class="btn btn-soft btn-sm" style="margin-top:8px" data-part2-retry>↻ Проверить позже</button>` : ''}
+      </div>`;
+    })() : ''}
   </section>`;
 }
 
@@ -3619,6 +3720,8 @@ function renderProgressTab() {
   const st = d.stats || {};
   const math = Number(st.predicted_scores?.math ?? 0);
   const inf = Number(st.predicted_scores?.inf ?? 0);
+  const mathUntested = Boolean(st.predicted_untested?.math) && math === 0;
+  const infUntested = Boolean(st.predicted_untested?.inf) && inf === 0;
   const accuracy = Number(st.accuracy_pct ?? 0);
   const solved = Number(st.solved_total ?? 0);
   const topics = d.topics_progress || [];
@@ -3631,8 +3734,8 @@ function renderProgressTab() {
 
   return `
   <div class="kpi-grid">
-    <div class="kpi"><span class="kpi-label">Прогноз · Математика</span><span class="kpi-val blue">${math}</span><span class="kpi-sub">из 100 баллов</span></div>
-    <div class="kpi"><span class="kpi-label">Прогноз · Информатика</span><span class="kpi-val violet">${inf}</span><span class="kpi-sub">из 100 баллов</span></div>
+    <div class="kpi"><span class="kpi-label">Прогноз · Математика</span><span class="kpi-val blue">${mathUntested ? '—' : math}</span><span class="kpi-sub">${mathUntested ? 'Ещё не проверено — пройди диагностику' : 'из 100 баллов'}</span></div>
+    <div class="kpi"><span class="kpi-label">Прогноз · Информатика</span><span class="kpi-val violet">${infUntested ? '—' : inf}</span><span class="kpi-sub">${infUntested ? 'Ещё не проверено — пройди диагностику' : 'из 100 баллов'}</span></div>
     <div class="kpi"><span class="kpi-label">Точность</span><span class="kpi-val teal">${Math.round(accuracy)}%</span><span class="kpi-sub">верных попыток</span></div>
     <div class="kpi"><span class="kpi-label">Решено задач</span><span class="kpi-val">${solved}</span><span class="kpi-sub">в банке и контрольных</span></div>
   </div>
@@ -5843,10 +5946,56 @@ document.addEventListener('click', async (e) => {
     return;
   }
   const vbStepBtn = target.closest('[data-vb-step]');
-  if (vbStepBtn) {
-    const step = Number(vbStepBtn.getAttribute('data-vb-step')) || 0;
+  const vbLineBtn = target.closest('[data-vb-line]');
+  if (vbStepBtn || vbLineBtn) {
+    const step = Number((vbStepBtn || vbLineBtn).getAttribute(vbStepBtn ? 'data-vb-step' : 'data-vb-line')) || 0;
     state.lectureBoardStep = step;
     updateBoardStepDOM(step);
+    const board = document.getElementById('lecture-visual-board');
+    let cues = [];
+    try { cues = board?.dataset?.cues ? JSON.parse(board.dataset.cues) : []; } catch { cues = []; }
+    const pct = Number(cues[step] ?? 0);
+    if (currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0.5) {
+      currentAudio.currentTime = Math.min(currentAudio.duration - 0.1, Math.max(0, (pct / 100) * currentAudio.duration));
+      updateLectureProgressDOM();
+    } else if (state.activeTopic) {
+      const tl = getLectureTimeline();
+      state.lecturePausedAt = Math.max(0, (pct / 100) * tl.segDur);
+    }
+    return;
+  }
+  if (target.closest('[data-seg-hint-toggle]') && state.activeTopic) {
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    if (seg) {
+      state.segHintOpen[seg.id] = !state.segHintOpen[seg.id];
+      render();
+    }
+    return;
+  }
+  const segSig = target.closest('[data-seg-signal]');
+  if (segSig && state.activeTopic) {
+    const sig = segSig.getAttribute('data-seg-signal');
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    const altSimpler = seg?.alt?.simpler || seg?.alt_simpler || 'Разбей задачу на маленькие шаги и проверь знак на каждом.';
+    const altExample = seg?.alt?.example || seg?.alt_example || 'Подставь простой числовой пример и проследи каждое действие.';
+    api('/api/events', {
+      method: 'POST',
+      body: { event: 'lecture_signal', path: `/app/lectures/${state.activeTopic.id}`, meta: { signal: sig, topic_id: state.activeTopic.id, seg_id: seg?.id || '' } }
+    }).catch(() => {});
+    if (sig === 'fast') {
+      const sp = _setLectureSpeed(state.lectureSpeed - 0.1);
+      toast(`Скорость снижена до ${_fmtSpeed(sp)}`, 'info');
+    } else if (sig === 'step') {
+      state.qaOpen = true;
+      state.qaAnswer = altExample;
+      state.mascotState = 'thinking';
+      render();
+    } else if (sig === 'simpler') {
+      state.qaOpen = true;
+      state.qaAnswer = altSimpler;
+      state.mascotState = 'happy';
+      render();
+    }
     return;
   }
   if (target.closest('[data-lec-mute]')) {
@@ -6003,7 +6152,14 @@ document.addEventListener('click', async (e) => {
     const chk = seg.check || seg.mini_check;
     const correct = chk.answer ?? chk.correct_index ?? chk.a;
     const ok = String(oi) === String(correct) || String(chk.options[oi]) === String(correct);
-    state.segCheckResult = { ok, msg: ok ? `Верно! ${chk.explanation || ''}` : `Пока не точно. ${chk.explanation || 'Попробуй другой вариант!'}` };
+    const att = (state.segCheckAttempts[seg.id] || 0) + 1;
+    state.segCheckAttempts[seg.id] = att;
+    const msg = ok
+      ? `✅ Верно! ${chk.explanation || chk.hint || ''}`
+      : att === 1
+        ? `Пока неверно. 💡 Шаг: ${chk.step_hint || chk.hint || chk.explanation || 'Проверь знак и промежуточное вычисление на доске.'}`
+        : `Пока неверно. Разбор: ${chk.explanation || chk.hint || chk.step_hint || 'Сверь каждое действие с формулой на доске выше.'}`;
+    state.segCheckResult = { ok, msg };
     state.mascotState = ok ? 'happy' : 'strict';
     if (ok) fireConfetti();
     render();
@@ -6232,6 +6388,11 @@ document.addEventListener('click', async (e) => {
     const val = ta?.value || '';
     if (ta) ta.value = '';
     await sendTutorMessage(val);
+    return;
+  }
+  if (target.closest('[data-part2-retry]')) {
+    const p2Form = document.getElementById('part2-form');
+    if (p2Form && typeof p2Form.requestSubmit === 'function') p2Form.requestSubmit();
     return;
   }
 
@@ -6763,9 +6924,16 @@ document.addEventListener('submit', async (e) => {
     const ans = String(new FormData(form).get('ans') || '').trim();
     const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
     const chk = seg.check || seg.mini_check;
-    const expected = String(chk.answer ?? '').trim().toLowerCase().replace(',', '.');
-    const ok = ans.toLowerCase().replace(',', '.') === expected;
-    state.segCheckResult = { ok, msg: ok ? `Верно! ${chk.explanation || ''}` : `Пока неверно. ${chk.explanation || ''}` };
+    const evalRes = checkTypedAnswer(ans, chk.answer ?? '', chk.answer_type);
+    const ok = Boolean(evalRes?.ok);
+    const att = (state.segCheckAttempts[seg.id] || 0) + 1;
+    state.segCheckAttempts[seg.id] = att;
+    const msg = ok
+      ? `✅ Верно! ${chk.explanation || chk.hint || ''}`
+      : att === 1
+        ? `Пока неверно.${evalRes?.formatHint ? ' ' + evalRes.formatHint : ''} 💡 Шаг: ${chk.step_hint || chk.hint || chk.explanation || 'Проверь знак и промежуточное вычисление на доске.'}`
+        : `Пока неверно. Разбор: ${chk.explanation || chk.hint || chk.step_hint || 'Сверь каждое действие с формулой на доске выше.'}`;
+    state.segCheckResult = { ok, msg };
     state.mascotState = ok ? 'happy' : 'strict';
     if (ok) fireConfetti();
     render();
@@ -6800,7 +6968,7 @@ document.addEventListener('submit', async (e) => {
     try {
       const res = await api(`/api/tasks/${encodeURIComponent(tid)}/attempt`, {
         method: 'POST',
-        body: { answer: ans }
+        body: { answer: ans, used_hints: (state.bankHints[tid] || []).length }
       });
       const ok = Boolean(res.is_correct ?? res.correct ?? res.ok);
       state.bankAttempts[tid] = {
@@ -6993,25 +7161,27 @@ document.addEventListener('submit', async (e) => {
     state.obLoading = true;
     render();
     try {
+      const cleanTarget = state.obExamType === 'oge'
+        ? Math.min(5, Math.max(3, Number(state.obTarget) || 4))
+        : Math.min(100, Math.max(40, Number(state.obTarget) || 80));
       const prefRes = await api('/api/route/preferences', {
         method: 'PATCH',
         body: {
           onboarding_done: true,
           exam_type: state.obExamType,
           subjects: state.obSubjects,
-          target_score: Number(state.obTarget || 80),
+          target_score: cleanTarget,
           exam_date: state.obExamDate || null,
           intensity: state.obIntensity,
           enabled: true,
         },
       });
       if (prefRes.user) state.user = prefRes.user;
-      const diagTarget = Math.min(100, Math.max(30, Number(state.obTarget) <= 5 ? Number(state.obTarget) * 18 : Number(state.obTarget || 80)));
       const dRes = await api('/api/diagnostic/submit', {
         method: 'POST',
         body: {
           exam_type: state.obExamType,
-          target_score: diagTarget,
+          target_score: cleanTarget,
           hours_per_week: state.obIntensity === 'intense' ? 8 : (state.obIntensity === 'light' ? 3 : 5),
           answers,
         },

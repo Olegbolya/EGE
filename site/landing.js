@@ -193,7 +193,7 @@ math:[
 {q:'Решите уравнение x\u00B2 = 16.',opts:['x = 4','x = \u22124 и 4','x = 8','x = 16'],a:1,topic:'Уравнения',expl:'Уравнение имеет два корня: −4 и 4.'}],
 math_oge:[
 {q:'Решите уравнение 2x \u2212 6 = 0.',opts:['x = 3','x = \u22123','x = 6','x = 0'],a:0,topic:'Уравнения',expl:'Переносим −6 вправо: 2x = 6, откуда x = 3.'},
-{q:'Вычислите: 2\u2075 \u22F7 2\u00B2.',opts:['4','6','8','16'],a:2,topic:'Степени и корни',expl:'При делении показатели вычитаются: 2\u2075\u207B\u00B2 = 2\u00B3 = 8.'},
+{q:'Вычислите: 2\u2075 \u00F7 2\u00B2.',opts:['4','6','8','16'],a:2,topic:'Степени и корни',expl:'При делении показатели вычитаются: 2\u2075\u207B\u00B2 = 2\u00B3 = 8.'},
 {q:'Катеты прямоугольного треугольника 3 и 4. Гипотенуза?',opts:['5','6','7','12'],a:0,topic:'Геометрия',expl:'По теореме Пифагора: \u221A(3\u00B2 + 4\u00B2) = \u221A25 = 5.'},
 {q:'Сколько составляет 15% от 200?',opts:['15','30','45','20'],a:1,topic:'Практические задачи',expl:'200 \u00B7 0,15 = 30.'},
 {q:'Решите уравнение x\u00B2 = 16.',opts:['x = 4','x = \u22124 и 4','x = 8','x = 16'],a:1,topic:'Уравнения',expl:'Уравнение имеет два корня: −4 и 4.'}],
@@ -1301,10 +1301,23 @@ on(root,'click','[data-submit]',function(e,btn){
  }
  btn.classList.add('loading');btn.disabled=true;
  if(cur==='recover'){
-  setTimeout(function(){
+  var recEmail=get('email');
+  fetch('/api/leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'support',email:recEmail,topic:'password_reset',message:'Запрос восстановления пароля с главной страницы'})})
+  .then(function(r){return r.json().catch(function(){return {}}).then(function(d){return {ok:r.ok,data:d}})})
+  .then(function(res){
    btn.classList.remove('loading');btn.disabled=false;
-   root.innerHTML='<div class="auth-done">'+icon('mail')+'<h3>Письмо отправлено</h3><p>Если аккаунт <b>'+esc(get('email'))+'</b> существует, мы подскажем, как восстановить доступ.</p><button type="button" class="btn btn-ghost" data-mode="login">Вернуться ко входу</button></div>';
-  },400);
+   if(!res.ok){
+    var rmsg=(res.data&&(res.data.detail||res.data.error))||'Не удалось отправить заявку. Попробуй позже.';
+    toast('error',typeof rmsg==='string'?rmsg:'Ошибка отправки заявки');
+    return;
+   }
+   var tn=(res.data&&res.data.ticket_number)||'—';
+   root.innerHTML='<div class="auth-done">'+icon('mail')+'<h3>Заявка #'+esc(tn)+' принята</h3><p>Ответим на <b>'+esc(recEmail)+'</b> в рабочие часы 9:00–21:00 мск и поможем восстановить доступ.</p><button type="button" class="btn btn-ghost" data-mode="login">Вернуться ко входу</button></div>';
+  })
+  .catch(function(){
+   btn.classList.remove('loading');btn.disabled=false;
+   toast('error','Сервер временно недоступен. Попробуй повторить запрос позже.');
+  });
   return;
  }
  var ep=cur==='register'?'/api/auth/register':'/api/auth/login';
@@ -1846,7 +1859,16 @@ on(root,'click','[data-save-diag-to-app]',function(){
   var examCode=st.sel.exam==='ОГЭ'?'oge':'ege';
   var subjList=st.sel.subj==='math'?['math']:st.sel.subj==='inf'?['inf']:['math','inf'];
   var targetNum=parseInt(String(st.sel.goal||'').replace(/[^0-9]/g,''),10)||(examCode==='oge'?4:80);
-  var draft={exam_type:examCode,grade:gradeNum,subjects:subjList,target:targetNum,minutes:parseInt(st.sel.time,10)||30,ts:Date.now()};
+  var scorePct=undefined,weakTopics=[];
+  if(st.quiz&&Array.isArray(st.quiz.list)&&st.quiz.list.length){
+   var cCnt=0;
+   st.quiz.list.forEach(function(qq,qi){
+    if(st.quiz.answers[qi]===qq.a){cCnt++}
+    else if(qq.topic&&weakTopics.indexOf(qq.topic)<0){weakTopics.push(qq.topic)}
+   });
+   scorePct=Math.round(cCnt/st.quiz.list.length*100);
+  }
+  var draft={exam_type:examCode,grade:gradeNum,subjects:subjList,target:targetNum,minutes:parseInt(st.sel.time,10)||30,score_pct:scorePct,weak_topics:weakTopics,ts:Date.now()};
   localStorage.setItem('bsp_diag_draft',JSON.stringify(draft));
  }catch(e){}
  location.href='/app/?mode=register&from=diag';

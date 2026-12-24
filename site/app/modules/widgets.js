@@ -56,28 +56,35 @@ export function renderGeometrySVG(aRaw, bRaw, kRaw) {
   const triW = b * scale;
   const triH = a * scale;
   const x0 = 36, y0 = 198;
-  const svg = `<svg viewBox="0 0 380 236" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Треугольник Пифагора и масштаб">
+  const sinA = a / c;
+  const cosA = b / c;
+  const tgA = a / b;
+  const svg = `<svg viewBox="0 0 380 236" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Треугольник Пифагора и тригонометрия угла A">
     <polygon points="${x0},${y0} ${(x0 + triW).toFixed(1)},${y0} ${x0},${(y0 - triH).toFixed(1)}" fill="rgba(49,92,255,.22)" stroke="#7EA4FF" stroke-width="2.6" stroke-linejoin="round"/>
     <rect x="${x0}" y="${y0 - 12}" width="12" height="12" fill="none" stroke="#C5F467" stroke-width="2"/>
-    <text x="${x0 - 12}" y="${(y0 - triH / 2).toFixed(1)}" text-anchor="end" font-size="12" font-weight="800" fill="#C5F467">a=${a}</text>
-    <text x="${(x0 + triW / 2).toFixed(1)}" y="${y0 + 18}" text-anchor="middle" font-size="12" font-weight="800" fill="#C5F467">b=${b}</text>
-    <text x="${(x0 + triW / 2 + 16).toFixed(1)}" y="${(y0 - triH / 2 - 4).toFixed(1)}" font-size="12" font-weight="800" fill="#FF9E64">c=${c % 1 === 0 ? c : c.toFixed(2)}</text>
+    <path d="M ${(x0 + triW - 22).toFixed(1)} ${y0} A 22 22 0 0 0 ${(x0 + triW - 22 * (b / c)).toFixed(1)} ${(y0 - 22 * (a / c)).toFixed(1)}" fill="rgba(255,180,92,.25)" stroke="#FFB45C" stroke-width="2.4"/>
+    <text x="${(x0 + triW - 34).toFixed(1)}" y="${y0 - 6}" font-size="11" font-weight="800" fill="#FFB45C">∠A</text>
+    <text x="${x0 - 10}" y="${(y0 - triH / 2 - 4).toFixed(1)}" text-anchor="end" font-size="11.5" font-weight="800" fill="#FF8585">a=${a}</text>
+    <text x="${x0 - 10}" y="${(y0 - triH / 2 + 10).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="700" fill="#FFA8A8">против.</text>
+    <text x="${(x0 + triW / 2).toFixed(1)}" y="${y0 + 16}" text-anchor="middle" font-size="11.5" font-weight="800" fill="#4DE2B3">b=${b} (прилеж.)</text>
+    <text x="${(x0 + triW / 2 + 14).toFixed(1)}" y="${(y0 - triH / 2 - 4).toFixed(1)}" font-size="11.5" font-weight="800" fill="#C5F467">c=${c % 1 === 0 ? c : c.toFixed(2)}</text>
 
-    <rect x="218" y="28" width="144" height="176" rx="14" fill="rgba(255,255,255,.045)" stroke="rgba(255,255,255,.12)"/>
-    <text x="290" y="54" text-anchor="middle" font-size="11" font-weight="800" fill="#9AA3CE">МАСШТАБ k = ${k}</text>
-    <text x="234" y="88" font-size="12" font-weight="700" fill="#E9ECFF">Длина</text>
-    <text x="346" y="88" text-anchor="end" font-size="13" font-weight="800" fill="#7EA4FF">×${k}</text>
-    <rect x="234" y="96" width="${Math.min(112, 18 * k)}" height="8" rx="4" fill="#7EA4FF"/>
-    <text x="234" y="130" font-size="12" font-weight="700" fill="#E9ECFF">Площадь (k²)</text>
-    <text x="346" y="130" text-anchor="end" font-size="13" font-weight="800" fill="#12B886">×${k * k}</text>
-    <rect x="234" y="138" width="${Math.min(112, 10 + 3 * k * k)}" height="8" rx="4" fill="#12B886"/>
-    <text x="234" y="172" font-size="12" font-weight="700" fill="#E9ECFF">Объём (k³)</text>
-    <text x="346" y="172" text-anchor="end" font-size="13" font-weight="800" fill="#C5F467">×${k * k * k}</text>
-    <rect x="234" y="180" width="${Math.min(112, 8 + k * k * k * 0.9)}" height="8" rx="4" fill="#C5F467"/>
+    <rect x="218" y="20" width="146" height="196" rx="14" fill="rgba(255,255,255,.045)" stroke="rgba(255,255,255,.12)"/>
+    <text x="291" y="42" text-anchor="middle" font-size="10.5" font-weight="800" fill="#FFB45C">УГОЛ ∠A И МАСШТАБ k=${k}</text>
+    <text x="232" y="66" font-size="11.5" font-weight="700" fill="#E9ECFF">sin A = a/c = <tspan fill="#FF8585">${sinA.toFixed(2)}</tspan></text>
+    <text x="232" y="86" font-size="11.5" font-weight="700" fill="#E9ECFF">cos A = b/c = <tspan fill="#4DE2B3">${cosA.toFixed(2)}</tspan></text>
+    <text x="232" y="106" font-size="11.5" font-weight="700" fill="#E9ECFF">tg A = a/b = <tspan fill="#C5F467">${tgA.toFixed(2)}</tspan></text>
+    <line x1="230" y1="118" x2="352" y2="118" stroke="rgba(255,255,255,.12)"/>
+    <text x="232" y="140" font-size="11" font-weight="700" fill="#E9ECFF">Площадь (k²)</text>
+    <text x="350" y="140" text-anchor="end" font-size="12" font-weight="800" fill="#12B886">×${k * k}</text>
+    <rect x="232" y="148" width="${Math.min(118, 10 + 3 * k * k)}" height="7" rx="3.5" fill="#12B886"/>
+    <text x="232" y="176" font-size="11" font-weight="700" fill="#E9ECFF">Объём (k³)</text>
+    <text x="350" y="176" text-anchor="end" font-size="12" font-weight="800" fill="#C5F467">×${k * k * k}</text>
+    <rect x="232" y="184" width="${Math.min(118, 8 + k * k * k * 0.9)}" height="7" rx="3.5" fill="#C5F467"/>
   </svg>`;
   return {
     svg,
-    info: `c = √(${a}² + ${b}²) = ${c % 1 === 0 ? c : c.toFixed(2)} · S = ${area % 1 === 0 ? area : area.toFixed(1)} · при k=${k}: S ×${k * k}, V ×${k * k * k}`
+    info: `c = ${c % 1 === 0 ? c : c.toFixed(2)} · sin A = ${sinA.toFixed(2)} · cos A = ${cosA.toFixed(2)} · tg A = ${tgA.toFixed(2)} · S = ${area % 1 === 0 ? area : area.toFixed(1)}`
   };
 }
 
@@ -598,3 +605,421 @@ export function renderRobotGridHTML(rw) {
   return `<div class="robot-grid">${cells.join('')}</div>`;
 }
 
+
+
+// =========================================================================
+// Rich Context-Aware Board Visual Diagrams (SVG + HTML tables)
+// Displayed inside the widened lecture board workspace beside step lines.
+// =========================================================================
+export function renderBoardVisualDiagram(seg, topic, focusIdx = 0) {
+  const wType = String(seg?.widget?.type || '').toLowerCase();
+  const params = seg?.widget?.params || {};
+  const tid = String(topic?.id || '').toLowerCase();
+  const txt = `${tid} ${wType} ${seg?.title || ''} ${seg?.formula_or_code || ''}`.toLowerCase();
+
+  // 1. Right triangle with angle arc, opposite / adjacent / hypotenuse & sin/cos/tg
+  if (wType === 'right_triangle_trig') {
+    const opp = Number(params.opp) || 3;
+    const adj = Number(params.adj) || 4;
+    const hyp = Number(params.hyp) || 5;
+    return `<div class="vb-diagram-card" data-vb-diagram="right_triangle_trig">
+      <div class="vb-diag-title">Прямоугольный △ABC · угол ∠A</div>
+      <svg viewBox="0 0 280 185" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Прямоугольный треугольник с прилежащим и противолежащим катетами">
+        <polygon points="48,142 222,142 48,38" fill="rgba(49,92,255,.20)" stroke="#7EA4FF" stroke-width="2.5" stroke-linejoin="round"/>
+        <rect x="48" y="130" width="12" height="12" fill="none" stroke="#C5F467" stroke-width="2"/>
+        <!-- Yellow arc for angle A -->
+        <path d="M 192 142 A 30 30 0 0 0 196.4 126.4" fill="rgba(255,180,92,.32)" stroke="#FFB45C" stroke-width="2.6"/>
+        <text x="176" y="135" font-size="11" font-weight="800" fill="#FFB45C">∠A</text>
+        <!-- Highlighted opposite leg BC -->
+        <line x1="48" y1="38" x2="48" y2="142" stroke="#FF6B6B" stroke-width="4" stroke-linecap="round"/>
+        <!-- Highlighted adjacent leg AC -->
+        <line x1="48" y1="142" x2="222" y2="142" stroke="#4DE2B3" stroke-width="4" stroke-linecap="round"/>
+        <!-- Highlighted hypotenuse AB -->
+        <line x1="48" y1="38" x2="222" y2="142" stroke="#C5F467" stroke-width="3.2" stroke-linecap="round"/>
+        <!-- Vertices -->
+        <text x="36" y="34" font-size="12" font-weight="800" fill="#fff">B</text>
+        <text x="34" y="150" font-size="12" font-weight="800" fill="#fff">C</text>
+        <text x="228" y="148" font-size="12" font-weight="800" fill="#FFB45C">A</text>
+        <!-- Side labels -->
+        <text x="42" y="88" text-anchor="end" font-size="10.5" font-weight="800" fill="#FF8585">BC = ${opp}</text>
+        <text x="42" y="102" text-anchor="end" font-size="8.5" font-weight="700" fill="#FFA8A8">против.</text>
+        <text x="135" y="159" text-anchor="middle" font-size="10.5" font-weight="800" fill="#4DE2B3">AC = ${adj} (прилеж.)</text>
+        <text x="148" y="76" font-size="10.5" font-weight="800" fill="#C5F467">AB = ${hyp} (гип.)</text>
+        <!-- Mini legend -->
+        <rect x="64" y="166" width="206" height="16" rx="5" fill="rgba(255,255,255,.06)"/>
+        <text x="167" y="177.5" text-anchor="middle" font-size="9" font-weight="700" fill="#E9ECFF">sin = ${opp}/${hyp} · cos = ${adj}/${hyp} · tg = ${opp}/${adj}</text>
+      </svg>
+    </div>`;
+  }
+
+  // 2. General / isosceles triangle angles
+  if (wType === 'triangle_angles') {
+    const isIso = Boolean(params.isosceles);
+    const isRight = Boolean(params.right);
+    if (isRight) {
+      return `<div class="vb-diagram-card" data-vb-diagram="triangle_angles">
+        <div class="vb-diag-title">Теорема Пифагора · a² + b² = c²</div>
+        <svg viewBox="0 0 260 175" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Прямоугольный треугольник Пифагора">
+          <polygon points="48,142 210,142 48,34" fill="rgba(49,92,255,.22)" stroke="#7EA4FF" stroke-width="2.5"/>
+          <rect x="48" y="128" width="14" height="14" fill="none" stroke="#C5F467" stroke-width="2"/>
+          <text x="38" y="92" text-anchor="end" font-size="11.5" font-weight="800" fill="#4DE2B3">a=${params.a || 6}</text>
+          <text x="130" y="160" text-anchor="middle" font-size="11.5" font-weight="800" fill="#4DE2B3">b=${params.b || 8}</text>
+          <text x="142" y="76" font-size="12" font-weight="800" fill="#C5F467">c=${params.c || 10}</text>
+          <text x="68" y="124" font-size="9.5" font-weight="700" fill="#C5F467">90°</text>
+        </svg>
+      </div>`;
+    }
+    const angB = Number(params.angleB) || 40;
+    const angA = Number(params.angleA) || 70;
+    return `<div class="vb-diagram-card" data-vb-diagram="triangle_angles">
+      <div class="vb-diag-title">Углы треугольника · сумма 180°</div>
+      <svg viewBox="0 0 260 175" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Треугольник с отмеченными углами">
+        <polygon points="44,145 216,145 130,30" fill="rgba(49,92,255,.22)" stroke="#7EA4FF" stroke-width="2.5" stroke-linejoin="round"/>
+        ${isIso ? '<line x1="80" y1="86" x2="94" y2="94" stroke="#C5F467" stroke-width="2.4"/><line x1="180" y1="86" x2="166" y2="94" stroke="#C5F467" stroke-width="2.4"/>' : ''}
+        <path d="M 116 49 A 24 24 0 0 0 144 49" fill="rgba(255,180,92,.28)" stroke="#FFB45C" stroke-width="2.2"/>
+        <path d="M 68 145 A 24 24 0 0 0 58 126" fill="rgba(77,226,179,.28)" stroke="#4DE2B3" stroke-width="2.2"/>
+        <path d="M 202 126 A 24 24 0 0 0 192 145" fill="rgba(77,226,179,.28)" stroke="#4DE2B3" stroke-width="2.2"/>
+        <text x="130" y="21" text-anchor="middle" font-size="11" font-weight="800" fill="#FFB45C">B (${angB}°)</text>
+        <text x="34" y="156" font-size="11" font-weight="800" fill="#4DE2B3">A (${angA}°)</text>
+        <text x="200" y="156" font-size="11" font-weight="800" fill="#4DE2B3">C (${angA}°)</text>
+        <text x="130" y="168" text-anchor="middle" font-size="9.5" font-weight="700" fill="#CFD6F8">${angA}° + ${angB}° + ${angA}° = 180°</text>
+      </svg>
+    </div>`;
+  }
+
+  // 3. Coordinate plane & quadrants circle (I, II, III, IV)
+  if (wType === 'coord_quadrants') {
+    const mode = params.mode || 'quadrants';
+    const k = Number(params.k) || 2;
+    const b = Number(params.b) || 0;
+    const cx = 135, cy = 94, R = 64;
+    let curveSvg = '';
+    if (mode === 'hyperbola') {
+      const s = k > 0 ? 1 : -1;
+      const p1 = [], p2 = [];
+      for (let i = 1; i <= 16; i++) {
+        const xv = 0.35 + i * 0.25;
+        const yv = (1.6 * Math.abs(k)) / xv;
+        const sx = cx + xv * 22;
+        const sy = cy - s * yv * 18;
+        if (sx < 252 && sy > 14 && sy < 174) p1.push(`${sx.toFixed(1)},${sy.toFixed(1)}`);
+        const sx2 = cx - xv * 22;
+        const sy2 = cy + s * yv * 18;
+        if (sx2 > 18 && sy2 > 14 && sy2 < 174) p2.push(`${sx2.toFixed(1)},${sy2.toFixed(1)}`);
+      }
+      curveSvg = `<polyline points="${p1.join(' ')}" fill="none" stroke="#C5F467" stroke-width="3" stroke-linecap="round"/>`
+        + `<polyline points="${p2.join(' ')}" fill="none" stroke="#C5F467" stroke-width="3" stroke-linecap="round"/>`;
+    } else if (mode === 'line') {
+      const x1 = -3.8, x2 = 3.8;
+      const y1 = k * x1 + b, y2 = k * x2 + b;
+      curveSvg = `<line x1="${(cx + x1 * 24).toFixed(1)}" y1="${(cy - y1 * 18).toFixed(1)}" x2="${(cx + x2 * 24).toFixed(1)}" y2="${(cy - y2 * 18).toFixed(1)}" stroke="#C5F467" stroke-width="3"/>`;
+    } else if (mode === 'parabola') {
+      const pts = [];
+      for (let xv = -2.6; xv <= 3.6; xv += 0.25) {
+        const yv = 0.5 * (xv - 1) * (xv - 1) - 1.6;
+        const sy = cy - yv * 20;
+        if (sy > 12 && sy < 176) pts.push(`${(cx + xv * 24).toFixed(1)},${sy.toFixed(1)}`);
+      }
+      curveSvg = `<polyline points="${pts.join(' ')}" fill="none" stroke="#C5F467" stroke-width="3"/>`;
+    } else if (mode === 'sqrt') {
+      const pts = [];
+      for (let xv = 0; xv <= 4.5; xv += 0.25) {
+        pts.push(`${(cx + xv * 24).toFixed(1)},${(cy - Math.sqrt(xv) * 28).toFixed(1)}`);
+      }
+      curveSvg = `<polyline points="${pts.join(' ')}" fill="none" stroke="#C5F467" stroke-width="3"/><circle cx="${cx}" cy="${cy}" r="4" fill="#FFB45C"/>`;
+    }
+    const qFill = (q) => {
+      if (mode === 'hyperbola') return (k > 0 ? (q === 1 || q === 3) : (q === 2 || q === 4)) ? 'rgba(197,244,103,.15)' : 'rgba(255,255,255,.02)';
+      if (mode === 'sqrt') return q === 1 ? 'rgba(197,244,103,.15)' : 'rgba(255,255,255,.02)';
+      return 'rgba(49,92,255,.07)';
+    };
+    return `<div class="vb-diagram-card" data-vb-diagram="coord_quadrants">
+      <div class="vb-diag-title">Координатный круг · четверти I–IV</div>
+      <svg viewBox="0 0 270 186" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Координатная плоскость с четырьмя четвертями I, II, III, IV">
+        <!-- Quadrant shading -->
+        <rect x="${cx}" y="16" width="112" height="${cy - 16}" fill="${qFill(1)}"/>
+        <rect x="23" y="16" width="${cx - 23}" height="${cy - 16}" fill="${qFill(2)}"/>
+        <rect x="23" y="${cy}" width="${cx - 23}" height="${172 - cy}" fill="${qFill(3)}"/>
+        <rect x="${cx}" y="${cy}" width="112" height="${172 - cy}" fill="${qFill(4)}"/>
+        <!-- Circle guide showing counterclockwise order -->
+        <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(126,164,255,.45)" stroke-width="1.6" stroke-dasharray="4 3"/>
+        <!-- Axes -->
+        <line x1="18" y1="${cy}" x2="256" y2="${cy}" stroke="#9AA3CE" stroke-width="1.8"/>
+        <line x1="${cx}" y1="12" x2="${cx}" y2="176" stroke="#9AA3CE" stroke-width="1.8"/>
+        <text x="252" y="${cy - 6}" font-size="11" font-weight="800" fill="#fff">x</text>
+        <text x="${cx + 7}" y="22" font-size="11" font-weight="800" fill="#fff">y</text>
+        <!-- Quadrant labels with signs -->
+        <text x="${cx + 52}" y="${cy - 44}" text-anchor="middle" font-size="13" font-weight="800" fill="#C5F467">I</text>
+        <text x="${cx + 52}" y="${cy - 30}" text-anchor="middle" font-size="9" font-weight="700" fill="#CFD6F8">(+; +)</text>
+        <text x="${cx - 52}" y="${cy - 44}" text-anchor="middle" font-size="13" font-weight="800" fill="#7EA4FF">II</text>
+        <text x="${cx - 52}" y="${cy - 30}" text-anchor="middle" font-size="9" font-weight="700" fill="#CFD6F8">(−; +)</text>
+        <text x="${cx - 52}" y="${cy + 38}" text-anchor="middle" font-size="13" font-weight="800" fill="#C5F467">III</text>
+        <text x="${cx - 52}" y="${cy + 52}" text-anchor="middle" font-size="9" font-weight="700" fill="#CFD6F8">(−; −)</text>
+        <text x="${cx + 52}" y="${cy + 38}" text-anchor="middle" font-size="13" font-weight="800" fill="#FFB45C">IV</text>
+        <text x="${cx + 52}" y="${cy + 52}" text-anchor="middle" font-size="9" font-weight="700" fill="#CFD6F8">(+; −)</text>
+        ${curveSvg}
+      </svg>
+    </div>`;
+  }
+
+  // 4. Temperature °F ⇄ °C visual thermometer
+  if (wType === 'temp_formula') {
+    const cVal = params.c ?? 10;
+    const fVal = params.f ?? 50;
+    return `<div class="vb-diagram-card" data-vb-diagram="temp_formula">
+      <div class="vb-diag-title">Шкалы температур °C ⇄ °F</div>
+      <div class="vb-temp-grid">
+        <div class="vb-temp-col">
+          <b>°C (Цельсий)</b>
+          <div><span>0°C</span><small>лёд</small></div>
+          <div class="hi"><span>${cVal}°C</span><small>пример</small></div>
+          <div><span>100°C</span><small>кипение</small></div>
+        </div>
+        <div class="vb-temp-arrows">
+          <span>→ × 9/5 + 32 →</span>
+          <span>← (F − 32) × 5/9 ←</span>
+        </div>
+        <div class="vb-temp-col">
+          <b>°F (Фаренгейт)</b>
+          <div><span>32°F</span><small>лёд</small></div>
+          <div class="hi"><span>${fVal}°F</span><small>пример</small></div>
+          <div><span>212°F</span><small>кипение</small></div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // 5. Square grid OGE №18 visual
+  if (wType === 'grid_oge_task' || wType === 'grid_area' || wType === 'rhombus_grid') {
+    const kind = params.kind || (wType === 'rhombus_grid' ? 'rhomb' : 'trap');
+    const cols = 10, rows = 7, cell = 22, ox = 20, oy = 12;
+    const px = (gx) => ox + gx * cell;
+    const py = (gy) => oy + (rows - gy) * cell;
+    const gridLines = [];
+    for (let x = 0; x <= cols; x++) gridLines.push(`<line x1="${px(x)}" y1="${py(0)}" x2="${px(x)}" y2="${py(rows)}" stroke="rgba(255,255,255,.16)" stroke-width="1"/>`);
+    for (let y = 0; y <= rows; y++) gridLines.push(`<line x1="${px(0)}" y1="${py(y)}" x2="${px(cols)}" y2="${py(y)}" stroke="rgba(255,255,255,.16)" stroke-width="1"/>`);
+    let body = '';
+    let cap = 'Клетчатая бумага 1×1';
+    if (kind === 'diag_seg') {
+      cap = 'Наклонный отрезок A(2;1) → B(5;5)';
+      body = `<line x1="${px(2)}" y1="${py(1)}" x2="${px(5)}" y2="${py(1)}" stroke="#4DE2B3" stroke-width="2.5" stroke-dasharray="4 3"/>
+        <line x1="${px(5)}" y1="${py(1)}" x2="${px(5)}" y2="${py(5)}" stroke="#FF8585" stroke-width="2.5" stroke-dasharray="4 3"/>
+        <line x1="${px(2)}" y1="${py(1)}" x2="${px(5)}" y2="${py(5)}" stroke="#C5F467" stroke-width="3.2"/>
+        <circle cx="${px(2)}" cy="${py(1)}" r="4" fill="#C5F467"/><circle cx="${px(5)}" cy="${py(5)}" r="4" fill="#C5F467"/>
+        <text x="${px(3.5)}" y="${py(1) + 14}" text-anchor="middle" font-size="10" font-weight="800" fill="#4DE2B3">Δx = 3</text>
+        <text x="${px(5) + 8}" y="${py(3) + 3}" font-size="10" font-weight="800" fill="#FF8585">Δy = 4</text>
+        <text x="${px(2.6)}" y="${py(3.5)}" font-size="10.5" font-weight="800" fill="#C5F467">5</text>`;
+    } else if (kind === 'rhomb') {
+      cap = 'Ромб на решётке · d₁ = 6, d₂ = 4';
+      body = `<polygon points="${px(5)},${py(5.5)} ${px(8)},${py(3.5)} ${px(5)},${py(1.5)} ${px(2)},${py(3.5)}" fill="rgba(197,244,103,.20)" stroke="#C5F467" stroke-width="2.5"/>
+        <line x1="${px(2)}" y1="${py(3.5)}" x2="${px(8)}" y2="${py(3.5)}" stroke="#7EA4FF" stroke-width="2" stroke-dasharray="4 2"/>
+        <line x1="${px(5)}" y1="${py(1.5)}" x2="${px(5)}" y2="${py(5.5)}" stroke="#FFB45C" stroke-width="2" stroke-dasharray="4 2"/>
+        <text x="${px(6.5)}" y="${py(3.5) - 5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#7EA4FF">d₁=6</text>
+        <text x="${px(5) + 6}" y="${py(2.4)}" font-size="9.5" font-weight="800" fill="#FFB45C">d₂=4</text>`;
+    } else if (kind === 'box_subtract') {
+      cap = 'Описанный прямоугольник 6×5';
+      body = `<rect x="${px(2)}" y="${py(6)}" width="${6 * cell}" height="${5 * cell}" fill="rgba(255,107,107,.16)" stroke="#FF8585" stroke-width="1.8" stroke-dasharray="4 3"/>
+        <polygon points="${px(2)},${py(1)} ${px(8)},${py(3)} ${px(4)},${py(6)}" fill="rgba(197,244,103,.32)" stroke="#C5F467" stroke-width="2.6"/>
+        <text x="${px(5)}" y="${py(3.2)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#fff">S=13</text>
+        <text x="${px(6.4)}" y="${py(1.6)}" text-anchor="middle" font-size="9" font-weight="800" fill="#FFA8A8">S₁=6</text>
+        <text x="${px(6.4)}" y="${py(5.2)}" text-anchor="middle" font-size="9" font-weight="800" fill="#FFA8A8">S₂=6</text>
+        <text x="${px(2.8)}" y="${py(4.8)}" text-anchor="middle" font-size="9" font-weight="800" fill="#FFA8A8">S₃=5</text>`;
+    } else {
+      cap = `Трапеция 1×1 · a=${params.a || 7}, b=${params.b || 3}, h=${params.h || 4}`;
+      body = `<polygon points="${px(1.5)},${py(1.5)} ${px(8.5)},${py(1.5)} ${px(6.5)},${py(5.5)} ${px(3.5)},${py(5.5)}" fill="rgba(77,226,179,.24)" stroke="#4DE2B3" stroke-width="2.5"/>
+        <line x1="${px(3.5)}" y1="${py(5.5)}" x2="${px(3.5)}" y2="${py(1.5)}" stroke="#C5F467" stroke-width="2.2" stroke-dasharray="4 2"/>
+        <text x="${px(5)}" y="${py(1.5) + 14}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#4DE2B3">a = ${params.a || 7}</text>
+        <text x="${px(5)}" y="${py(5.5) - 6}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#4DE2B3">b = ${params.b || 3}</text>
+        <text x="${px(3.5) - 6}" y="${py(3.5)}" text-anchor="end" font-size="9.5" font-weight="800" fill="#C5F467">h=${params.h || 4}</text>`;
+    }
+    return `<div class="vb-diagram-card" data-vb-diagram="grid_oge_task">
+      <div class="vb-diag-title">${cap}</div>
+      <svg viewBox="0 0 260 176" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${cap}">
+        ${gridLines.join('')}${body}
+      </svg>
+    </div>`;
+  }
+
+  // 6. Word problem column table (ОГЭ №21)
+  if (wType === 'word_problem_table' || wType === 'oge_motion' || wType === 'oge_mix') {
+    const kind = params.kind || 'template_motion';
+    if (kind === 'work_pipes') {
+      return `<div class="vb-diagram-card" data-vb-diagram="word_problem_table">
+        <div class="vb-diag-title">Таблица столбцов · Работа</div>
+        <table class="vb-table">
+          <thead><tr><th>Труба</th><th>p (часть/ч)</th><th>t (ч)</th><th>A</th></tr></thead>
+          <tbody>
+            <tr><td>1-я</td><td class="vb-hi-cell">1/4</td><td>4</td><td>1</td></tr>
+            <tr><td>2-я</td><td class="vb-hi-cell">1/12</td><td>12</td><td>1</td></tr>
+            <tr class="sum"><td>Вместе</td><td><b>1/4+1/12=1/3</b></td><td><b>3 ч</b></td><td>1</td></tr>
+          </tbody>
+        </table>
+      </div>`;
+    }
+    if (kind === 'river_full' || kind === 'river') {
+      return `<div class="vb-diagram-card" data-vb-diagram="word_problem_table">
+        <div class="vb-diag-title">Таблица столбцов · Катер по реке</div>
+        <table class="vb-table">
+          <thead><tr><th>Путь</th><th>v (км/ч)</th><th>t (ч)</th><th>S (км)</th></tr></thead>
+          <tbody>
+            <tr><td>По теч.</td><td>x + 5</td><td class="vb-hi-cell">60/(x+5)</td><td>60</td></tr>
+            <tr><td>Против</td><td>x − 5</td><td class="vb-hi-cell">60/(x−5)</td><td>60</td></tr>
+            <tr class="sum"><td>Движение</td><td colspan="3">t<sub>по</sub> + t<sub>против</sub> = 6 − 1 = <b>5 ч</b></td></tr>
+          </tbody>
+        </table>
+      </div>`;
+    }
+    return `<div class="vb-diagram-card" data-vb-diagram="word_problem_table">
+      <div class="vb-diag-title">Как заполнить столбцы задачи №21</div>
+      <table class="vb-table">
+        <thead><tr><th>Объект</th><th>v (км/ч)</th><th>t (ч)</th><th>S (км)</th></tr></thead>
+        <tbody>
+          <tr><td>1. Туда</td><td>x</td><td class="vb-hi-cell">S / x</td><td>S</td></tr>
+          <tr><td>2. Обратно</td><td>x + Δ</td><td class="vb-hi-cell">S / (x+Δ)</td><td>S</td></tr>
+          <tr class="sum"><td colspan="4">① Задать x → ② Из условия → ③ Дробь → Уравнение</td></tr>
+        </tbody>
+      </table>
+    </div>`;
+  }
+
+  // 7. Balance scales (oge-math-2, R12)
+  if (wType === 'balance_scales' || wType === 'linear_balance') {
+    return `<div class="vb-diagram-card" data-vb-diagram="balance_scales">
+      <div class="vb-diag-title">Чаши весов в равновесии</div>
+      <svg viewBox="0 0 260 156" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Чаши весов для линейного уравнения">
+        <polygon points="130,52 114,132 146,132" fill="rgba(126,164,255,.28)" stroke="#7EA4FF" stroke-width="2"/>
+        <line x1="36" y1="54" x2="224" y2="54" stroke="#C5F467" stroke-width="3.6" stroke-linecap="round"/>
+        <line x1="56" y1="54" x2="56" y2="88" stroke="#9AA3CE" stroke-width="1.6"/>
+        <line x1="204" y1="54" x2="204" y2="88" stroke="#9AA3CE" stroke-width="1.6"/>
+        <rect x="20" y="88" width="76" height="32" rx="8" fill="rgba(49,92,255,.28)" stroke="#7EA4FF" stroke-width="2"/>
+        <rect x="164" y="88" width="76" height="32" rx="8" fill="rgba(77,226,179,.22)" stroke="#4DE2B3" stroke-width="2"/>
+        <text x="58" y="109" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">${focusIdx >= 2 ? '3x' : params.left || '4x − 5'}</text>
+        <text x="202" y="109" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">${focusIdx >= 2 ? '12' : params.right || 'x + 7'}</text>
+        <text x="130" y="34" text-anchor="middle" font-size="10.5" font-weight="800" fill="#C5F467">${focusIdx >= 2 ? 'Делим обе чаши на 3 → x = 4' : 'Одинаково меняем ОБЕ чаши'}</text>
+        <text x="130" y="148" text-anchor="middle" font-size="9.5" font-weight="700" fill="#CFD6F8">Проверка: 11 = 11 ✓</text>
+      </svg>
+    </div>`;
+  }
+
+  // 8. Price tags (oge-math-1 percentages)
+  if (wType === 'price_tags') {
+    return `<div class="vb-diagram-card" data-vb-diagram="price_tags">
+      <div class="vb-diag-title">База процента · два ценника</div>
+      <div class="vb-price-row">
+        <div class="vb-tag"><span>Старт</span><b>100 ₽</b></div>
+        <span class="vb-tag-arr">+20%<small>от 100</small></span>
+        <div class="vb-tag hi"><span>Стало</span><b>120 ₽</b></div>
+        <span class="vb-tag-arr warn">−20%<small>от 120</small></span>
+        <div class="vb-tag end"><span>Итог</span><b>96 ₽</b></div>
+      </div>
+    </div>`;
+  }
+
+  // 9. Number line (oge-math-6, oge-math-12)
+  if (wType === 'number_line') {
+    const hasRange = Array.isArray(params.range);
+    return `<div class="vb-diagram-card" data-vb-diagram="number_line">
+      <div class="vb-diag-title">Числовая прямая и точки</div>
+      <svg viewBox="0 0 260 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Числовая прямая с решением неравенства">
+        <line x1="20" y1="64" x2="242" y2="64" stroke="#9AA3CE" stroke-width="2.2"/>
+        <path d="M236 58 L244 64 L236 70" fill="none" stroke="#9AA3CE" stroke-width="2"/>
+        ${hasRange
+          ? `<rect x="78" y="54" width="104" height="10" fill="rgba(197,244,103,.32)"/>
+             <circle cx="78" cy="64" r="6" fill="${params.leftClosed ? '#C5F467' : '#0B1230'}" stroke="#C5F467" stroke-width="2.5"/>
+             <circle cx="182" cy="64" r="6" fill="${params.rightClosed ? '#C5F467' : '#0B1230'}" stroke="#C5F467" stroke-width="2.5"/>
+             <text x="78" y="88" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">${params.range[0]}</text>
+             <text x="182" y="88" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">${params.range[1]}</text>`
+          : (params.dir === 'left'
+            ? `<rect x="24" y="54" width="118" height="10" fill="rgba(197,244,103,.32)"/>
+               <circle cx="142" cy="64" r="6" fill="${params.closed ? '#C5F467' : '#0B1230'}" stroke="#C5F467" stroke-width="2.5"/>
+               <text x="142" y="88" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">${params.bound ?? 5}</text>`
+            : `<rect x="118" y="54" width="118" height="10" fill="rgba(197,244,103,.32)"/>
+               <circle cx="118" cy="64" r="6" fill="${params.closed ? '#C5F467' : '#0B1230'}" stroke="#C5F467" stroke-width="2.5"/>
+               <text x="118" y="88" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">${params.bound ?? -5}</text>`)
+        }
+        <text x="130" y="32" text-anchor="middle" font-size="9.5" font-weight="700" fill="#CFD6F8">○ выколотая (&lt;, &gt;) · ● закрашенная (≤, ≥)</text>
+      </svg>
+    </div>`;
+  }
+
+  // 10. Kite counterexample (oge-math-10 P0 R02)
+  if (wType === 'kite_counterexample') {
+    return `<div class="vb-diagram-card" data-vb-diagram="kite_counterexample">
+      <div class="vb-diag-title">Контрпример: d₁ = d₂ = 4, d₁ ⊥ d₂, но НЕ квадрат!</div>
+      <svg viewBox="0 0 260 176" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Контрпример дельтоида с равными перпендикулярными диагоналями">
+        <line x1="28" y1="62" x2="232" y2="62" stroke="rgba(255,255,255,.15)" stroke-width="1"/>
+        <line x1="130" y1="18" x2="130" y2="162" stroke="rgba(255,255,255,.15)" stroke-width="1"/>
+        <polygon points="74,62 130,34 186,62 130,146" fill="rgba(255,107,107,.18)" stroke="#FF8585" stroke-width="2.5"/>
+        <line x1="74" y1="62" x2="186" y2="62" stroke="#C5F467" stroke-width="2.4" stroke-dasharray="4 2"/>
+        <line x1="130" y1="34" x2="130" y2="146" stroke="#7EA4FF" stroke-width="2.4" stroke-dasharray="4 2"/>
+        <rect x="130" y="54" width="8" height="8" fill="none" stroke="#FFB45C" stroke-width="1.6"/>
+        <text x="130" y="26" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">(0; 1)</text>
+        <text x="130" y="160" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">(0; −3)</text>
+        <text x="58" y="65" text-anchor="end" font-size="9" font-weight="700" fill="#fff">(−2; 0)</text>
+        <text x="200" y="65" font-size="9" font-weight="700" fill="#fff">(2; 0)</text>
+        <text x="196" y="116" font-size="9.5" font-weight="800" fill="#FFA8A8">не пополам!</text>
+      </svg>
+    </div>`;
+  }
+
+  // 11. Loop trace table (inf-1, R12)
+  if (wType === 'loop_trace' || wType === 'break_continue') {
+    return `<div class="vb-diagram-card" data-vb-diagram="loop_trace">
+      <div class="vb-diag-title">Трассировка цикла (break при x == 5)</div>
+      <table class="vb-table">
+        <thead><tr><th>x</th><th>x == 5?</th><th>Действие</th><th>Вывод</th></tr></thead>
+        <tbody>
+          <tr><td>1..3</td><td>False</td><td>print(x)</td><td>1, 2, 3</td></tr>
+          <tr class="${focusIdx <= 1 ? 'sum' : ''}"><td>4</td><td>False</td><td>print(4)</td><td><b>4</b></td></tr>
+          <tr class="${focusIdx >= 2 ? 'sum' : ''}"><td>5</td><td><b>True</b></td><td>break (стоп)</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>`;
+  }
+
+  // 12. Robot corridor grid (oge-inf-12, R12)
+  if (wType === 'robot_corridor' || wType === 'robot_grid') {
+    return `<div class="vb-diagram-card" data-vb-diagram="robot_corridor">
+      <div class="vb-diag-title">Сетка Робота · ОГЭ №15 (стена сверху)</div>
+      <svg viewBox="0 0 240 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Сетка исполнителя Робот вдоль стены">
+        ${[0, 1, 2, 3, 4, 5].map((i) => `<rect x="${20 + i * 32}" y="44" width="32" height="32" fill="${i < 4 ? 'rgba(197,244,103,.32)' : 'rgba(255,255,255,.04)'}" stroke="rgba(255,255,255,.22)"/>`).join('')}
+        <line x1="20" y1="44" x2="148" y2="44" stroke="#FF6B6B" stroke-width="5" stroke-linecap="round"/>
+        <circle cx="36" cy="60" r="8" fill="#7054F6" stroke="#fff" stroke-width="2"/>
+        <text x="36" y="63" text-anchor="middle" font-size="8" font-weight="800" fill="#fff">R</text>
+        <text x="84" y="34" text-anchor="middle" font-size="9.5" font-weight="800" fill="#FFA8A8">стена сверху</text>
+        <text x="120" y="96" text-anchor="middle" font-size="9.5" font-weight="700" fill="#CFD6F8">Цикл идёт до конца любой длины стены</text>
+      </svg>
+    </div>`;
+  }
+
+  // 13. Credit table (math-13, R12)
+  if (tid === 'math-13' || wType === 'credit_table') {
+    return `<div class="vb-diagram-card" data-vb-diagram="credit_table">
+      <div class="vb-diag-title">Таблица долга · 210 тыс. под 10%</div>
+      <table class="vb-table">
+        <thead><tr><th>Год</th><th>Долг до %</th><th>После %</th><th>Взнос</th><th>Остаток</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>210</td><td>231</td><td>121</td><td>110</td></tr>
+          <tr class="sum"><td>2</td><td>110</td><td>121</td><td>121</td><td><b>0</b></td></tr>
+        </tbody>
+      </table>
+    </div>`;
+  }
+
+  // 14. Compact fallback mini-SVG for other topics
+  if (txt.includes('граф') || txt.includes('путь') || txt.includes('dag')) {
+    return `<div class="vb-diagram-card"><div class="vb-diag-title">Схема графа</div><svg viewBox="0 0 180 110" style="width:100%;max-height:110px" aria-hidden="true">
+      <path d="M24 55 L86 22 L156 55 L86 88 Z" fill="none" stroke="rgba(197,244,103,.4)" stroke-width="2.2"/>
+      <path d="M24 55 L86 88 L156 55" fill="none" stroke="#C5F467" stroke-width="2.8"/>
+      <circle cx="24" cy="55" r="11" fill="#7054F6" stroke="#fff" stroke-width="1.5"/>
+      <circle cx="86" cy="22" r="10" fill="#18224A" stroke="#9AA3CE" stroke-width="1.5"/>
+      <circle cx="86" cy="88" r="10" fill="#12B886" stroke="#fff" stroke-width="1.5"/>
+      <circle cx="156" cy="55" r="11" fill="#C5F467" stroke="#0B1230" stroke-width="1.5"/>
+      <text x="24" y="59" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">A</text>
+      <text x="86" y="26" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">B</text>
+      <text x="86" y="92" text-anchor="middle" font-size="9" font-weight="800" fill="#0B1230">C</text>
+      <text x="156" y="59" text-anchor="middle" font-size="10" font-weight="800" fill="#0B1230">F</text>
+    </svg></div>`;
+  }
+  return '';
+}

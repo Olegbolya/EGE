@@ -52,17 +52,46 @@ export function esc(str) {
 }
 
 
+function _convertSqrtBalanced(input) {
+  let s = String(input || '');
+  let idx = s.indexOf('√(');
+  let safety = 0;
+  while (idx !== -1 && safety < 40) {
+    safety += 1;
+    let depth = 0;
+    let end = -1;
+    for (let i = idx + 1; i < s.length; i++) {
+      if (s[i] === '(') depth += 1;
+      else if (s[i] === ')') {
+        depth -= 1;
+        if (depth === 0) { end = i; break; }
+      }
+    }
+    if (end === -1) break;
+    const inner = s.slice(idx + 2, end);
+    s = `${s.slice(0, idx)}\\sqrt{${inner}}${s.slice(end + 1)}`;
+    idx = s.indexOf('√(');
+  }
+  return s;
+}
+
 export function _toLatexSimple(expr) {
-  return String(expr || '')
+  let s = String(expr || '')
     .replace(/²/g, '^2')
     .replace(/³/g, '^3')
     .replace(/⁴/g, '^4')
     .replace(/⁵/g, '^5')
     .replace(/⁶/g, '^6')
     .replace(/₁/g, '_1').replace(/₂/g, '_2').replace(/₃/g, '_3').replace(/₄/g, '_4')
-    .replace(/₀/g, '_0').replace(/ₙ/g, '_n').replace(/ₘ/g, '_m')
-    .replace(/√\(([^)]+)\)/g, '\\sqrt{$1}')
-    .replace(/√([A-Za-z0-9]+)/g, '\\sqrt{$1}')
+    .replace(/₀/g, '_0').replace(/ₙ/g, '_n').replace(/ₘ/g, '_m');
+  s = _convertSqrtBalanced(s);
+  s = s.replace(/√([A-Za-z0-9]+)/g, '\\sqrt{$1}');
+  // Convert parenthesized and simple numeric/variable fractions into vertical \dfrac
+  s = s.replace(/\(([^()]+)\)\s*\/\s*\(([^()]+)\)/g, '\\dfrac{$1}{$2}');
+  s = s.replace(/\(([^()]+)\)\s*\/\s*([A-Za-z0-9_^{}]+)/g, '\\dfrac{$1}{$2}');
+  s = s.replace(/([A-Za-z0-9_^{}]+)\s*\/\s*\(([^()]+)\)/g, '\\dfrac{$1}{$2}');
+  s = s.replace(/\b(\d+[A-Za-z]?|[A-Za-z])\s*\/\s*(\d+[A-Za-z]?|[A-Za-z])\b/g, '\\dfrac{$1}{$2}');
+  return s
     .replace(/±/g, '\\pm ')
     .replace(/≠/g, '\\ne ')
     .replace(/≤/g, '\\le ')
@@ -79,7 +108,7 @@ export function _toLatexSimple(expr) {
     .replace(/α/g, '\\alpha ').replace(/β/g, '\\beta ')
     .replace(/∠/g, '\\angle ')
     .replace(/△/g, '\\triangle ')
-    .replace(/½/g, '\\frac{1}{2}')
+    .replace(/½/g, '\\dfrac{1}{2}')
     .replace(/⊥/g, '\\perp ');
 }
 
@@ -98,7 +127,8 @@ export function renderMathHTML(raw, { displayMode = false, auto = false } = {}) 
       if (m.index > lastIdx) out += esc(txt.slice(lastIdx, m.index));
       const blk = m[1];
       const inl = m[2];
-      const code = blk ?? inl;
+      // Upgrade \frac to vertical \dfrac for readable board rendering
+      const code = (blk ?? inl).replace(/\\frac\{/g, '\\dfrac{');
       try {
         out += window.katex.renderToString(code, { throwOnError: false, displayMode: Boolean(blk) });
       } catch {
@@ -112,16 +142,90 @@ export function renderMathHTML(raw, { displayMode = false, auto = false } = {}) 
 
   if (!auto) return esc(txt);
 
-  const hasMath = /[=²³⁴₀₁₂₃√±≠≤≥⇒⇔·∈π∞α∠△½⊥/]/.test(txt);
+  const hasMath = /[=²³⁴⁵⁶₀₁₂₃√±≠≤≥⇒⇔·∈π∞α∠△½⊥]|\b\d+\s*\/\s*\d+\b/.test(txt);
+  if (!hasMath) return esc(txt);
+
   const cyrCount = (txt.match(/[А-Яа-яЁё]/g) || []).length;
   const ratio = cyrCount / Math.max(1, txt.replace(/\s+/g, '').length);
-  if (!hasMath || ratio > 0.45) return esc(txt);
+  if (ratio > 0.45) {
+    // Mixed Russian text with inline roots or simple fractions: render just those tokens cleanly
+    const inlineTokenRe = /√\([^)]+\)|√[A-Za-z0-9]+|\b\d+\s*\/\s*\d+\b|½/g;
+    let out = '';
+    let lastIdx = 0;
+    let m;
+    while ((m = inlineTokenRe.exec(txt)) !== null) {
+      if (m.index > lastIdx) out += esc(txt.slice(lastIdx, m.index));
+      try {
+        out += window.katex.renderToString(_toLatexSimple(m[0]), { throwOnError: false, displayMode: false });
+      } catch {
+        out += esc(m[0]);
+      }
+      lastIdx = inlineTokenRe.lastIndex;
+    }
+    if (lastIdx < txt.length) out += esc(txt.slice(lastIdx));
+    return out;
+  }
 
   try {
     return window.katex.renderToString(_toLatexSimple(txt), { throwOnError: false, displayMode });
   } catch {
     return esc(txt);
   }
+}
+
+// Unified typed answer checker matching backend evaluate_typed_answer (R07)
+function _normAnsToken(raw) {
+  let s = String(raw ?? '').trim().toLowerCase().replace(/,/g, '.').replace(/\s+/g, '');
+  s = s.replace(/[−–—]/g, '-').replace(/ё/g, 'е');
+  if (!s) return '';
+  if (/^0\d+$/.test(s)) return s;
+  const fracM = s.match(/^(-?\d+)\/(-?\d+)$/);
+  if (fracM) {
+    const a = Number(fracM[1]);
+    const b = Number(fracM[2]);
+    if (b !== 0) return String(a / b);
+  }
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return String(n);
+  }
+  return s;
+}
+
+export function checkTypedAnswer(userAns, expectedAns, answerType = null) {
+  const uRaw = String(userAns ?? '').trim().replace(/[−–—]/g, '-');
+  if (!uRaw) return false;
+  const alts = String(expectedAns ?? '').split('|').map((x) => x.trim()).filter(Boolean);
+  for (const eRawRaw of alts) {
+    const eRaw = eRawRaw.replace(/[−–—]/g, '-');
+    if (answerType === 'code' || /^0\d+$/.test(eRaw)) {
+      if (uRaw === eRaw) return true;
+      continue;
+    }
+    if (answerType === 'ordered_pair' || (eRaw.startsWith('(') && eRaw.endsWith(')') && eRaw.includes(';'))) {
+      const up = uRaw.replace(/^[([\s]+|[)\]\s]+$/g, '').split(';').map(_normAnsToken).filter(Boolean);
+      const ep = eRaw.replace(/^[([\s]+|[)\]\s]+$/g, '').split(';').map(_normAnsToken).filter(Boolean);
+      if (up.length === ep.length && up.every((v, i) => v === ep[i])) return true;
+      continue;
+    }
+    if (answerType === 'boolean' || /^(true|false)$/i.test(eRaw)) {
+      if (uRaw.toLowerCase() === eRaw.toLowerCase()) return true;
+      continue;
+    }
+    const up = uRaw.split(';').map(_normAnsToken).filter(Boolean);
+    const ep = eRaw.split(';').map(_normAnsToken).filter(Boolean);
+    if (up.length === 1 && ep.length === 1) {
+      if (up[0] === ep[0]) return true;
+      const un = Number(up[0]);
+      const en = Number(ep[0]);
+      if (Number.isFinite(un) && Number.isFinite(en) && Math.abs(un - en) < 1e-6) return true;
+    } else if (up.length === ep.length) {
+      const su = [...up].sort();
+      const se = [...ep].sort();
+      if (su.every((v, i) => v === se[i])) return true;
+    }
+  }
+  return false;
 }
 
 
