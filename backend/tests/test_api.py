@@ -301,7 +301,7 @@ def test_part2_fipi_checker(client: TestClient):
     assert short_res.status_code == 200
     assert short_res.json()["blocked_cheatsheet"] is True
 
-    # Real attempt returns criteria review
+    # Real attempt returns honest unavailable state when external LLM is not configured (R03)
     ok_res = client.post(
         "/api/tutor/check-part2",
         headers=headers,
@@ -315,9 +315,29 @@ def test_part2_fipi_checker(client: TestClient):
     )
     assert ok_res.status_code == 200
     body = ok_res.json()
-    assert 0 <= body["score"] <= body["max_points"] == 2
+    assert body["verification_status"] == "unavailable"
+    assert body["score"] is None
+    assert body["max_points"] == 2
     assert body["criteria_md"]
     assert body["blocked_cheatsheet"] is False
+
+    # Deliberately wrong solution must NOT receive 2/2 or deduct quota when LLM is unavailable (R03)
+    wrong_res = client.post(
+        "/api/tutor/check-part2",
+        headers=headers,
+        json={
+            "subject": "math",
+            "kim_number": "13",
+            "statement": "Решите уравнение x + 1 = 3",
+            "solution": "ОДЗ: x — любое число.\nx = 9.\nОтвет: 9.",
+            "max_points": 2,
+        },
+    )
+    assert wrong_res.status_code == 200
+    wbody = wrong_res.json()
+    assert wbody["verification_status"] == "unavailable"
+    assert wbody["score"] is None
+    assert wbody["blocked_cheatsheet"] is False
 
 
 def test_all_52_topics_generators_and_lectures():
@@ -463,7 +483,10 @@ def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
     ir = sub_inf.json()
     assert ir["correct_count"] == 8
     assert ir["scaled_score"] == 80
-    assert ir["grade_oge"] == 5
+    assert ir["grade_oge"] is None
+
+    from app.routers.exams import _score_mock_exam
+    assert _score_mock_exam("math", "oge", 8, 18) == (44, None)
 
     # History returns both finished exams, newest first
     hist = client.get("/api/exams/history", headers=headers)
@@ -1318,6 +1341,163 @@ def test_external_audit_fixes_bs05_bs21_bs23_bs24(client: TestClient):
     wr_text = child["weekly_report"]["summary_text"]
     assert "1 контрольная" in wr_text
     assert "1 контрольных" not in wr_text
+
+
+def test_re_audit_r01_r07_r08_r11_r13_r16(client: TestClient):
+    from datetime import date, timedelta
+    from uuid import uuid4
+    from app.helpers import evaluate_typed_answer
+    from app.models import User
+
+    # R01: /api/health and /api/meta/version report version & catalog without PII
+    h_res = client.get("/api/health")
+    assert h_res.status_code == 200
+    assert h_res.json().get("version")
+    v_res = client.get("/api/meta/version")
+    assert v_res.status_code == 200
+    v_data = v_res.json()
+    assert v_data.get("version")
+    assert v_data["catalog"]["topics_total"] == 52
+    assert "email" not in str(v_data).lower()
+
+    # R07: Unified typed answer evaluator matrix
+    assert evaluate_typed_answer("0,50", "0.5")["ok"] is True
+    assert evaluate_typed_answer("1/3", "1/3|0.33")["ok"] is True
+    assert evaluate_typed_answer("(6; -5)", "(-5; 6)", answer_type="ordered_pair")["ok"] is False
+    assert evaluate_typed_answer("(-5; 6)", "(-5; 6)", answer_type="ordered_pair")["ok"] is True
+    assert evaluate_typed_answer("1", "001", answer_type="code")["ok"] is False
+    assert evaluate_typed_answer("001", "001", answer_type="code")["ok"] is True
+    assert evaluate_typed_answer("false", "False")["ok"] is True
+
+    # Fresh OGE student for R08, R11, R13, R16
+    uniq = uuid4().hex[:8]
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "ОГЭ Аудит",
+            "email": f"oge_reaudit_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "student",
+            "exam_type": "oge",
+            "subjects": ["math"],
+            "target_score": 4,
+            "consent_pdn": True,
+        },
+    )
+    assert reg.status_code == 200
+    token = reg.json()["token"]
+    uid = reg.json()["user"]["id"]
+    headers = _auth(token)
+
+    # R16: Untested student gets predicted_untested=True, 0 scores, empty weak_topics
+    dash = client.get("/api/dashboard", headers=headers).json()
+    assert dash["stats"]["predicted_untested"] == {"math": True, "inf": True}
+    assert dash["stats"]["predicted_scores"] == {"math": 0, "inf": 0}
+    assert dash["stats"].get("weak_topics", []) == []
+
+    # R16: Exam memo log formula includes c>0 when unlocked (exam_date = today + 1)
+    with SessionLocal() as db:
+        u = db.get(User, uid)
+        u.exam_date = date.today() + timedelta(days=1)
+        db.commit()
+    memo = client.get("/api/exam-memo", headers=headers).json()
+    assert memo["unlocked"] is True
+    memo_text = str(memo["sections"])
+    assert "c>0" in memo_text or "c > 0" in memo_text
+
+    # R13: Inline practice tasks do not overlap with control test tasks
+    topic_res = client.get("/api/topics/oge-math-1", headers=headers)
+    assert topic_res.status_code == 200
+    inline_ids = {t["id"] for t in topic_res.json()["practice_tasks"]}
+    assert len(inline_ids) >= 1
+    test_res = client.get("/api/topics/oge-math-1/test", headers=headers)
+    assert test_res.status_code == 200
+    test_ids = {t["id"] for t in test_res.json()["tasks"]}
+    assert inline_ids.isdisjoint(test_ids), f"Overlap: {inline_ids & test_ids}"
+
+    # R11: OGE diagnostic target_score=4 stays 4 (never multiplied by 18)
+    some_tid = next(iter(inline_ids))
+    d_res = client.post(
+        "/api/diagnostic/submit",
+        headers=headers,
+        json={
+            "exam_type": "oge",
+            "target_score": 4,
+            "hours_per_week": 5,
+            "answers": [{"task_id": some_tid, "answer": "wrong"}],
+        },
+    )
+    assert d_res.status_code == 200
+    assert d_res.json()["diag"]["target_score"] == 4
+
+    # R08: Server-side hint tracking enforces +2 instead of +5 even if client sends used_hints=0
+    with SessionLocal() as db:
+        task_obj = db.get(Task, some_tid)
+        expected_ans = task_obj.answer
+    hint_res = client.post(f"/api/tasks/{some_tid}/hint", headers=headers, json={"step": 1})
+    assert hint_res.status_code == 200
+    att_res = client.post(
+        f"/api/tasks/{some_tid}/attempt",
+        headers=headers,
+        json={"answer": expected_ans, "used_hints": 0},
+    )
+    assert att_res.status_code == 200
+    assert att_res.json()["correct"] is True
+    assert att_res.json()["bonus_awarded"] == 2
+
+
+def test_re_audit_r02_and_oge_math_12_lectures():
+    from app.lectures import LECTURES
+
+    # R02 P0 lecture cards
+    assert get_lecture("math-5")["segments"][6]["check"]["answer"] == "1/3|0.33"
+
+    inf1_code = get_lecture("inf-1")["segments"][9]["formula_or_code"]
+    assert "\n" in inf1_code and "print(" in inf1_code
+
+    assert get_lecture("inf-3")["segments"][7]["check"]["answer"] == "False"
+    assert "КИМ №13" not in str(get_lecture("inf-6")["segments"][2])
+
+    inf7_code = get_lecture("inf-7")["segments"][6]["formula_or_code"]
+    ns: dict = {}
+    exec(inf7_code, ns)
+    assert [s for s in range(1, ns["T"]) if ns["f"](s) == -1] == [14]
+    assert [s for s in range(1, ns["T"]) if ns["f"](s) == 2] == [7, 13]
+
+    assert "212" in str(get_lecture("oge-inf-5")["segments"][3:5])
+
+    oge12_str = str(get_lecture("oge-inf-12"))
+    assert "15.1" not in oge12_str and "15.2" not in oge12_str
+
+    oge10_str = str(get_lecture("oge-math-10")["segments"][1:3]).lower()
+    assert "параллелограмм" in oge10_str
+    assert "(-2; 0)" in oge10_str or "(-2;0)" in oge10_str
+
+    # All 12 rewritten OGE Math lectures
+    for i in range(1, 13):
+        tid = f"oge-math-{i}"
+        segs = get_lecture(tid)["segments"]
+        assert len(segs) >= 7, f"{tid}: {len(segs)} segs"
+        words = sum(len(str(s.get("speech", "")).split()) for s in segs)
+        assert words >= 400, f"{tid}: only {words} words"
+        for s in segs:
+            fc = str(s.get("formula_or_code", ""))
+            assert "√(" not in fc, f"{tid}/{s['id']} has raw √("
+            lines = [ln for ln in fc.split("\n") if ln.strip()]
+            cues = s.get("line_cues")
+            if cues is not None:
+                assert len(cues) == len(lines), f"{tid}/{s['id']} line_cues mismatch"
+        assert any(("\\dfrac" in str(s.get("formula_or_code", "")) or "\\sqrt" in str(s.get("formula_or_code", ""))) for s in segs)
+        titles = " ".join(str(s.get("title", "")).lower() for s in segs)
+        assert "лёгк" in titles or "легк" in titles, f"{tid} missing easy OGE example"
+        assert "сложн" in titles or "повышен" in titles, f"{tid} missing hard OGE example"
+
+    # Every mini-check across all 52 topics has hint/step_hint/explanation
+    for tid, lec in LECTURES.items():
+        for s in lec["segments"]:
+            chk = s.get("check") or {}
+            if chk:
+                assert (chk.get("hint") or chk.get("explanation") or chk.get("step_hint")), f"{tid}/{s['id']} empty check feedback"
 
 
 
