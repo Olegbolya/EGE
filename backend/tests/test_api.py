@@ -45,7 +45,11 @@ def _auth(token: str) -> dict[str, str]:
 def test_health_and_anonymize(client: TestClient):
     r = client.get("/api/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "service": "bez-shpor-api", "db": "ok"}
+    body = r.json()
+    assert body["status"] == "ok"
+    assert body["service"] == "bez-shpor-api"
+    assert body["db"] == "ok"
+    assert body.get("version")
 
     cleaned = anonymize_text("Пиши на test.user@mail.ru или +7 (999) 123-45-67, tg @student_ivan")
     assert "test.user@mail.ru" not in cleaned

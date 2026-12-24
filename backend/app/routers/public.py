@@ -179,7 +179,7 @@ def meta_version(db: Session = Depends(get_db)):
         "version": _read_app_version(),
         "demo_login_enabled": bool(settings.ENABLE_DEMO_LOGIN),
         "llm_configured": bool(settings.LLM_API_KEY or settings.LLM_FALLBACK_API_KEY),
-        "tts_configured": bool(settings.YANDEX_API_KEY or settings.SALUTE_API_KEY),
+        "tts_configured": bool(settings.YANDEX_TTS_API_KEY),
         "catalog": {
             "topics_total": len(topics),
             "active_tasks_total": active_tasks_total,
