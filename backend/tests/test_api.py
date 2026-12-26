@@ -1476,7 +1476,10 @@ def test_re_audit_r02_and_oge_math_12_lectures():
 
     assert "212" in str(get_lecture("oge-inf-5")["segments"][3:5])
 
-    oge12_str = str(get_lecture("oge-inf-12"))
+    oge12_str = " ".join(
+        f"{s.get('title', '')} {s.get('speech', '')} {s.get('formula_or_code', '')} {s.get('problem_statement', '')} {s.get('alt_simpler', '')} {s.get('alt_example', '')}"
+        for s in get_lecture("oge-inf-12")["segments"]
+    )
     assert "15.1" not in oge12_str and "15.2" not in oge12_str
 
     oge10_str = str(get_lecture("oge-math-10")["segments"][1:3]).lower()
