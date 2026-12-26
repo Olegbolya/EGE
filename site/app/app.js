@@ -1895,171 +1895,120 @@ function renderShell(contentHtml) {
 // =========================================================================
 // Tab Views: Student
 // =========================================================================
-function renderTodayTab() {
-  const d = state.dashboard || {};
-  const st = d.stats || {};
-  const mathScore = st.predicted_scores?.math ?? 0;
-  const infScore = st.predicted_scores?.inf ?? 0;
-  const mathUntested = Boolean(st.predicted_untested?.math) && Number(mathScore) === 0;
-  const infUntested = Boolean(st.predicted_untested?.inf) && Number(infScore) === 0;
-  const streak = st.streak_days ?? 0;
-  const bonus = getBonusBalance();
-  const mockExamsCount = Number(st.mock_exams_count ?? 0);
-  const plan = d.today_plan || [];
-  const reviews = d.spaced_reviews || [];
-  const topics = d.topics_progress || [];
+function _ruBlockWord(n) {
+  const a = Math.abs(Math.floor(Number(n) || 0));
+  if (a % 100 >= 11 && a % 100 <= 14) return 'блоков';
+  const r = a % 10;
+  return r === 1 ? 'блок' : (r >= 2 && r <= 4 ? 'блока' : 'блоков');
+}
 
-  return `
-  <div class="card-dark" style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
-    <div>
-      <span class="chip chip-lime">План на сегодня</span>
-      <h2 style="font-family:var(--fd);font-size:1.35rem;margin-top:10px">Привет, ${esc(state.user?.name || 'ученик')}!</h2>
-      <p style="color:#A3ACD6;font-size:.9rem;margin-top:4px">
-        ${reviews.length ? `Сегодня ждут <b>${reviews.length}</b> интервальных повторения — закрой их, чтобы не забыть материал.` : 'Отличный темп! Выбери лекцию или реши пару задач из банка.'}
-      </p>
-    </div>
-    <div style="display:flex;gap:10px;align-items:center">
-      ${mascotSVG('pifagor', 'happy', 58)}
-      ${mascotSVG('bayt', 'idle', 58)}
-    </div>
-  </div>
+function _fallbackStepCategory(kind) {
+  if (kind === 'lecture') return 'Теория · Лекция';
+  if (kind === 'review') return 'Повторение теории';
+  if (kind === 'practice') return 'Практика · Задачи';
+  if (kind === 'mistake') return 'Разбор ошибок';
+  if (kind === 'check') return 'Проверка знаний';
+  return 'Шаг плана';
+}
 
-  ${renderPersonalRouteCard(d.personal_route)}
-  ${renderWeeklyChallengesSection(d.weekly_challenges)}
+function _formatRouteStepHeading(st) {
+  const topicTitle = st.topic_title || '';
+  if (st.kind === 'practice' && topicTitle) {
+    const cnt = st.practice_count || 5;
+    const w = ruPlural(cnt, 'задачу', 'задачи', 'задач');
+    return `Решить ${cnt} ${w}: «${topicTitle}»`;
+  }
+  if (st.kind === 'check' && topicTitle) {
+    return `Проверка знаний: «${topicTitle}»`;
+  }
+  return st.title || 'Шаг плана';
+}
 
-  <div class="kpi-grid">
-    <div class="kpi">
-      <span class="kpi-label">Прогноз · Математика</span>
-      <span class="kpi-val blue">${mathUntested ? '—' : `${mathScore}<small style="font-size:.6em;color:var(--mut2)">/100</small>`}</span>
-      <span class="kpi-sub">${mathUntested ? 'Ещё не проверено — пройди диагностику' : 'Кот Пифагор следит за ОДЗ'}</span>
-    </div>
-    <div class="kpi">
-      <span class="kpi-label">Прогноз · Информатика</span>
-      <span class="kpi-val violet">${infUntested ? '—' : `${infScore}<small style="font-size:.6em;color:var(--mut2)">/100</small>`}</span>
-      <span class="kpi-sub">${infUntested ? 'Ещё не проверено — пройди диагностику' : 'Бобёр Байт проверяет range()'}</span>
-    </div>
-    <div class="kpi">
-      <span class="kpi-label">Серия дней</span>
-      <span class="kpi-val">🔥 ${streak}</span>
-      <span class="kpi-sub">Занимайся каждый день</span>
-    </div>
-    <div class="kpi">
-      <span class="kpi-label">Бонусные баллы</span>
-      <span class="kpi-val teal">${bonus}</span>
-      <span class="kpi-sub">Скидка до 20% на подписку</span>
-    </div>
-  </div>
-
-  ${(() => {
-    const diagSaved = d.diagnostic || state.user?.diag || null;
-    if (state.activeDiag) {
-      const tasks = state.activeDiag.tasks || [];
-      return `
-      <section class="card diag-card" style="margin-bottom:16px">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">🎯 Входная диагностика (${esc(String(state.diagExamType).toUpperCase())})</h3>
-            <span class="xs muted">Реши ${tasks.length} коротких задач — соберём персональный план по твоим слабым местам</span>
-          </div>
-          <button type="button" class="btn btn-ghost btn-sm" data-cancel-diag>Отмена</button>
-        </div>
-        <div class="diag-meta-row">
-          <div class="seg-filter">
-            <button type="button" class="${state.diagExamType === 'ege' ? 'on' : ''}" data-diag-exam="ege">ЕГЭ</button>
-            <button type="button" class="${state.diagExamType === 'oge' ? 'on' : ''}" data-diag-exam="oge">ОГЭ</button>
-          </div>
-          <label class="xs muted" style="display:flex;align-items:center;gap:6px">
-            Цель баллов:
-            <input type="number" id="diag-target-input" min="30" max="100" value="${esc(state.diagTarget)}" style="width:68px;padding:5px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)">
-          </label>
-          <label class="xs muted" style="display:flex;align-items:center;gap:6px">
-            Часов/нед:
-            <input type="number" id="diag-hours-input" min="1" max="30" value="${esc(state.diagHours)}" style="width:60px;padding:5px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)">
-          </label>
-        </div>
-        <form id="diag-submit-form" style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
-          ${tasks.map((t, i) => `
-            <div class="diag-q-card">
-              <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
-                <span class="xs" style="font-weight:800">${i + 1}. ${esc(t.topic_title)} <span class="muted">· КИМ ${esc(t.kim_number)}</span></span>
-                <span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span>
-              </div>
-              <div class="small" style="margin-bottom:8px;line-height:1.45">${esc(t.statement_md)}</div>
-              <input type="text" name="diag_ans_${esc(t.id)}" data-diag-ans="${esc(t.id)}" value="${esc(state.diagAnswers[t.id] || '')}" placeholder="Ваш ответ (число или строка)">
-            </div>
-          `).join('')}
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
-            <button type="submit" class="btn btn-primary" ${state.diagSubmitting ? 'disabled' : ''}>${state.diagSubmitting ? 'Проверяем…' : 'Завершить диагностику и собрать план'}</button>
-            <button type="button" class="btn btn-ghost" data-cancel-diag>Закрыть</button>
-          </div>
-        </form>
-      </section>`;
-    }
-    if (state.diagResult) {
-      const r = state.diagResult;
-      return `
-      <section class="card diag-card" style="margin-bottom:16px">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">✅ Персональный план готов!</h3>
-            <span class="xs muted">Точность: ${r.correct_count}/${r.total} (${r.accuracy_pct}%)${r.bonus_awarded ? ` · начислено +${r.bonus_awarded} бонусов` : ''}</span>
-          </div>
-          <button type="button" class="btn btn-ghost btn-sm" data-close-diag-result>Свернуть</button>
-        </div>
-        ${(r.weak_topics || []).length ? `
-          <div style="margin-bottom:12px">
-            <div class="xs muted" style="font-weight:800;margin-bottom:6px">Слабые темы (подняли наверх плана):</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              ${r.weak_topics.map((w) => `<span class="chip chip-amber">🎯 ${esc(w.title)}</span>`).join('')}
-            </div>
-          </div>
-        ` : `<div class="notice notice-ok" style="margin-bottom:12px"><span>Отличный старт! Ошибок в диагностике нет — переходим к следующему блоку трека.</span></div>`}
-        <div class="plan-list">
-          ${(r.priority_plan || []).map((p) => `
-            <div class="plan-item">
-              <span class="plan-dot">${p.priority ? '🎯' : '▸'}</span>
-              <div class="plan-body">
-                <b>${esc(p.title)}</b>
-                <span>${esc(p.reason)} · ${p.estimated_minutes || 25} мин</span>
-              </div>
-              <button type="button" class="btn btn-soft btn-sm" data-open-topic="${esc(p.topic_id)}">Открыть</button>
-            </div>
-          `).join('')}
-        </div>
-      </section>`;
-    }
-    if (diagSaved && diagSaved.completed_at) {
-      return `
-      <div class="diag-banner done">
-        <div>
-          <b>🎯 Персональный план активен (${esc(String(diagSaved.exam_type || 'ege').toUpperCase())})</b>
-          <span class="small muted">Диагностика: ${diagSaved.correct_count ?? 0}/${diagSaved.total ?? 0} (${diagSaved.accuracy_pct ?? 0}%) · слабых тем: ${(diagSaved.weak_topics || []).length} · обновлено ${fmtDate(diagSaved.completed_at)}</span>
-        </div>
-        <button type="button" class="btn btn-soft btn-sm" data-start-diag>Обновить диагностику</button>
-      </div>`;
-    }
+function renderTodayInteractiveSlot() {
+  if (state.activeDiag) {
+    const tasks = state.activeDiag.tasks || [];
     return `
-    <div class="diag-banner">
-      <div>
-        <b>🎯 Входная диагностика (6 задач · ~5 минут)</b>
-        <span class="small muted">Определим слабые темы, автоматически перестроим «План на сегодня» и начислим +35 бонусов.</span>
-      </div>
-      <button type="button" class="btn btn-lime btn-sm" data-start-diag>Пройти диагностику →</button>
-    </div>`;
-  })()}
-
-  <div class="sprint-banner">
-    <div>
-      <b>⚡ Тренажёр слабых мест (5 задач)</b>
-      <div class="xs muted">Собирает 5 задач строго по твоим прошлым ошибкам. За 5/5 — +30 бонусов и закрытие повторения!</div>
-    </div>
-    <button type="button" class="btn btn-primary btn-sm" data-start-sprint ${state.sprintLoading ? 'disabled' : ''}>${state.sprintLoading ? 'Собираем…' : 'Начать спринт'}</button>
-  </div>
-
-  ${state.activeSprint ? `
-    <section class="card diag-card" style="margin-bottom:16px">
+    <section class="card diag-card" id="today-interactive-slot" style="margin-bottom:18px">
       <div class="card-head">
-        <h3 class="card-title">⚡ Спринт слабых мест (${(state.activeSprint.tasks || []).length} задач)</h3>
+        <div>
+          <h3 class="card-title">🎯 Входная диагностика (${esc(String(state.diagExamType).toUpperCase())})</h3>
+          <span class="xs muted">Реши ${tasks.length} коротких задач — соберём персональный план по твоим слабым местам</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-cancel-diag>Отмена</button>
+      </div>
+      <div class="diag-meta-row">
+        <div class="seg-filter">
+          <button type="button" class="${state.diagExamType === 'ege' ? 'on' : ''}" data-diag-exam="ege">ЕГЭ</button>
+          <button type="button" class="${state.diagExamType === 'oge' ? 'on' : ''}" data-diag-exam="oge">ОГЭ</button>
+        </div>
+        <label class="xs muted" style="display:flex;align-items:center;gap:6px">
+          Цель баллов:
+          <input type="number" id="diag-target-input" min="3" max="100" value="${esc(state.diagTarget)}" style="width:68px;padding:5px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)">
+        </label>
+        <label class="xs muted" style="display:flex;align-items:center;gap:6px">
+          Часов/нед:
+          <input type="number" id="diag-hours-input" min="1" max="30" value="${esc(state.diagHours)}" style="width:60px;padding:5px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)">
+        </label>
+      </div>
+      <form id="diag-submit-form" style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+        ${tasks.map((t, i) => `
+          <div class="diag-q-card">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+              <span class="xs" style="font-weight:800">${i + 1}. ${esc(t.topic_title)} <span class="muted">· КИМ ${esc(t.kim_number)}</span></span>
+              <span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span>
+            </div>
+            <div class="small" style="margin-bottom:8px;line-height:1.45">${esc(t.statement_md)}</div>
+            <input type="text" name="diag_ans_${esc(t.id)}" data-diag-ans="${esc(t.id)}" value="${esc(state.diagAnswers[t.id] || '')}" placeholder="Ваш ответ (число или строка)">
+          </div>
+        `).join('')}
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+          <button type="submit" class="btn btn-primary" ${state.diagSubmitting ? 'disabled' : ''}>${state.diagSubmitting ? 'Проверяем…' : 'Завершить диагностику и собрать план'}</button>
+          <button type="button" class="btn btn-ghost" data-cancel-diag>Закрыть</button>
+        </div>
+      </form>
+    </section>`;
+  }
+  if (state.diagResult) {
+    const r = state.diagResult;
+    return `
+    <section class="card diag-card" id="today-interactive-slot" style="margin-bottom:18px">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">✅ Персональный план обновлён!</h3>
+          <span class="xs muted">Точность: ${r.correct_count}/${r.total} (${r.accuracy_pct}%)${r.bonus_awarded ? ` · начислено +${r.bonus_awarded} бонусов` : ''}</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-diag-result>Свернуть</button>
+      </div>
+      ${(r.weak_topics || []).length ? `
+        <div style="margin-bottom:12px">
+          <div class="xs muted" style="font-weight:800;margin-bottom:6px">Слабые темы (подняли наверх плана):</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${r.weak_topics.map((w) => `<span class="chip chip-amber">🎯 ${esc(w.title)}</span>`).join('')}
+          </div>
+        </div>
+      ` : `<div class="notice notice-ok" style="margin-bottom:12px"><span>Отличный старт! Ошибок в диагностике нет — переходим к следующему блоку трека.</span></div>`}
+      <div class="plan-list">
+        ${(r.priority_plan || []).map((p) => `
+          <div class="plan-item">
+            <span class="plan-dot">${p.priority ? '🎯' : '▸'}</span>
+            <div class="plan-body">
+              <b>${esc(p.title)}</b>
+              <span>${esc(p.reason)} · ${p.estimated_minutes || 25} мин</span>
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" data-open-topic="${esc(p.topic_id)}">Открыть</button>
+          </div>
+        `).join('')}
+      </div>
+    </section>`;
+  }
+  if (state.activeSprint) {
+    return `
+    <section class="card diag-card" id="today-interactive-slot" style="margin-bottom:18px">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">⚡ Спринт слабых мест (${(state.activeSprint.tasks || []).length} задач)</h3>
+          <span class="xs muted">Реши 5 коротких задач — за 5/5 начислим +30 бонусов и закроем шаг разминки</span>
+        </div>
         <button type="button" class="btn btn-ghost btn-sm" data-close-sprint>Закрыть</button>
       </div>
       <form id="sprint-submit-form" style="display:flex;flex-direction:column;gap:10px">
@@ -2075,9 +2024,11 @@ function renderTodayTab() {
         `).join('')}
         <button type="submit" class="btn btn-lime btn-sm" style="align-self:flex-start">Проверить спринт</button>
       </form>
-    </section>
-  ` : state.sprintResult ? `
-    <section class="card" style="margin-bottom:16px">
+    </section>`;
+  }
+  if (state.sprintResult) {
+    return `
+    <section class="card" id="today-interactive-slot" style="margin-bottom:18px">
       <div class="card-head">
         <h3 class="card-title">${state.sprintResult.perfect ? '🎉 Спринт 5/5 пройден!' : `Спринт проверен: ${state.sprintResult.correct_count}/${state.sprintResult.total}`}</h3>
         <button type="button" class="btn btn-ghost btn-sm" data-close-sprint>Свернуть</button>
@@ -2091,77 +2042,175 @@ function renderTodayTab() {
           </div>
         `).join('')}
       </div>
-    </section>
-  ` : ''}
+    </section>`;
+  }
+  return '';
+}
 
-  <div class="today-exam-banner">
-    <div class="teb-left">
-      <span class="teb-ic">${ICONS.timer}</span>
-      <div>
-        <b>${mockExamsCount > 0 ? `Пробные экзамены · сдано: ${mockExamsCount}` : 'Проверь себя на пробном экзамене'}</b>
-        <span>${mockExamsCount > 0 ? '10 задач · таймер 30 минут · подробный разбор и слабые темы' : '10 задач · 30 мин · +60 бонусов за первый пробник'}</span>
+function renderTodayTab() {
+  const d = state.dashboard || {};
+  const st = d.stats || {};
+  const route = d.personal_route || null;
+  const diagSaved = d.diagnostic || state.user?.diag || null;
+  const mathScore = st.predicted_scores?.math ?? 0;
+  const infScore = st.predicted_scores?.inf ?? 0;
+  const mathUntested = Boolean(st.predicted_untested?.math) && Number(mathScore) === 0;
+  const infUntested = Boolean(st.predicted_untested?.inf) && Number(infScore) === 0;
+  const streak = st.streak_days ?? 0;
+  const bonus = getBonusBalance();
+  const mockExamsCount = Number(st.mock_exams_count ?? 0);
+  const reviews = d.spaced_reviews || [];
+  const dueReviews = reviews.filter((r) => r.due_now);
+  const userSubjs = Array.isArray(state.user?.subjects) && state.user.subjects.length ? state.user.subjects : ['math', 'inf'];
+  const showMath = userSubjs.includes('math');
+  const showInf = userSubjs.includes('inf');
+
+  const steps = (route && route.enabled && Array.isArray(route.today_steps)) ? route.today_steps : [];
+  const doneCount = steps.filter((s) => s.done).length;
+  const curStep = steps.find((s) => s.is_current) || steps.find((s) => !s.done) || null;
+  const dayPct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
+  const goalLbl = route
+    ? (route.exam_type === 'oge' && Number(route.target_score) <= 5
+      ? `Оценка ${route.target_score}`
+      : `${route.target_score} ${ruPlural(route.target_score, 'балл', 'балла', 'баллов')}`)
+    : '—';
+
+  const heroGuide = (route && route.enabled && steps.length)
+    ? (curStep
+      ? `Иди по блокам по порядку (1 → ${steps.length}). Сейчас начни с блока «Шаг ${curStep.step_num || 1}: ${curStep.category || _fallbackStepCategory(curStep.kind)}».`
+      : `🎉 Все ${steps.length} ${_ruBlockWord(steps.length)} плана на сегодня закрыты! Можешь отдохнуть или решить пробник.`)
+    : 'Рекомендации маршрута отключены — выбирай любую лекцию или задачи в свободном режиме.';
+
+  return `
+  <section class="today-hero-card">
+    <div class="today-hero-left">
+      <div class="today-hero-pills">
+        <span class="chip chip-lime">План на сегодня</span>
+        ${route ? `<span class="chip chip-dark">Маршрут ИИ ${esc(route.source_label || 'по кодификатору ФИПИ')}</span>` : ''}
       </div>
+      <h2>Привет, ${esc(state.user?.name || 'ученик')}! Вот твой план на сегодня</h2>
+      <p class="today-hero-sub">${esc(heroGuide)}</p>
+      ${steps.length ? `
+        <div class="today-hero-prog">
+          <div class="today-hero-prog-top">
+            <span>Выполнено сегодня: <b>${doneCount} из ${steps.length}</b> ${_ruBlockWord(steps.length)}</span>
+            <span>~${route?.total_minutes || 0} мин на весь план</span>
+          </div>
+          <div class="prog-bar dark lime"><i style="width:${dayPct}%"></i></div>
+        </div>
+      ` : ''}
     </div>
-    <button type="button" class="btn btn-primary btn-sm" data-tab="exams">К пробникам →</button>
+    <div class="today-hero-right">
+      <div class="today-hero-mascots">
+        ${showMath ? mascotSVG('pifagor', 'happy', 52) : ''}
+        ${showInf ? mascotSVG('bayt', 'idle', 52) : ''}
+      </div>
+      ${route ? `
+        <div class="today-hero-stats">
+          <div class="ths-tile">
+            <span>🎯 Цель</span>
+            <b>${esc(goalLbl)}</b>
+          </div>
+          <div class="ths-tile">
+            <span>⏳ До экзамена</span>
+            <b>${route.days_left !== null && route.days_left !== undefined
+              ? `${route.days_left} дн.`
+              : `<button type="button" class="ths-link" data-route-edit-toggle>Указать дату</button>`}</b>
+          </div>
+          <div class="ths-tile">
+            <span>⚡ Темп</span>
+            <b>${esc(route.intensity_label || 'Обычный')} · ~${route.total_minutes || 0} м</b>
+          </div>
+        </div>
+        <button type="button" class="btn ${state.routeEditOpen ? 'btn-lime' : 'btn-dark-ghost'} btn-sm" data-route-edit-toggle>
+          ${state.routeEditOpen ? '✓ Готово' : '⚙️ Настроить план'}
+        </button>
+      ` : ''}
+    </div>
+  </section>
+
+  ${renderPersonalRouteCard(route, { diagSaved })}
+  ${renderTodayInteractiveSlot()}
+
+  <div class="today-overview-grid">
+    <section class="today-ov-card">
+      <div class="today-ov-head">
+        <span class="today-ov-ic">📊</span>
+        <h3>Статистика и прогноз</h3>
+      </div>
+      <div class="today-ov-metrics">
+        ${showMath ? `
+          <div class="tov-stat">
+            <span class="xs muted">Математика</span>
+            <b class="blue">${mathUntested ? '—' : `${mathScore}/100`}</b>
+          </div>` : ''}
+        ${showInf ? `
+          <div class="tov-stat">
+            <span class="xs muted">Информатика</span>
+            <b class="violet">${infUntested ? '—' : `${infScore}/100`}</b>
+          </div>` : ''}
+        <div class="tov-stat">
+          <span class="xs muted">Серия</span>
+          <b>🔥 ${streak} дн.</b>
+        </div>
+        <div class="tov-stat">
+          <span class="xs muted">Бонусы</span>
+          <b class="teal">${bonus}</b>
+        </div>
+      </div>
+      <p class="xs muted" style="margin-top:4px">${(showMath && mathUntested) || (showInf && infUntested) ? 'Прогноз появится после первых решённых задач или диагностики.' : '1 бонус = 1 ₽ скидки на подписку (до 20%).'}</p>
+      <button type="button" class="btn btn-soft btn-sm today-ov-btn" data-tab="progress">Вся успеваемость →</button>
+    </section>
+
+    <section class="today-ov-card ${diagSaved?.completed_at ? 'exam' : 'diag'}">
+      ${diagSaved?.completed_at ? `
+        <div class="today-ov-head">
+          <span class="today-ov-ic">⏱️</span>
+          <h3>Пробный экзамен</h3>
+        </div>
+        <p class="small" style="color:var(--txt);margin-bottom:6px"><b>${mockExamsCount > 0 ? `Сдано пробников: ${mockExamsCount}` : 'Проверь силы в формате экзамена'}</b></p>
+        <p class="xs muted">Короткий (10 задач · 30 мин) или расширенный (18 задач · 90 мин) с разбором слабых тем. Диагностика: ${diagSaved.correct_count ?? 0}/${diagSaved.total ?? 0} (${diagSaved.accuracy_pct ?? 0}%).</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto">
+          <button type="button" class="btn btn-primary btn-sm" data-tab="exams">К пробникам →</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-start-diag>Обновить диагностику</button>
+        </div>
+      ` : `
+        <div class="today-ov-head">
+          <span class="today-ov-ic">🎯</span>
+          <h3>Входная диагностика</h3>
+        </div>
+        <p class="small" style="color:var(--txt);margin-bottom:6px"><b>6 коротких задач · ~5 минут</b></p>
+        <p class="xs muted">Узнаем твой текущий уровень, поднимем слабые темы в Шаг 1–2 плана и начислим <b>+35 бонусов</b>.</p>
+        <button type="button" class="btn btn-lime btn-sm today-ov-btn" data-start-diag>Пройти диагностику →</button>
+      `}
+    </section>
+
+    <section class="today-ov-card">
+      <div class="today-ov-head">
+        <span class="today-ov-ic">🔁</span>
+        <h3>Повторения по расписанию</h3>
+      </div>
+      ${dueReviews.length ? `
+        <div class="tov-review-list">
+          ${dueReviews.slice(0, 2).map((r) => `
+            <div class="tov-review-row">
+              <div>
+                <b>${esc(r.title || r.topic_title || 'Тема')}</b>
+                <span class="xs muted">${esc(subjLabel(r.subject))} · интервал ${r.interval_days || 1} дн.</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(r.topic_id)}">Повторить</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : `
+        <p class="small" style="color:var(--teal);font-weight:700">На сегодня долгов нет ✓</p>
+        <p class="xs muted">После сдачи контрольной темы сами попадают сюда через 1 → 3 → 7 → 14 → 30 дней.</p>
+      `}
+      <button type="button" class="btn btn-ghost btn-sm today-ov-btn" data-tab="mistakes">Журнал ошибок →</button>
+    </section>
   </div>
 
-  <details class="card" style="margin-bottom:16px">
-    <summary class="card-title" style="cursor:pointer">Дополнительные темы и очередь интервальных повторений (${reviews.length} повтор. · ${plan.length} тем)</summary>
-    <div class="grid-2" style="margin-top:14px">
-      <div>
-        <div class="xs muted" style="font-weight:800;margin-bottom:8px">Очередь интервальных повторений</div>
-        ${reviews.length ? `
-          <div class="plan-list">
-            ${reviews.map((r) => `
-              <div class="plan-item">
-                <span class="plan-dot" style="background:var(--amber-soft);color:#B26A00">↻</span>
-                <div class="plan-body">
-                  <b>${esc(r.topic_title || r.title || 'Тема')}</b>
-                  <span>${esc(subjLabel(r.subject))} · интервал ${r.interval_days || 1} дн. · срок: ${fmtDate(r.next_review_at || r.due_at)}</span>
-                </div>
-                <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(r.topic_id || r.id)}">Повторить</button>
-              </div>
-            `).join('')}
-          </div>
-        ` : `<p class="small muted">На сегодня повторений нет 🎉 После сдачи контрольной тема появится здесь по расписанию 1 → 3 → 7 → 14 → 30 дней.</p>`}
-      </div>
-      <div>
-        <div class="xs muted" style="font-weight:800;margin-bottom:8px">Сверх дневного плана (по желанию)</div>
-        ${plan.length ? `
-          <div class="plan-list">
-            ${plan.map((item) => `
-              <div class="plan-item ${item.done ? 'done' : ''}">
-                <span class="plan-dot">${item.done ? '✓' : '▸'}</span>
-                <div class="plan-body">
-                  <b>${item.priority ? `<span class="chip chip-amber" style="margin-right:6px;padding:2px 7px;font-size:.7rem">🎯 Приоритет</span>` : ''}${esc(item.title || item.name || item.t)}</b>
-                  <span>${esc(item.subtitle || subjLabel(item.subject || item.s))} · ${esc(item.minutes || item.duration_min || 15)} мин</span>
-                </div>
-                ${item.topic_id ? `<button type="button" class="btn btn-ghost btn-sm" ${item.kind === 'test' || item.kind === 'review' ? `data-start-test="${esc(item.topic_id)}"` : `data-open-topic="${esc(item.topic_id)}"`}>Открыть</button>` : ''}
-              </div>
-            `).join('')}
-          </div>
-        ` : `<p class="muted small">План сформируется после первой лекции или контрольной.</p>`}
-      </div>
-    </div>
-  </details>
-
-  <section class="card">
-    <div class="card-head">
-      <h3 class="card-title">Прогресс по темам</h3>
-      <button type="button" class="btn btn-ghost btn-sm" data-tab="progress">Подробно</button>
-    </div>
-    ${topics.length ? topics.map((t) => {
-      const pct = Math.min(100, Math.max(0, Number(t.progress_pct ?? t.progress ?? 0)));
-      return `
-        <div class="prog-row">
-          <div class="prog-top">
-            <span>${esc(t.title || t.name)} <span class="muted2 xs">· ${esc(subjLabel(t.subject))}</span></span>
-            <span>${Math.round(pct)}%</span>
-          </div>
-          <div class="prog-bar ${isInf(t.subject) ? 'inf' : ''}"><i style="width:${pct}%"></i></div>
-        </div>`;
-    }).join('') : `<p class="muted small">Пока нет данных по темам — открой первую интерактивную лекцию!</p>`}
-  </section>`;
+  ${renderWeeklyChallengesSection(d.weekly_challenges)}`;
 }
 
 function renderLecturesTab() {
@@ -4437,7 +4486,7 @@ function renderAdminTab() {
   </section>`;
 }
 
-function renderPersonalRouteCard(route) {
+function renderPersonalRouteCard(route, opts = {}) {
   if (!route) return '';
   if (!route.enabled) {
     return `
@@ -4454,36 +4503,10 @@ function renderPersonalRouteCard(route) {
   const seq = route.sequence || [];
   const skipped = route.skipped_topics || [];
   const alts = route.available_alternatives || [];
-  const _ruPts = (n) => {
-    const a = Math.abs(Math.floor(Number(n) || 0));
-    if (a % 100 >= 11 && a % 100 <= 14) return 'баллов';
-    const r = a % 10;
-    return r === 1 ? 'балл' : (r >= 2 && r <= 4 ? 'балла' : 'баллов');
-  };
-  const goalLbl = route.exam_type === 'oge' && Number(route.target_score) <= 5
-    ? `Оценка ${route.target_score}`
-    : `${route.target_score} ${_ruPts(route.target_score)}`;
+  const diagSaved = opts.diagSaved || null;
 
   return `
-  <section class="card route-card" id="personal-route-card">
-    <div class="card-head" style="align-items:flex-start;gap:12px">
-      <div>
-        <div class="route-meta-pills">
-          <span class="chip chip-blue">🧭 Персональный маршрут</span>
-          <span class="chip chip-lime">🎯 Цель — ${esc(goalLbl)}</span>
-          ${route.days_left !== null && route.days_left !== undefined
-            ? `<span class="chip chip-amber">⏳ До экзамена: ${route.days_left} дн.</span>`
-            : `<button type="button" class="chip" data-route-edit-toggle style="cursor:pointer">📅 Указать дату экзамена</button>`}
-          <span class="chip chip-violet">⚡ ${esc(route.intensity_label || 'Обычный')} · ~${route.total_minutes || 0} мин</span>
-        </div>
-        <h3 class="card-title" style="margin-top:10px">${esc(route.mascot_intro || 'Сегодня рекомендую:')}</h3>
-        <span class="xs muted">Сформировано ИИ ${esc(route.source_label || 'по кодификатору ФИПИ')}</span>
-      </div>
-      <button type="button" class="btn ${state.routeEditOpen ? 'btn-primary' : 'btn-soft'} btn-sm" data-route-edit-toggle>
-        ${state.routeEditOpen ? 'Готово' : '⚙️ Настроить план'}
-      </button>
-    </div>
-
+  <section class="route-blocks-section" id="personal-route-card">
     ${state.routeEditOpen ? `
       <div class="route-editor">
         <div class="route-editor-grid">
@@ -4491,8 +4514,8 @@ function renderPersonalRouteCard(route) {
             <div class="xs" style="font-weight:800;margin-bottom:8px">Цель и дата экзамена</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
               <label class="xs muted" style="display:flex;flex-direction:column;gap:4px">
-                Цель (${route.exam_type === 'oge' ? '2–5 или баллы' : 'баллы ЕГЭ'})
-                <input type="number" name="target_score" min="2" max="100" value="${esc(route.target_score || 80)}" class="route-inp" style="width:110px">
+                Цель (${route.exam_type === 'oge' ? '3–5' : 'баллы ЕГЭ'})
+                <input type="number" name="target_score" min="${route.exam_type === 'oge' ? 3 : 40}" max="${route.exam_type === 'oge' ? 5 : 100}" value="${esc(route.target_score || (route.exam_type === 'oge' ? 4 : 80))}" class="route-inp" style="width:110px">
               </label>
               <label class="xs muted" style="display:flex;flex-direction:column;gap:4px">
                 Дата экзамена
@@ -4530,37 +4553,75 @@ function renderPersonalRouteCard(route) {
       </div>
     ` : ''}
 
-    <div class="route-steps-list">
-      ${steps.map((st) => `
-        <div class="route-step">
-          <div class="route-step-main">
-            <span class="route-step-ic">${st.icon || '▸'}</span>
-            <div class="route-step-body">
-              <b>${esc(st.title)} <span class="route-min">— ${st.minutes} мин</span></b>
-              <span class="xs muted">${esc(st.subtitle || '')}</span>
+    <div class="plan-blocks-head">
+      <div>
+        <h3>📋 Шаги на сегодня</h3>
+        <span class="xs muted">Крупные блоки по порядку: теория → практика → разминка → проверка</span>
+      </div>
+      ${!diagSaved?.completed_at ? `
+        <button type="button" class="btn btn-soft btn-sm" data-start-diag>🎯 Уточнить план диагностикой (+35)</button>
+      ` : ''}
+    </div>
+
+    <div class="plan-blocks-grid">
+      ${steps.map((st, idx) => {
+        const sNum = st.step_num || idx + 1;
+        const cat = st.category || _fallbackStepCategory(st.kind);
+        const heading = _formatRouteStepHeading(st);
+        const subjTxt = isInf(st.subject) ? '💻 Информатика' : '📐 Математика';
+        const kimTxt = st.kim_number ? ` · Задание № ${esc(st.kim_number)}` : '';
+        const isCurrent = Boolean(st.is_current) && !st.done;
+        const isDone = Boolean(st.done);
+        return `
+        <article class="plan-block-card kind-${esc(st.kind || 'lecture')} ${isCurrent ? 'is-current' : ''} ${isDone ? 'is-done' : ''}">
+          <div class="pbc-top">
+            <div class="pbc-step-badge">
+              <span class="pbc-num">ШАГ ${sNum}</span>
+              <span class="pbc-cat">${esc(cat)}</span>
+            </div>
+            ${isDone
+              ? `<span class="pbc-status done">✓ Выполнено</span>`
+              : isCurrent
+                ? `<span class="pbc-status current">● Начни сейчас · ${st.minutes} мин</span>`
+                : `<span class="pbc-status">⏱ ${st.minutes} мин</span>`}
+          </div>
+
+          <div class="pbc-meta">
+            <span>${st.icon || '▸'} ${subjTxt}${kimTxt}</span>
+          </div>
+
+          <div class="pbc-body">
+            <h4>${esc(heading)}</h4>
+            <p class="pbc-sub">${esc(st.subtitle || '')}</p>
+            ${st.progress_label ? `<div class="pbc-progress">${esc(st.progress_label)}</div>` : ''}
+          </div>
+
+          <div class="pbc-foot">
+            <button type="button" class="btn ${isDone ? 'btn-soft' : isCurrent ? 'btn-primary' : 'btn-outline-primary'} pbc-cta" data-route-run-step="${esc(st.id)}" data-route-action="${esc(st.action)}" data-route-topic="${esc(st.topic_id)}" data-route-count="${esc(st.practice_count || '')}">
+              ${esc(st.cta_label || 'Начать')} →
+            </button>
+            <div class="pbc-sec-acts">
+              <button type="button" class="pbc-link" data-route-swap-open="${esc(st.id)}" title="Выбрать другую тему">Другая тема</button>
+              <button type="button" class="pbc-link" data-route-skip="${esc(st.topic_id)}" title="Пропустить эту тему">Пропустить</button>
             </div>
           </div>
-          <div class="route-step-actions">
-            <button type="button" class="btn btn-primary btn-sm" data-route-run-step="${esc(st.id)}" data-route-action="${esc(st.action)}" data-route-topic="${esc(st.topic_id)}">Начать</button>
-            <button type="button" class="btn btn-soft btn-sm" data-route-swap-open="${esc(st.id)}">Другое задание</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-route-skip="${esc(st.topic_id)}" title="Пропустить эту тему">Пропустить</button>
-          </div>
+
           ${state.routeSwapStepId === st.id ? `
             <form class="route-swap-form" data-route-swap-form="${esc(st.id)}">
-              <select name="topic_id" class="route-inp" style="flex:1;min-width:180px">
+              <select name="topic_id" class="route-inp" style="flex:1;min-width:160px">
                 ${alts.map((a) => `<option value="${esc(a.topic_id)}" ${a.topic_id === st.topic_id ? 'selected' : ''}>${esc(a.title)} (№ ${esc(a.kim_number || '—')})</option>`).join('')}
               </select>
               <button type="submit" class="btn btn-lime btn-sm">Заменить</button>
               <button type="button" class="btn btn-ghost btn-sm" data-route-swap-cancel>Отмена</button>
             </form>
           ` : ''}
-        </div>
-      `).join('')}
+        </article>`;
+      }).join('')}
     </div>
 
     ${seq.length ? `
-      <details class="route-seq-details" ${state.routeEditOpen ? 'open' : ''}>
-        <summary class="small" style="cursor:pointer;font-weight:800;color:var(--ink)">Последовательность тем маршрута (${seq.length})</summary>
+      <details class="card route-seq-card" ${state.routeEditOpen ? 'open' : ''}>
+        <summary class="small" style="cursor:pointer;font-weight:800;color:var(--ink)">🗺️ Что дальше по маршруту (${seq.length} тем)</summary>
         <div class="route-seq">
           ${seq.slice(0, 8).map((item, idx) => `
             <div class="route-seq-item ${esc(item.status)}">
@@ -5345,6 +5406,9 @@ document.addEventListener('click', async (e) => {
   // Entrance Diagnostic actions
   if (target.closest('[data-start-diag]')) {
     await startDiagnostic(state.diagExamType);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => document.getElementById('today-interactive-slot')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+    }
     return;
   }
   const diagExBtn = target.closest('[data-diag-exam]');
@@ -5544,7 +5608,8 @@ document.addEventListener('click', async (e) => {
       const pr = state.dashboard?.personal_route || {};
       const stepObj = (pr.today_steps || []).find((x) => x.topic_id === tid && x.action === 'bank');
       const mCount = stepObj?.title?.match(/Решить\s+(\d+)/);
-      const targetCount = mCount ? Number(mCount[1]) : 5;
+      const attrCount = Number(routeRun.getAttribute('data-route-count'));
+      const targetCount = attrCount > 0 ? attrCount : (mCount ? Number(mCount[1]) : 5);
       state.bankSeries = {
         topicId: tid,
         topicTitle: tpObj?.title || stepObj?.title || tid,
@@ -5572,6 +5637,9 @@ document.addEventListener('click', async (e) => {
       } finally {
         state.sprintLoading = false;
         render();
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => document.getElementById('today-interactive-slot')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+        }
       }
     }
     return;

@@ -1033,6 +1033,12 @@ def test_personal_route_and_transition_advice(client: TestClient):
     assert route["enabled"] is True
     assert route["intensity"] == "normal"
     assert len(route["today_steps"]) >= 3
+    for s_item in route["today_steps"]:
+        for key in ("step_num", "category", "cta_label", "progress_label", "done", "is_current"):
+            assert key in s_item
+    assert route["today_steps"][0]["kind"] == "lecture"
+    assert "Изучить" in route["today_steps"][0]["title"]
+    assert route["today_steps"][0]["is_current"] is True
     assert len(route["sequence"]) >= 3
     assert "Твоя цель" in route["mascot_intro"]
 
