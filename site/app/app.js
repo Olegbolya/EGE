@@ -2093,7 +2093,7 @@ function renderTodayTab() {
       ${steps.length ? `
         <div class="today-hero-prog">
           <div class="today-hero-prog-top">
-            <span>Выполнено сегодня: <b>${doneCount} из ${steps.length}</b> ${_ruBlockWord(steps.length)}</span>
+            <span>Выполнено сегодня: <b>${doneCount} из ${steps.length}</b> ${steps.length === 1 ? 'блока' : 'блоков'}</span>
             <span>~${route?.total_minutes || 0} мин на весь план</span>
           </div>
           <div class="prog-bar dark lime"><i style="width:${dayPct}%"></i></div>
@@ -2118,8 +2118,8 @@ function renderTodayTab() {
               : `<button type="button" class="ths-link" data-route-edit-toggle>Указать дату</button>`}</b>
           </div>
           <div class="ths-tile">
-            <span>⚡ Темп</span>
-            <b>${esc(route.intensity_label || 'Обычный')} · ~${route.total_minutes || 0} м</b>
+            <span>⚡ Темп · ~${route.total_minutes || 0} мин</span>
+            <b>${esc(route.intensity_label || 'Обычный')}</b>
           </div>
         </div>
         <button type="button" class="btn ${state.routeEditOpen ? 'btn-lime' : 'btn-dark-ghost'} btn-sm" data-route-edit-toggle>
@@ -4587,7 +4587,7 @@ function renderPersonalRouteCard(route, opts = {}) {
           </div>
 
           <div class="pbc-meta">
-            <span>${st.icon || '▸'} ${subjTxt}${kimTxt}</span>
+            <span>${subjTxt}${kimTxt}</span>
           </div>
 
           <div class="pbc-body">
