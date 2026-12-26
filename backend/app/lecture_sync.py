@@ -382,7 +382,7 @@ def _extract_math_semantic_terms(line: str) -> list[str]:
                 cur = ""
                 i += 1
                 continue
-            if ch in "+−±⇒→⇔" and cur.strip():
+            if ch in "+−±⇒→⇔" and cur.strip() and not (ch in "+−±" and re.search(r"[=<>≤≥≠≡]\s*$", cur)):
                 terms.append(cur.strip())
                 cur = ch
                 i += 1

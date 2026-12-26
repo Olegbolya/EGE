@@ -821,6 +821,7 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       tk.setAttribute('data-tok-pct', String(pct));
     });
   });
+  board.dataset.hwCal = '1';
 }
 let currentAudio = null;
 let currentAudioSegKey = null;
@@ -1453,6 +1454,10 @@ function updateBoardTokenDOM(segPct) {
   const board = document.getElementById('lecture-visual-board');
   if (!board) return;
   _ensureMathLineTokensDOM(board);
+  if (board.dataset.hwCal !== '1' && state.activeTopic) {
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    if (seg && seg._timings) _calibrateBoardAndSubtitlesToTimings(seg, seg._timings);
+  }
   const pct = Math.max(0, Math.min(100, Number(segPct) || 0));
   const lineEls = board.querySelectorAll('.vb-line');
   const liveEl = document.getElementById('vb-live-tok');
@@ -1710,6 +1715,7 @@ async function playSegment(idx, resumeSec = 0) {
   const ttsKey = `${mascot}:${clean.slice(0, 1500)}`;
   const cachedTimings = ttsTimingsCache.get(ttsKey);
   if (cachedTimings) {
+    seg._timings = cachedTimings;
     _calibrateBoardAndSubtitlesToTimings(seg, cachedTimings);
   }
 
@@ -3232,9 +3238,12 @@ function _buildBoardTips(seg, inf) {
 function _computeBoardLineCues(seg, lines) {
   const n = lines.length;
   if (!n) return [0];
-  if (Array.isArray(seg?.line_cues) && seg.line_cues.length === n) {
+  const srcCues = (Array.isArray(seg?._calLineCues) && seg._calLineCues.length === n)
+    ? seg._calLineCues
+    : seg?.line_cues;
+  if (Array.isArray(srcCues) && srcCues.length === n) {
     let prev = 0;
-    return seg.line_cues.map((v, i) => {
+    return srcCues.map((v, i) => {
       const raw = Number(v);
       if (i === 0) return 0;
       const clamped = Number.isFinite(raw) ? Math.max(prev + 1, Math.min(98, raw)) : Math.round((i / n) * 100);
