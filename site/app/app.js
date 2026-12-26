@@ -770,6 +770,371 @@ function getLectureTimeline() {
   return { durs, offsets, total, segTime, segDur: liveDur, segPct, globalSec, globalPct };
 }
 
+function _buildSpeechWeightTable(speech) {
+  const s = String(speech || '');
+  const len = s.length;
+  const cum = new Array(len + 1);
+  cum[0] = 0;
+  for (let i = 0; i < len; i++) {
+    const ch = s[i];
+    let w = 1;
+    if (ch === '.' || ch === '!' || ch === '?' || ch === '…') w = 14;
+    else if (ch === ',' || ch === ';' || ch === ':' || ch === '—' || ch === '–') w = 7;
+    cum[i + 1] = cum[i] + w;
+  }
+  return { text: s, lower: s.toLowerCase(), cum, total: Math.max(1, cum[len] || 1) };
+}
+
+function _charPosToSpeechPct(charIdx, table) {
+  if (!table || !table.total) return 0;
+  const safe = Math.max(0, Math.min(table.text.length, Number(charIdx) || 0));
+  return Math.round((table.cum[safe] / table.total) * 1000) / 10;
+}
+
+const _PY_KEYWORDS = new Set([
+  'from', 'import', 'def', 'return', 'for', 'while', 'if', 'elif', 'else',
+  'in', 'and', 'or', 'not', 'pass', 'break', 'continue', 'True', 'False', 'None'
+]);
+const _PY_BUILTINS = new Set([
+  'range', 'print', 'len', 'sum', 'min', 'max', 'any', 'all', 'lru_cache',
+  'int', 'bin', 'hex', 'float', 'str', 'list', 'set', 'dict', 'replace', 'count'
+]);
+
+const _TOKEN_SYNONYMS = {
+  for: ['слово for', 'цикл for', 'for', 'цикл'],
+  while: ['пока внутри', 'цикл while', 'while', 'пока'],
+  in: ['слово in', ' in ', 'встречается', 'перебор'],
+  range: ['функция range', 'range', 'диапазон', 'последовательност'],
+  print: ['команда print', 'print', 'вывед', 'вывод', 'напечата'],
+  if: ['условие if', 'если ', ' if'],
+  else: ['ветка else', 'иначе', 'else'],
+  elif: ['elif', 'иначе если'],
+  ':': ['двоеточи'],
+  __indent__: ['четыре пробела', 'пробел', 'отступ', 'телом цикла', 'тело цикла'],
+  '//': ['двойной слеш', 'целочисленн', 'целая часть'],
+  '%': ['процент', 'остаток'],
+  '==': ['равно'],
+  '+=': ['прибавляем', 'увеличи', 'складываем'],
+  '0': ['ноль', 'нуля', 'нулю'],
+  '1': ['один', 'единиц'],
+  '2': ['два', 'двух', 'двойк', 'чётн'],
+  '3': ['три', 'трёх', 'тройк'],
+  '4': ['четыр'],
+  '5': ['пять', 'пяти', 'пятёрк'],
+  '6': ['шесть', 'шести'],
+  '7': ['семь', 'семи'],
+  '8': ['восемь', 'восьми', 'восьмёрк'],
+  '9': ['девять', 'девяти'],
+  '10': ['десять', 'десяти'],
+};
+
+function _describeCodeToken(tok) {
+  if (tok === '__indent__') return 'Отступ тела цикла (4 пробела)';
+  if (tok === 'for') return 'for — ключевое слово цикла';
+  if (tok === 'while') return 'while — цикл с условием';
+  if (tok === 'in') return 'in — перебор элементов';
+  if (tok === 'range') return 'range() — диапазон целых чисел';
+  if (tok === 'print') return 'print() — вывод результата';
+  if (tok === 'if') return 'if — проверка условия';
+  if (tok === 'elif') return 'elif — доп. условие';
+  if (tok === 'else') return 'else — ветка «иначе»';
+  if (tok === 'def') return 'def — объявление функции';
+  if (tok === 'return') return 'return — возврат ответа';
+  if (tok === 'break') return 'break — досрочный выход';
+  if (tok === 'continue') return 'continue — пропуск шага';
+  if (tok === ':') return ': — начало блока с отступом';
+  if (tok === '//') return '// — целочисленное деление';
+  if (tok === '%') return '% — остаток от деления';
+  if (tok === '==') return '== — проверка равенства';
+  if (tok === '!=') return '!= — проверка неравенства';
+  if (tok === '+=') return '+= — прибавить и сохранить';
+  if (tok === '*=') return '*= — умножить и сохранить';
+  if (tok === '=') return '= — присваивание значения';
+  if (/^[a-zA-Z]$/.test(tok)) return `${tok} — переменная`;
+  if (/^\d+$/.test(tok)) return `${tok} — числовое значение`;
+  if (/^['"].*['"]$/.test(tok)) return `${tok} — строка текста`;
+  if (/^[A-Za-z_]\w*$/.test(tok)) return `${tok} — имя / функция`;
+  return tok;
+}
+
+function _tokenizeCodeLine(line) {
+  const tokens = [];
+  const raw = String(line || '');
+  const indentMatch = raw.match(/^( +)/);
+  let rest = raw;
+  if (indentMatch && indentMatch[1].length >= 2) {
+    tokens.push({ kind: 'indent', text: indentMatch[1], key: '__indent__', cls: 'vb-indent' });
+    rest = raw.slice(indentMatch[1].length);
+  } else if (indentMatch) {
+    tokens.push({ kind: 'ws', text: indentMatch[1] });
+    rest = raw.slice(indentMatch[1].length);
+  }
+  const commentIdx = (() => {
+    let inQ = null;
+    for (let i = 0; i < rest.length; i++) {
+      const ch = rest[i];
+      if (inQ) {
+        if (ch === inQ && rest[i - 1] !== '\\') inQ = null;
+      } else if (ch === '\'' || ch === '"') {
+        inQ = ch;
+      } else if (ch === '#') {
+        return i;
+      }
+    }
+    return -1;
+  })();
+  const codePart = commentIdx >= 0 ? rest.slice(0, commentIdx) : rest;
+  const commentPart = commentIdx >= 0 ? rest.slice(commentIdx) : '';
+  const re = /('(?:\\.|[^'])*'|"(?:\\.|[^"])*"|\/\/|==|!=|<=|>=|\+=|-=|\*=|\/=|->|⇒|→|[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*|\d+(?:[.,]\d+)?|[()[\]{}:.,+\-*/%<>=]|\s+|.)/g;
+  let m;
+  while ((m = re.exec(codePart)) !== null) {
+    const piece = m[0];
+    if (/^\s+$/.test(piece)) {
+      tokens.push({ kind: 'ws', text: piece });
+    } else if (/^['"]/.test(piece)) {
+      tokens.push({ kind: 'tok', text: piece, key: piece.toLowerCase(), cls: 'vb-str' });
+    } else if (_PY_KEYWORDS.has(piece)) {
+      tokens.push({ kind: 'tok', text: piece, key: piece.toLowerCase(), cls: 'vb-kw' });
+    } else if (_PY_BUILTINS.has(piece)) {
+      tokens.push({ kind: 'tok', text: piece, key: piece.toLowerCase(), cls: 'vb-fn' });
+    } else if (/^(\/\/|==|!=|<=|>=|\+=|-=|\*=|\/=|->|⇒|→|[+\-*/%<>=:])$/.test(piece)) {
+      tokens.push({ kind: 'tok', text: piece, key: piece, cls: 'vb-op' });
+    } else if (/^\d/.test(piece)) {
+      tokens.push({ kind: 'tok', text: piece, key: piece, cls: 'vb-num' });
+    } else if (/^[()[\]{}.,]$/.test(piece)) {
+      tokens.push({ kind: 'punct', text: piece, key: piece, cls: 'vb-punct' });
+    } else {
+      tokens.push({ kind: 'tok', text: piece, key: piece.toLowerCase(), cls: 'vb-var' });
+    }
+  }
+  if (commentPart) {
+    tokens.push({ kind: 'comment', text: commentPart, key: '__comment__', cls: 'vb-comment' });
+  }
+  return tokens;
+}
+
+function _computeBoardTokenPlan(seg, lines, lineCues, inf) {
+  const speech = _segSpeechText(seg);
+  const wTable = _buildSpeechWeightTable(speech);
+  const explicit = Array.isArray(seg?.token_cues) ? seg.token_cues : [];
+
+  return lines.map((line, lineIdx) => {
+    const startPct = Number(lineCues[lineIdx] ?? 0);
+    const endPct = lineIdx + 1 < lineCues.length ? Number(lineCues[lineIdx + 1]) : 98;
+    const span = Math.max(2, endPct - startPct);
+
+    if (inf) {
+      const parts = _tokenizeCodeLine(line);
+      const trackable = [];
+      parts.forEach((p, pi) => {
+        if (p.kind === 'tok' || p.kind === 'indent') trackable.push({ p, pi });
+      });
+      const plan = new Array(trackable.length).fill(null);
+
+      // 1. Explicit token_cues for this line
+      const lineExp = explicit.filter((c) => Number(c.line) === lineIdx);
+      for (const ec of lineExp) {
+        const want = String(ec.token || '').toLowerCase();
+        const foundIdx = trackable.findIndex((item, ti) => !plan[ti] && (item.p.key === want || item.p.text.toLowerCase() === want));
+        if (foundIdx >= 0) {
+          let pct = null;
+          if (Number.isFinite(Number(ec.pct))) {
+            pct = Math.max(0, Math.min(99, Number(ec.pct)));
+          } else if (ec.match) {
+            const pos = wTable.lower.indexOf(String(ec.match).toLowerCase());
+            if (pos >= 0) pct = _charPosToSpeechPct(pos, wTable);
+          }
+          plan[foundIdx] = {
+            pct,
+            label: ec.label || _describeCodeToken(trackable[foundIdx].p.key === '__indent__' ? '__indent__' : trackable[foundIdx].p.text),
+            explicit: true,
+          };
+        }
+      }
+
+      // 2. Synonym auto-alignment for unanchored tokens when line has no explicit cues
+      if (!lineExp.length && wTable.text.length > 0) {
+        let searchFrom = 0;
+        const approxStartChar = Math.floor((startPct / 100) * wTable.text.length * 0.85);
+        searchFrom = Math.max(0, Math.min(wTable.text.length, approxStartChar));
+        trackable.forEach((item, ti) => {
+          if (plan[ti]) return;
+          const key = item.p.key;
+          const syns = _TOKEN_SYNONYMS[key] || (key.length === 1 && /[a-z]/.test(key) ? [`переменн`, `счётчик`, `счетчик`, ` ${key} `, ` ${key},`] : [key]);
+          let hit = -1;
+          for (const syn of syns) {
+            if (syn.length < 2) continue;
+            const pos = wTable.lower.indexOf(syn.toLowerCase(), searchFrom);
+            if (pos >= 0) {
+              const candPct = _charPosToSpeechPct(pos, wTable);
+              if (candPct >= startPct - 4 && candPct <= endPct + 2) {
+                hit = pos;
+                break;
+              }
+            }
+          }
+          if (hit >= 0) {
+            searchFrom = hit + 1;
+            plan[ti] = {
+              pct: Math.max(startPct, Math.min(endPct - 0.5, _charPosToSpeechPct(hit, wTable))),
+              label: _describeCodeToken(key === '__indent__' ? '__indent__' : item.p.text),
+              explicit: false,
+            };
+          }
+        });
+      }
+
+      // 3. Interpolate missing percentages monotonically within [startPct, endPct]
+      const count = trackable.length;
+      let lastPct = startPct;
+      for (let ti = 0; ti < count; ti++) {
+        if (!plan[ti]) {
+          plan[ti] = { pct: null, label: _describeCodeToken(trackable[ti].p.key === '__indent__' ? '__indent__' : trackable[ti].p.text) };
+        }
+        if (plan[ti].pct === null || plan[ti].pct === undefined) {
+          let nextAnchorIdx = -1;
+          for (let j = ti + 1; j < count; j++) {
+            if (plan[j] && plan[j].pct !== null && plan[j].pct !== undefined) { nextAnchorIdx = j; break; }
+          }
+          const nextPct = nextAnchorIdx >= 0 ? Math.max(lastPct + 0.5, plan[nextAnchorIdx].pct) : (startPct + span * 0.94);
+          const stepsLeft = nextAnchorIdx >= 0 ? (nextAnchorIdx - ti + 1) : (count - ti + 1);
+          const pVal = ti === 0 ? startPct : lastPct + (nextPct - lastPct) / stepsLeft;
+          plan[ti].pct = Math.round(Math.max(0, Math.min(99, pVal)) * 10) / 10;
+        } else {
+          plan[ti].pct = Math.round(Math.max(lastPct, Math.min(99, plan[ti].pct)) * 10) / 10;
+        }
+        lastPct = plan[ti].pct;
+      }
+
+      return { lineIdx, inf: true, startPct, endPct, items: plan };
+    }
+
+    // Math line: build semantic cue slots (exact DOM atoms tagged after KaTeX render)
+    const clean = String(line || '').trim();
+    const rawHints = [];
+    if (/\\d?frac/.test(clean)) rawHints.push('дробь');
+    if (/\\sqrt/.test(clean)) rawHints.push('квадратный корень');
+    if (/\bD\b/.test(clean)) rawHints.push('дискриминант');
+    if (/sin/i.test(clean)) rawHints.push('синус');
+    if (/cos/i.test(clean)) rawHints.push('косинус');
+    if (/tg|tan/i.test(clean)) rawHints.push('тангенс');
+    const lineExp = explicit.filter((c) => Number(c.line) === lineIdx).map((c) => {
+      let pct = Number.isFinite(Number(c.pct)) ? Number(c.pct) : null;
+      if (pct === null && c.match) {
+        const pos = wTable.lower.indexOf(String(c.match).toLowerCase());
+        if (pos >= 0) pct = _charPosToSpeechPct(pos, wTable);
+      }
+      return { token: c.token || '', label: c.label || c.token || '', pct };
+    });
+    return { lineIdx, inf: false, startPct, endPct, rawHints, explicit: lineExp };
+  });
+}
+
+function _renderTokenizedCodeLine(line, lineIdx, linePlan) {
+  const parts = _tokenizeCodeLine(line);
+  let tIdx = 0;
+  return parts.map((p) => {
+    if (p.kind === 'ws') return esc(p.text);
+    if (p.kind === 'comment') return `<span class="vb-comment">${esc(p.text)}</span>`;
+    if (p.kind === 'punct') return `<span class="vb-punct">${esc(p.text)}</span>`;
+    const meta = linePlan?.items?.[tIdx] || { pct: linePlan?.startPct || 0, label: _describeCodeToken(p.key === '__indent__' ? '__indent__' : p.text) };
+    const id = `${lineIdx}:${tIdx}`;
+    tIdx++;
+    if (p.kind === 'indent') {
+      const dots = '·'.repeat(Math.min(8, p.text.length));
+      return `<span class="vb-tok vb-indent" data-vb-tok="${id}" data-tok-pct="${meta.pct}" data-tok-label="${esc(meta.label)}" title="${esc(meta.label)}">${dots}</span>`;
+    }
+    return `<span class="vb-tok ${p.cls}" data-vb-tok="${id}" data-tok-pct="${meta.pct}" data-tok-label="${esc(meta.label)}" title="${esc(meta.label)}">${esc(p.text)}</span>`;
+  }).join('');
+}
+
+function _ensureMathLineTokensDOM(board) {
+  if (!board) return;
+  let plan = [];
+  try { plan = board.dataset.tokenPlan ? JSON.parse(board.dataset.tokenPlan) : []; } catch { plan = []; }
+  const lineEls = board.querySelectorAll('.vb-line');
+  lineEls.forEach((lineEl, lineIdx) => {
+    const lp = plan[lineIdx];
+    if (!lp || lp.inf) return;
+    const expr = lineEl.querySelector('.vb-expr');
+    if (!expr || expr.dataset.mtokReady === '1') return;
+    const bases = expr.querySelectorAll('.katex-html > .base');
+    const atoms = [];
+    bases.forEach((base) => {
+      Array.from(base.children).forEach((ch) => {
+        if (ch.classList.contains('mspace') || ch.classList.contains('strut')) return;
+        const txt = (ch.textContent || '').replace(/\s+/g, '').trim();
+        if (!txt) return;
+        atoms.push(ch);
+      });
+    });
+    if (!atoms.length) return;
+    const startPct = Number(lp.startPct ?? 0);
+    const endPct = Number(lp.endPct ?? 98);
+    const span = Math.max(2, endPct - startPct);
+    const n = atoms.length;
+    atoms.forEach((el, ai) => {
+      const pct = Math.round((startPct + (ai / Math.max(1, n)) * span * 0.94) * 10) / 10;
+      const rawTxt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      let label = rawTxt.slice(0, 28);
+      if (el.querySelector('.mfrac')) label = `дробь ${rawTxt.slice(0, 22)}`;
+      else if (el.querySelector('.sqrt')) label = `корень ${rawTxt.slice(0, 22)}`;
+      else if (/^=$/.test(rawTxt)) label = 'равно (=)';
+      else if (/^[+\-−]$/.test(rawTxt)) label = `знак «${rawTxt}»`;
+      else if (/^[·×]$/.test(rawTxt)) label = 'умножение';
+      el.classList.add('vb-mtok');
+      el.setAttribute('data-vb-tok', `${lineIdx}:${ai}`);
+      el.setAttribute('data-tok-pct', String(pct));
+      el.setAttribute('data-tok-label', label);
+    });
+    expr.dataset.mtokReady = '1';
+  });
+}
+
+function updateBoardTokenDOM(segPct) {
+  const board = document.getElementById('lecture-visual-board');
+  if (!board) return;
+  _ensureMathLineTokensDOM(board);
+  const pct = Math.max(0, Math.min(100, Number(segPct) || 0));
+  const lineEls = board.querySelectorAll('.vb-line');
+  const liveEl = document.getElementById('vb-live-tok');
+  let activeLabel = '';
+
+  lineEls.forEach((lineEl) => {
+    const isFocus = lineEl.classList.contains('is-focus');
+    const isDone = lineEl.classList.contains('is-done');
+    const toks = lineEl.querySelectorAll('[data-vb-tok]');
+    if (!toks.length) return;
+    if (!isFocus) {
+      toks.forEach((tk) => {
+        tk.classList.remove('is-tok-active');
+        tk.classList.toggle('is-tok-done', isDone);
+      });
+      return;
+    }
+    let activeIdx = 0;
+    toks.forEach((tk, i) => {
+      const tPct = Number(tk.getAttribute('data-tok-pct') || 0);
+      if (tPct <= pct + 0.35) activeIdx = i;
+    });
+    toks.forEach((tk, i) => {
+      tk.classList.toggle('is-tok-active', i === activeIdx);
+      tk.classList.toggle('is-tok-done', i < activeIdx);
+    });
+    const activeTk = toks[activeIdx];
+    activeLabel = activeTk?.getAttribute('data-tok-label') || activeTk?.textContent?.trim() || '';
+  });
+
+  if (liveEl) {
+    if (activeLabel) {
+      liveEl.textContent = `🔍 ${activeLabel}`;
+      liveEl.style.visibility = 'visible';
+    } else {
+      liveEl.style.visibility = 'hidden';
+    }
+  }
+}
+
 function updateBoardStepDOM(stepIdx) {
   const board = document.getElementById('lecture-visual-board');
   if (!board) return;
@@ -811,6 +1176,8 @@ function updateBoardStepDOM(stepIdx) {
   if (callout && tips.length) {
     callout.textContent = tips[focusIdx % tips.length];
   }
+  const tl = getLectureTimeline();
+  updateBoardTokenDOM(tl.segPct);
 }
 
 function updateLectureProgressDOM() {
@@ -854,6 +1221,8 @@ function updateLectureProgressDOM() {
     if (nextStep !== state.lectureBoardStep) {
       state.lectureBoardStep = nextStep;
       updateBoardStepDOM(nextStep);
+    } else {
+      updateBoardTokenDOM(tl.segPct);
     }
   }
 
@@ -2514,15 +2883,33 @@ function renderLectureVisualBoard(seg, topic, stepIdx) {
   const baseTips = _buildBoardTips(seg, inf);
   const tips = Array.from({ length: Math.max(lines.length, 3) }, (_, i) => baseTips[i % baseTips.length]);
   const cues = _computeBoardLineCues(seg, lines);
+  const tokenPlan = _computeBoardTokenPlan(seg, lines, cues, inf);
   const diagHTML = renderBoardVisualDiagram(seg, topic, focusIdx);
   const miniSvg = diagHTML ? '' : _renderBoardMiniDiagram(seg, topic, inf);
+  const isWorked = seg?.segment_role === 'worked_example';
+  const badgeText = isWorked
+    ? `🧑‍🏫 Разбор задачи ${seg.example_num || 1} из ${seg.example_total || 1}${seg.difficulty_label ? ` · ${seg.difficulty_label}` : ''}`
+    : (inf ? 'Трассировка и код' : 'Пошаговый разбор');
 
   return `
-    <div class="visual-board ${inf ? 'inf' : ''}" id="lecture-visual-board" data-step="${focusIdx}" data-focus="${focusIdx}" data-cues="${esc(JSON.stringify(cues))}" data-tips="${esc(JSON.stringify(tips))}">
+    <div class="visual-board ${inf ? 'inf' : ''} ${isWorked ? 'is-worked' : ''}" id="lecture-visual-board" data-step="${focusIdx}" data-focus="${focusIdx}" data-cues="${esc(JSON.stringify(cues))}" data-tips="${esc(JSON.stringify(tips))}" data-token-plan="${esc(JSON.stringify(tokenPlan))}">
       <div class="vb-head">
-        <span class="vb-badge">${inf ? 'Трассировка и код' : 'Пошаговый разбор'}</span>
+        <div class="vb-head-left">
+          <span class="vb-badge ${isWorked ? 'worked' : ''}">${esc(badgeText)}</span>
+          <span class="vb-live-tok" id="vb-live-tok" style="visibility:hidden"></span>
+        </div>
         ${miniSvg}
       </div>
+
+      ${seg?.problem_statement ? `
+        <div class="vb-problem-card">
+          <div class="vb-prob-head">
+            <span>📌 Условие задачи ${seg.example_num || 1}/${seg.example_total || 1}</span>
+            ${seg.example_num === 1 && seg.example_total ? `<small>По сложности темы разбираем ${seg.example_total} ${ruPlural(seg.example_total, 'задачу', 'задачи', 'задач')}</small>` : ''}
+          </div>
+          <div class="vb-prob-body">${fmtMd(seg.problem_statement)}</div>
+        </div>
+      ` : ''}
 
       <div class="vb-workspace ${diagHTML ? '' : 'no-diag'}">
         <div class="vb-stage">
@@ -2538,7 +2925,7 @@ function renderLectureVisualBoard(seg, topic, stepIdx) {
           <div class="vb-lines ${inf ? 'mono' : ''}">
             ${lines.map((line, i) => `
               <div class="vb-line ${i === focusIdx ? 'is-focus' : i < focusIdx ? 'is-done' : ''}" data-vb-line="${i}">
-                ${inf ? `<span class="vb-ln">${i + 1}</span><code>${_highlightCodeLine(line)}</code>` : `<span class="vb-expr">${typeof window !== 'undefined' && window.katex ? renderMathHTML(line, { auto: true }) : _highlightMathLine(line)}</span>`}
+                ${inf ? `<span class="vb-ln">${i + 1}</span><code>${_renderTokenizedCodeLine(line, i, tokenPlan[i])}</code>` : `<span class="vb-expr">${typeof window !== 'undefined' && window.katex ? renderMathHTML(line, { auto: true }) : _highlightMathLine(line)}</span>`}
               </div>
             `).join('')}
           </div>
@@ -2683,14 +3070,19 @@ function renderLecturePlayerView() {
 
       <div class="yt-controls">
         <div class="yt-chapters ${segs.length > 6 ? 'compact' : ''}" role="tablist" aria-label="Блоки лекции">
-          ${segs.map((s, i) => `
-            <button type="button" class="yt-chapter ${i === idx ? 'active' : i < idx ? 'done' : ''}" style="flex-grow:${Math.max(1, Math.round(tl.durs[i] || 10))}" data-seg-idx="${i}" title="${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}">
+          ${segs.map((s, i) => {
+            const isEx = s.segment_role === 'worked_example';
+            const lbl = segs.length > 6
+              ? (isEx ? `🎯${s.example_num || ''}` : `${i + 1}`)
+              : (isEx ? `🎯 ${esc(s.title || `Задача ${s.example_num || ''}`)}` : `${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}`);
+            return `
+            <button type="button" class="yt-chapter ${isEx ? 'is-example' : ''} ${i === idx ? 'active' : i < idx ? 'done' : ''}" style="flex-grow:${Math.max(1, Math.round(tl.durs[i] || 10))}" data-seg-idx="${i}" title="${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}">
               <span class="yt-ch-track">
                 <i class="yt-ch-fill" style="width:${i < idx ? '100' : i === idx ? tl.segPct.toFixed(2) : '0'}%"></i>
               </span>
-              <span class="yt-ch-label">${segs.length > 6 ? `${i + 1}` : `${i + 1}. ${esc(s.title || `Блок ${i + 1}`)}`}</span>
-            </button>
-          `).join('')}
+              <span class="yt-ch-label">${lbl}</span>
+            </button>`;
+          }).join('')}
         </div>
 
         <input type="range" id="lec-seek" class="yt-seek" min="0" max="100" step="0.1" value="${tl.globalPct.toFixed(2)}" style="--seek-pct:${tl.globalPct.toFixed(2)}%" data-lec-seek-bar aria-label="Перемотка всей лекции">
@@ -5070,6 +5462,10 @@ function render() {
       const box = document.getElementById('tutor-msgs');
       if (box) box.scrollTop = box.scrollHeight;
     }
+    if (document.getElementById('lecture-visual-board')) {
+      const tl = getLectureTimeline();
+      updateBoardTokenDOM(tl.segPct);
+    }
   }
   renderAssistantPanel();
 }
@@ -6013,6 +6409,24 @@ document.addEventListener('click', async (e) => {
     updateBoardStepDOM(state.lectureBoardStep);
     return;
   }
+  const vbTokEl = target.closest('[data-vb-tok]');
+  if (vbTokEl) {
+    e.stopPropagation();
+    const parts = String(vbTokEl.getAttribute('data-vb-tok') || '0:0').split(':');
+    const lineIdx = Number(parts[0]) || 0;
+    const tokPct = Number(vbTokEl.getAttribute('data-tok-pct') || 0);
+    state.lectureBoardStep = lineIdx;
+    updateBoardStepDOM(lineIdx);
+    updateBoardTokenDOM(tokPct);
+    if (currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0.5) {
+      currentAudio.currentTime = Math.min(currentAudio.duration - 0.1, Math.max(0, (tokPct / 100) * currentAudio.duration));
+      updateLectureProgressDOM();
+    } else if (state.activeTopic) {
+      const tl = getLectureTimeline();
+      state.lecturePausedAt = Math.max(0, (tokPct / 100) * tl.segDur);
+    }
+    return;
+  }
   const vbStepBtn = target.closest('[data-vb-step]');
   const vbLineBtn = target.closest('[data-vb-line]');
   if (vbStepBtn || vbLineBtn) {
@@ -6030,6 +6444,7 @@ document.addEventListener('click', async (e) => {
       const tl = getLectureTimeline();
       state.lecturePausedAt = Math.max(0, (pct / 100) * tl.segDur);
     }
+    updateBoardTokenDOM(pct);
     return;
   }
   if (target.closest('[data-seg-hint-toggle]') && state.activeTopic) {

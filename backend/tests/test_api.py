@@ -1510,6 +1510,49 @@ def test_re_audit_r02_and_oge_math_12_lectures():
                 assert (chk.get("hint") or chk.get("explanation") or chk.get("step_hint")), f"{tid}/{s['id']} empty check feedback"
 
 
+def test_worked_examples_by_complexity_and_token_cues():
+    import random
+    import re
+    from app.generators_kim48 import _gen_math13
+    from app.lectures import LECTURES
+
+    # 1. inf-1 Block 1 explicit token_cues for word-synced highlighting
+    s1 = LECTURES["inf-1"]["segments"][0]
+    tokens = [c["token"] for c in s1.get("token_cues", [])]
+    for needed in ("for", "i", "in", "range", ":", "__indent__", "print"):
+        assert needed in tokens, f"inf-1-s1 missing token cue {needed!r}"
+
+    # 2. All 52 lectures have 2/3/4 worked examples matching complexity tier
+    tiers = {"basic": 0, "medium": 0, "high": 0}
+    for tid, lec in LECTURES.items():
+        segs = lec["segments"]
+        ex = [s for s in segs if s.get("segment_role") == "worked_example"]
+        tier = lec.get("complexity_tier")
+        expected_k = lec.get("worked_examples_count")
+        assert tier in tiers, f"{tid} bad tier {tier}"
+        tiers[tier] += 1
+        assert expected_k == {"basic": 2, "medium": 3, "high": 4}[tier]
+        assert len(ex) == expected_k, f"{tid}: {len(ex)} != {expected_k}"
+        for idx, s in enumerate(ex, 1):
+            assert s.get("example_num") == idx
+            assert s.get("example_total") == expected_k
+            assert s.get("problem_statement"), f"{tid}/{s['id']} missing problem_statement"
+    assert tiers == {"basic": 24, "medium": 22, "high": 6}
+
+    # 3. Specific track checks
+    assert len([s for s in LECTURES["inf-1"]["segments"] if s.get("segment_role") == "worked_example"]) == 3
+    assert len([s for s in LECTURES["math-13"]["segments"] if s.get("segment_role") == "worked_example"]) == 4
+    assert len([s for s in LECTURES["oge-inf-1"]["segments"] if s.get("segment_role") == "worked_example"]) == 2
+
+    # 4. _gen_math13 compound interest produces exact integer totals
+    for seed in range(50):
+        t = _gen_math13(1, random.Random(seed))
+        m = re.search(r"положили `(\d+)`.*?под `(\d+)%`.*?через `(\d+)`", t["statement_md"])
+        s_val, r_val, years = map(int, m.groups())
+        exact = s_val * ((100 + r_val) ** years) / (100 ** years)
+        assert exact == int(exact) == int(t["answer"]), f"Non-exact math-13: {s_val}, {r_val}%, {years}y"
+
+
 
 
 

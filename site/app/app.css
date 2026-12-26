@@ -354,6 +354,31 @@ code,pre{font-family:var(--fm)}
 .vb-step-dot{min-width:26px;height:26px;padding:0 6px;border-radius:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#B2BBE2;font-size:.74rem;font-weight:800;display:grid;place-items:center;cursor:pointer;transition:.16s}
 .vb-step-dot:hover{background:rgba(255,255,255,.18);color:#fff}
 .vb-step-dot.on{background:var(--lime);color:#142202;border-color:transparent}
+.vb-head-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:1}
+.vb-badge.worked{background:rgba(255,184,77,.2);border-color:rgba(255,184,77,.5);color:#FFE0A3}
+.vb-live-tok{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;background:rgba(197,244,103,.16);border:1px solid rgba(197,244,103,.48);color:#E9FFAE;font-size:.76rem;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vb-problem-card{background:rgba(49,92,255,.14);border:1px solid rgba(126,164,255,.36);border-radius:14px;padding:11px 14px;color:#EEF2FF;font-size:.88rem;line-height:1.48;min-width:0}
+.vb-prob-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.75rem;font-weight:800;color:#C5D4FF;margin-bottom:6px;text-transform:uppercase;letter-spacing:.025em}
+.vb-prob-head small{text-transform:none;letter-spacing:0;font-weight:700;color:#C5F467}
+.vb-prob-body{white-space:pre-wrap;word-break:break-word}
+.vb-prob-body pre{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:rgba(6,10,28,.65);overflow-x:auto;font-family:var(--fm);font-size:.82rem;color:#E5EBFF}
+.vb-prob-body code{font-family:var(--fm);background:rgba(255,255,255,.1);padding:1px 5px;border-radius:5px;font-size:.88em}
+.vb-tok,.vb-mtok{display:inline-block;border-radius:6px;padding:1px 3px;margin:0 -1px;cursor:pointer;transition:background .16s ease,box-shadow .16s ease,color .16s ease}
+.vb-tok.vb-fn{color:#67E8F9;font-weight:700}
+.vb-tok.vb-str{color:#FCD34D}
+.vb-tok.vb-num{color:#FDA4AF;font-weight:700}
+.vb-tok.vb-var{color:#F8FAFF}
+.vb-tok.vb-indent{border-bottom:2px dotted rgba(197,244,103,.32);color:rgba(197,244,103,.42);letter-spacing:1px}
+.vb-comment{color:#7C88B5;font-style:italic}
+.vb-punct{color:#CBD5F5}
+.vb-tok:hover,.vb-mtok:hover{background:rgba(255,255,255,.12)}
+.vb-tok.is-tok-active,.vb-mtok.is-tok-active{background:rgba(197,244,103,.28);color:#FFFFFF!important;box-shadow:0 0 0 2px #C5F467,0 0 18px rgba(197,244,103,.45);position:relative;z-index:2}
+.vb-tok.is-tok-active.vb-kw,.vb-tok.is-tok-active.vb-fn,.vb-tok.is-tok-active.vb-op,.vb-tok.is-tok-active.vb-str,.vb-tok.is-tok-active.vb-num{color:#FFFFFF!important;font-weight:800}
+.vb-tok.is-tok-done,.vb-mtok.is-tok-done{border-bottom:1.5px solid rgba(77,226,179,.48)}
+.yt-chapter.is-example .yt-ch-track{background:rgba(255,184,77,.28)}
+.yt-chapter.is-example .yt-ch-fill{background:#FFB84D}
+.yt-chapter.is-example .yt-ch-label{color:#FFD48A;font-weight:800}
+.yt-chapter.is-example.active .yt-ch-label{color:#FFE8B8}
 .signal-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line2)}
 @media(max-width:860px){
   .vb-workspace{grid-template-columns:1fr}

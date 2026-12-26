@@ -41,6 +41,8 @@ def _gen_math13(difficulty: int, rng: random.Random) -> dict[str, Any]:
         r = rng.choice([10, 15, 20, 25])
         years = rng.choice([2, 3])
         if years == 2:
+            if r in (15, 25):
+                s = rng.choice([400, 800, 1200, 1600, 2000])
             total = s * (100 + r) * (100 + r) // 10000
         else:
             # keep exact integer via r=10 or r=20
