@@ -13,6 +13,7 @@ COPY app ./app
 COPY tests ./tests
 COPY alembic.ini .
 COPY alembic ./alembic
+COPY version.txt* ./
 
 RUN useradd -m -u 10001 appuser && mkdir -p /app/media && chown -R appuser:appuser /app
 

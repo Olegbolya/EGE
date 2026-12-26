@@ -356,7 +356,7 @@ code,pre{font-family:var(--fm)}
 .vb-step-dot.on{background:var(--lime);color:#142202;border-color:transparent}
 .vb-head-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:1}
 .vb-badge.worked{background:rgba(255,184,77,.2);border-color:rgba(255,184,77,.5);color:#FFE0A3}
-.vb-live-tok{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;background:rgba(197,244,103,.16);border:1px solid rgba(197,244,103,.48);color:#E9FFAE;font-size:.76rem;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vb-live-tok{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;background:rgba(197,244,103,.16);border:1px solid rgba(197,244,103,.48);color:#E9FFAE;font-size:.76rem;font-weight:800;max-width:100%;line-height:1.28;white-space:normal;word-break:break-word}
 .vb-problem-card{background:rgba(49,92,255,.14);border:1px solid rgba(126,164,255,.36);border-radius:14px;padding:11px 14px;color:#EEF2FF;font-size:.88rem;line-height:1.48;min-width:0}
 .vb-prob-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.75rem;font-weight:800;color:#C5D4FF;margin-bottom:6px;text-transform:uppercase;letter-spacing:.025em}
 .vb-prob-head small{text-transform:none;letter-spacing:0;font-weight:700;color:#C5F467}
@@ -697,6 +697,7 @@ code,pre{font-family:var(--fm)}
   .toast-root{top:auto;bottom:76px;right:12px;width:calc(100vw - 24px)}
   .stage-card{padding:16px}
   .stage-card.cinema{min-height:480px;padding:16px 14px 14px}
+  .vb-live-tok{border-radius:12px;padding:5px 10px;font-size:.74rem;width:fit-content}
   .cinema-body{grid-template-columns:1fr;gap:12px}
   .cinema-mascot-col{flex-direction:row;justify-content:flex-start;text-align:left;padding:10px 12px}
   .visual-board{padding:14px 12px;min-height:220px}
@@ -1001,3 +1002,10 @@ code,pre{font-family:var(--fm)}
   .auth-card{order:-1}
 }
 .plan-card:focus-visible,.kim-tile:focus-visible,.booster-chip:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+/* Keep floating assistant button out of the way of cinema lecture timeline controls */
+body:has(.cinema-shell) .assistant-fab{width:44px;height:44px;padding:0;justify-content:center;right:12px;bottom:10px;opacity:.92;box-shadow:0 8px 22px rgba(49,92,255,.35)}
+body:has(.cinema-shell) .assistant-fab:hover{opacity:1}
+body:has(.cinema-shell) .assistant-fab-label{display:none}
+body:has(.cinema-shell) .assistant-fab-dot{top:6px;left:auto;right:6px}
+body:has(.cinema-shell) .assistant-panel{bottom:64px;right:12px}
+body:has(.cinema-shell) .content{padding-bottom:112px}
