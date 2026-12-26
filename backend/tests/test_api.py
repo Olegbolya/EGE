@@ -108,7 +108,7 @@ def test_register_requires_consent_and_referral_flow(client: TestClient):
     assert r1.status_code == 200
     t1 = r1.json()["token"]
     ref_code = r1.json()["user"]["referral_code"]
-    assert r1.json()["user"]["bonus_points"] == 50
+    assert r1.json()["user"]["bonus_points"] == 15
 
     # Register invited friend
     r2 = client.post(
@@ -123,7 +123,7 @@ def test_register_requires_consent_and_referral_flow(client: TestClient):
     )
     assert r2.status_code == 200
     t2 = r2.json()["token"]
-    assert r2.json()["user"]["bonus_points"] == 50
+    assert r2.json()["user"]["bonus_points"] == 15
 
     # Anti-self-referral check on order promo
     self_promo = client.post(
@@ -133,7 +133,7 @@ def test_register_requires_consent_and_referral_flow(client: TestClient):
     )
     assert self_promo.status_code == 400
 
-    # Friend buys math_1m using max bonus points (>20% requested, capped at 20% = 178)
+    # Friend buys math_1m using max bonus points (>15% requested, capped at 15% = 133)
     order_r = client.post(
         "/api/orders",
         headers=_auth(t2),
@@ -141,24 +141,24 @@ def test_register_requires_consent_and_referral_flow(client: TestClient):
     )
     assert order_r.status_code == 200
     order = order_r.json()["order"]
-    assert order["bonus_used"] == 50  # only has 50 points, capped <= 178
-    assert order["final_price_rub"] == 840
+    assert order["bonus_used"] == 15  # only has 15 points, capped <= 133
+    assert order["final_price_rub"] == 875
 
     confirm_r = client.post(f"/api/orders/{order['id']}/confirm-demo", headers=_auth(t2))
     assert confirm_r.status_code == 200
     assert confirm_r.json()["order"]["status"] == "paid"
     assert confirm_r.json()["receipt_demo"]["fiscal_mode"] == "54-FZ-DEMO"
 
-    # Friend: 50 - 50 + 30 (sbp) + 150 (referral) = 180
+    # Friend: 15 - 15 + 15 (sbp) + 80 (referral) = 95
     me2 = client.get("/api/auth/me", headers=_auth(t2)).json()
-    assert me2["user"]["bonus_points"] == 180
+    assert me2["user"]["bonus_points"] == 95
     assert me2["subscription"]["tariff_code"] == "math_1m"
 
-    # Referrer: 50 + 150 = 200
+    # Referrer: 15 + 80 = 95
     gam1 = client.get("/api/gamification", headers=_auth(t1)).json()
-    assert gam1["bonus_points"] == 200
+    assert gam1["bonus_points"] == 95
     assert gam1["referral"]["paid_count"] == 1
-    assert gam1["referral"]["earned_points"] == 150
+    assert gam1["referral"]["earned_points"] == 80
 
     # Cancel renew
     cancel_r = client.post(f"/api/orders/{order['id']}/cancel-renew", headers=_auth(t2))
@@ -186,9 +186,9 @@ def test_student_learning_flow(client: TestClient):
     assert detail["task_counts"]["2"] >= 3
     assert detail["task_counts"]["3"] >= 2
 
-    # Lecture complete awards +25 once
+    # Lecture complete awards +5 once
     lc1 = client.post("/api/topics/math-2/lecture-complete", headers=headers).json()
-    assert lc1["bonus_awarded"] == 25
+    assert lc1["bonus_awarded"] == 5
     lc2 = client.post("/api/topics/math-2/lecture-complete", headers=headers).json()
     assert lc2["bonus_awarded"] == 0
 
@@ -442,7 +442,7 @@ def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
     assert mr["total"] == 10
     assert mr["scaled_score"] == 68
     assert mr["grade_oge"] is None
-    assert mr["bonus_awarded"] == 60
+    assert mr["bonus_awarded"] == 15
     assert mr["elapsed_sec"] == 740
     assert len(mr["weak_topics"]) >= 1
     assert len(mr["items"]) == 10
@@ -458,7 +458,7 @@ def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
     assert sub_dup.json()["bonus_awarded"] == 0
 
     gam = client.get("/api/gamification", headers=headers).json()
-    assert gam["bonus_points"] == start_bonus + 60
+    assert gam["bonus_points"] == start_bonus + 15
     ach_map = {a["code"]: a["unlocked"] for a in gam["achievements"]}
     assert ach_map.get("first_mock_exam") is True
 
@@ -695,7 +695,7 @@ def test_diagnostic_notifications_and_parent_analytics(client: TestClient):
     assert sub1.status_code == 200
     body1 = sub1.json()
     assert body1["total"] == len(tasks)
-    assert body1["bonus_awarded"] == 35
+    assert body1["bonus_awarded"] == 15
     assert len(body1["weak_topics"]) >= 1
     assert len(body1["priority_plan"]) >= 1
 
@@ -1440,7 +1440,7 @@ def test_re_audit_r01_r07_r08_r11_r13_r16(client: TestClient):
     assert d_res.status_code == 200
     assert d_res.json()["diag"]["target_score"] == 4
 
-    # R08: Server-side hint tracking enforces +2 instead of +5 even if client sends used_hints=0
+    # R08: Server-side hint tracking enforces +1 instead of +2 even if client sends used_hints=0
     with SessionLocal() as db:
         task_obj = db.get(Task, some_tid)
         expected_ans = task_obj.answer
@@ -1453,7 +1453,7 @@ def test_re_audit_r01_r07_r08_r11_r13_r16(client: TestClient):
     )
     assert att_res.status_code == 200
     assert att_res.json()["correct"] is True
-    assert att_res.json()["bonus_awarded"] == 2
+    assert att_res.json()["bonus_awarded"] == 1
 
 
 def test_re_audit_r02_and_oge_math_12_lectures():
@@ -1611,6 +1611,93 @@ def test_tts_normalization_and_52_lecture_sync():
     assert 22.0 <= m1s3["line_cues"][1] <= 34.0
     assert 65.0 <= m1s3["line_cues"][2] <= 80.0
     assert m1s3["line_cues"][3] > m1s3["line_cues"][2]
+
+
+def test_mp3_timings_bonus_caps_and_two_subject_route(client: TestClient):
+    """Verify bounded math/inf cues, X-TTS-Timings payload, anti-farming bonus caps & 2-subject route."""
+    import base64
+    import json
+    import uuid
+
+    from app.lectures import LECTURES
+    from app.tts_service import _build_timings_payload, _split_text_chunks
+
+    # 1. Bounded reading windows on math-1-s1 & inf-1-s1
+    m1s1 = LECTURES["math-1"]["segments"][0]
+    m1_l0 = m1s1["math_cues"][0]["items"]
+    assert len(m1_l0) >= 4
+    assert all(it["pct"] < 46.0 for it in m1_l0), f"Line 0 math terms stretched into commentary: {m1_l0}"
+
+    inf1s1 = LECTURES["inf-1"]["segments"][0]
+    assert len(inf1s1["token_cues"]) >= 9
+    assert all("pct" in c for c in inf1s1["token_cues"])
+    assert 50.0 <= inf1s1["line_cues"][1] <= 66.0
+    assert inf1s1["line_cues"][2] >= 72.0
+
+    # 2. Per-sentence chunking & timings payload structure
+    parts = _split_text_chunks("Привет! Как дела? Решим уравнение.", max_len=130, per_sentence=True)
+    assert len(parts) == 3
+    timings = _build_timings_payload(parts, [1000, 1200, 1800])
+    assert timings["d"] == 4000
+    assert len(timings["c"]) == 3
+    encoded = base64.urlsafe_b64encode(json.dumps(timings, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    assert len(encoded) < 2048
+
+    # 3. Two-subject student gets BOTH math & inf across light, normal, intense
+    uniq = uuid.uuid4().hex[:6]
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Два Предмета",
+            "email": f"twosubj_{uniq}@bezshpor.local",
+            "password": "Password123!",
+            "role": "student",
+            "grade": 11,
+            "exam_type": "ege",
+            "subjects": ["math", "inf"],
+            "consent_pdn": True,
+            "consent_parent": True,
+        },
+    )
+    assert reg.status_code == 200
+    h = _auth(reg.json()["token"])
+
+    for intensity, min_len in [("light", 3), ("normal", 4), ("intense", 5)]:
+        pr = client.patch("/api/route/preferences", headers=h, json={"intensity": intensity}).json()["personal_route"]
+        steps = pr["today_steps"]
+        assert len(steps) == min_len, f"{intensity}: expected {min_len}, got {len(steps)}"
+        subjs = {s["subject"] for s in steps}
+        assert subjs == {"math", "inf"}, f"{intensity}: expected both math & inf, got {subjs}"
+
+    # 4. Mock exam anti-farming: <50% gives 0; first >=50% gives 15; second >=50% same day gives 0
+    ex_low = client.post("/api/exams/start", headers=h, json={"subject": "math", "exam_type": "ege"}).json()
+    res_low = client.post(
+        f"/api/exams/{ex_low['exam_id']}/submit",
+        headers=h,
+        json={"answers": [{"task_id": t["id"], "answer": "__wrong__"} for t in ex_low["tasks"]]},
+    ).json()
+    assert res_low["bonus_awarded"] == 0
+
+    ex_ok1 = client.post("/api/exams/start", headers=h, json={"subject": "math", "exam_type": "ege"}).json()
+    with SessionLocal() as db:
+        ans1 = {t["id"]: db.get(Task, t["id"]).answer for t in ex_ok1["tasks"]}
+    res_ok1 = client.post(
+        f"/api/exams/{ex_ok1['exam_id']}/submit",
+        headers=h,
+        json={"answers": [{"task_id": t["id"], "answer": ans1[t["id"]] if i < 6 else "__wrong__"} for i, t in enumerate(ex_ok1["tasks"])]},
+    ).json()
+    assert res_ok1["bonus_awarded"] == 15
+
+    ex_ok2 = client.post("/api/exams/start", headers=h, json={"subject": "inf", "exam_type": "ege"}).json()
+    with SessionLocal() as db:
+        ans2 = {t["id"]: db.get(Task, t["id"]).answer for t in ex_ok2["tasks"]}
+    res_ok2 = client.post(
+        f"/api/exams/{ex_ok2['exam_id']}/submit",
+        headers=h,
+        json={"answers": [{"task_id": t["id"], "answer": ans2[t["id"]] if i < 6 else "__wrong__"} for i, t in enumerate(ex_ok2["tasks"])]},
+    ).json()
+    assert res_ok2["bonus_awarded"] == 0
+
 
 
 

@@ -278,7 +278,7 @@ def create_order(
             discount_rub = round(base_price * pct / 100)
             promo_norm = code
 
-    max_bonus = int(base_price * 0.20)
+    max_bonus = int(base_price * 0.15)
     requested_bonus = max(0, payload.use_bonus_points)
     bonus_used = min(requested_bonus, max_bonus, user.bonus_points or 0, max(0, base_price - discount_rub))
     final_price = max(1, base_price - discount_rub - bonus_used)
@@ -374,14 +374,14 @@ def confirm_order_demo(
 
     # SBP cashback bonus
     if order.payment_method == "sbp":
-        _add_bonus(db, buyer, 30, "sbp_bonus", f"Бонус за оплату по СБП ({order.order_number})")
+        _add_bonus(db, buyer, 15, "sbp_bonus", f"Бонус за оплату по СБП ({order.order_number})")
 
-    # Referral first-payment reward (+150 student, +150 referrer), with anti-self-referral guard
+    # Referral first-payment reward (+80 student, +80 referrer), with anti-self-referral guard
     if beneficiary.referred_by_id and not beneficiary.referral_bonus_paid and not tariff["is_booster"]:
         referrer = db.get(User, beneficiary.referred_by_id)
         if referrer and referrer.id != beneficiary.id and referrer.id != buyer.id:
-            _add_bonus(db, beneficiary, 150, "referral_reward", "Реферальный бонус за первую оплату")
-            _add_bonus(db, referrer, 150, "referral_reward", f"Реферальный бонус за друга ({beneficiary.name})")
+            _add_bonus(db, beneficiary, 80, "referral_reward", "Реферальный бонус за первую оплату")
+            _add_bonus(db, referrer, 80, "referral_reward", f"Реферальный бонус за друга ({beneficiary.name})")
             beneficiary.referral_bonus_paid = True
 
     receipt = {

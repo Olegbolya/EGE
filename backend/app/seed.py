@@ -692,7 +692,7 @@ ACHIEVEMENTS_SEED = [
         "title": "Первый пробник",
         "description": "Завершить первый пробный экзамен с таймером и оценкой баллов.",
         "icon": "trophy",
-        "bonus_reward": 60,
+        "bonus_reward": 15,
     },
 ]
 
@@ -762,7 +762,7 @@ def seed_database(db: Session) -> None:
                 consent_parent=True,
                 referral_code="BS-ARTEM1",
                 invite_code="INV-ARTEM1",
-                bonus_points=140,
+                bonus_points=35,
                 streak_days=4,
                 last_active_date=date.today(),
                 diag={"math_level": 2, "inf_level": 1, "weak_topics": ["math-2", "inf-2"]},
@@ -772,10 +772,10 @@ def seed_database(db: Session) -> None:
 
             # Initial bonus ledger
             db.add_all([
-                BonusLedger(user_id=demo_student.id, amount=50, reason="register", description="Бонус за регистрацию"),
-                BonusLedger(user_id=demo_student.id, amount=25, reason="lecture_complete", description="Лекция: Квадратные уравнения и теорема Виета"),
-                BonusLedger(user_id=demo_student.id, amount=25, reason="lecture_complete", description="Лекция: Циклы Python и ловушки range()"),
-                BonusLedger(user_id=demo_student.id, amount=40, reason="test_passed", description="Контрольная: Квадратные уравнения и теорема Виета"),
+                BonusLedger(user_id=demo_student.id, amount=15, reason="register", description="Бонус за регистрацию"),
+                BonusLedger(user_id=demo_student.id, amount=5, reason="lecture_complete", description="Лекция: Квадратные уравнения и теорема Виета"),
+                BonusLedger(user_id=demo_student.id, amount=5, reason="lecture_complete", description="Лекция: Циклы Python и ловушки range()"),
+                BonusLedger(user_id=demo_student.id, amount=10, reason="test_passed", description="Контрольная: Квадратные уравнения и теорема Виета"),
             ])
 
             # Initial achievements

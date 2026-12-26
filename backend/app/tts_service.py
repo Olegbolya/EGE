@@ -377,43 +377,136 @@ def normalize_speech_text(text: str, mascot: str = "pifagor") -> str:
     return s[:2500]
 
 
-def _split_text_chunks(text: str, max_len: int = 190) -> list[str]:
+_RU_VOWEL_RE = re.compile(r"[аеёиоуыэюяАЕЁИОУЫЭЮЯ]")
+_MP3_BR_V1_L3 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+_MP3_BR_V2_L3 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0)
+_MP3_SRATES = {3: (44100, 48000, 32000, 0), 2: (22050, 24000, 16000, 0), 0: (11025, 12000, 8000, 0)}
+
+
+def strip_stress_marks(text: str) -> str:
+    return re.sub(r"\+(?=[аеёиоуыэюяАЕЁИОУЫЭЮЯ])", "", text or "").lower()
+
+
+def _parse_mp3_duration_ms(mp3_bytes: bytes) -> int:
+    """Measure true audio duration in ms from MPEG1/MPEG2/MPEG2.5 Layer III frames."""
+    i = 0
+    n = len(mp3_bytes)
+    total_sec = 0.0
+    while i < n - 4:
+        if mp3_bytes[i : i + 3] == b"ID3" and i + 10 <= n:
+            sz = (
+                ((mp3_bytes[i + 6] & 0x7F) << 21)
+                | ((mp3_bytes[i + 7] & 0x7F) << 14)
+                | ((mp3_bytes[i + 8] & 0x7F) << 7)
+                | (mp3_bytes[i + 9] & 0x7F)
+            )
+            i += 10 + sz
+            continue
+        if mp3_bytes[i] == 0xFF and (mp3_bytes[i + 1] & 0xE0) == 0xE0:
+            b1 = mp3_bytes[i + 1]
+            b2 = mp3_bytes[i + 2]
+            ver = (b1 >> 3) & 3
+            layer = (b1 >> 1) & 3
+            br_idx = (b2 >> 4) & 0xF
+            sr_idx = (b2 >> 2) & 3
+            pad = (b2 >> 1) & 1
+            if ver != 1 and layer == 1 and 0 < br_idx < 15 and sr_idx < 3:
+                sr = _MP3_SRATES[ver][sr_idx]
+                br = (_MP3_BR_V1_L3[br_idx] if ver == 3 else _MP3_BR_V2_L3[br_idx]) * 1000
+                spf = 1152 if ver == 3 else 576
+                flen = int((spf // 8 * br) // sr + pad)
+                if flen > 0:
+                    total_sec += spf / sr
+                    i += flen
+                    continue
+        i += 1
+    return int(round(total_sec * 1000))
+
+
+def _parse_mp3_chunk_durations_ms(mp3_bytes: bytes) -> list[int]:
+    """Return measured durations in ms for each ID3-delimited concatenated SpeechKit chunk."""
+    starts: list[int] = []
+    i = 0
+    n = len(mp3_bytes)
+    while i < n - 10:
+        if mp3_bytes[i : i + 3] == b"ID3":
+            starts.append(i)
+            sz = (
+                ((mp3_bytes[i + 6] & 0x7F) << 21)
+                | ((mp3_bytes[i + 7] & 0x7F) << 14)
+                | ((mp3_bytes[i + 8] & 0x7F) << 7)
+                | (mp3_bytes[i + 9] & 0x7F)
+            )
+            i += 10 + sz
+            continue
+        i += 1
+    if not starts:
+        dur = _parse_mp3_duration_ms(mp3_bytes)
+        return [dur] if dur > 0 else []
+    bounds = starts + [n]
+    return [_parse_mp3_duration_ms(mp3_bytes[bounds[k] : bounds[k + 1]]) for k in range(len(starts))]
+
+
+def _estimate_chunk_ms(text: str) -> int:
+    vowels = len(_RU_VOWEL_RE.findall(text or ""))
+    return max(600, vowels * 145)
+
+
+def _split_text_chunks(text: str, max_len: int = 190, *, per_sentence: bool = False) -> list[str]:
     text = text.strip()
-    if len(text) <= max_len:
-        return [text] if text else []
+    if not text:
+        return []
+    if not per_sentence and len(text) <= max_len:
+        return [text]
 
     sentences = [p.strip() for p in re.split(r"(?<=[.!?…;])\s+", text) if p.strip()]
-    chunks: list[str] = []
+    if not sentences:
+        return [text]
+
+    def _split_overlong(sent: str) -> list[str]:
+        if len(sent) <= max_len:
+            return [sent]
+        parts = [p.strip() for p in re.split(r"(?<=[,:—–])\s+", sent) if p.strip()]
+        out: list[str] = []
+        sub = ""
+        for part in parts:
+            if len(part) > max_len:
+                if sub:
+                    out.append(sub)
+                    sub = ""
+                for word in part.split():
+                    if not sub:
+                        sub = word
+                    elif len(sub) + 1 + len(word) <= max_len:
+                        sub = f"{sub} {word}"
+                    else:
+                        out.append(sub)
+                        sub = word
+            elif not sub:
+                sub = part
+            elif len(sub) + 1 + len(part) <= max_len:
+                sub = f"{sub} {part}"
+            else:
+                out.append(sub)
+                sub = part
+        if sub:
+            out.append(sub)
+        return out
+
+    if per_sentence:
+        chunks: list[str] = []
+        for sent in sentences:
+            chunks.extend(_split_overlong(sent))
+        return chunks
+
+    chunks = []
     cur = ""
     for sent in sentences:
         if len(sent) > max_len:
             if cur:
                 chunks.append(cur)
                 cur = ""
-            parts = [p.strip() for p in re.split(r"(?<=,)\s+", sent) if p.strip()]
-            sub = ""
-            for part in parts:
-                if len(part) > max_len:
-                    if sub:
-                        chunks.append(sub)
-                        sub = ""
-                    for word in part.split():
-                        if not sub:
-                            sub = word
-                        elif len(sub) + 1 + len(word) <= max_len:
-                            sub = f"{sub} {word}"
-                        else:
-                            chunks.append(sub)
-                            sub = word
-                elif not sub:
-                    sub = part
-                elif len(sub) + 1 + len(part) <= max_len:
-                    sub = f"{sub} {part}"
-                else:
-                    chunks.append(sub)
-                    sub = part
-            if sub:
-                chunks.append(sub)
+            chunks.extend(_split_overlong(sent))
         elif not cur:
             cur = sent
         elif len(cur) + 1 + len(sent) <= max_len:
@@ -439,7 +532,17 @@ def _extract_v3_mp3(raw_text: str) -> bytes:
     return b"".join(chunks)
 
 
-def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, bool, str]:
+def _build_timings_payload(parts: list[str], durations_ms: list[int]) -> dict[str, object]:
+    entries: list[list[object]] = []
+    cur_ms = 0
+    for idx, part_txt in enumerate(parts):
+        dur = durations_ms[idx] if idx < len(durations_ms) and durations_ms[idx] > 0 else _estimate_chunk_ms(part_txt)
+        entries.append([cur_ms, cur_ms + dur, strip_stress_marks(part_txt)])
+        cur_ms += dur
+    return {"d": cur_ms, "c": entries}
+
+
+def synthesize_speech_with_timings(text: str, mascot: str = "pifagor") -> tuple[bytes, str, bool, str, dict[str, object]]:
     norm = normalize_speech_text(text, mascot=mascot)
     if not norm:
         raise RuntimeError("Empty speech text")
@@ -447,11 +550,32 @@ def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, b
     voice = settings.YANDEX_TTS_VOICE_INF if mascot == "bayt" else settings.YANDEX_TTS_VOICE_MATH
     role, speed = VOICE_STYLE_PRESETS.get(voice, (None, 1.05))
     cache_dir = Path(settings.MEDIA_DIR) / "tts"
-    digest = hashlib.sha256(f"v4ru:{voice}:{role}:{speed}:{norm}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"v5ru:{voice}:{role}:{speed}:{norm}".encode("utf-8")).hexdigest()
     cache_path = cache_dir / f"{digest}.mp3"
+    meta_path = cache_path.with_suffix(".json")
+    parts = _split_text_chunks(norm, max_len=130, per_sentence=True)
 
     if cache_path.is_file() and cache_path.stat().st_size > 100:
-        return cache_path.read_bytes(), "audio/mpeg", True, voice
+        audio = cache_path.read_bytes()
+        timings: dict[str, object] | None = None
+        if meta_path.is_file():
+            try:
+                loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and isinstance(loaded.get("c"), list):
+                    timings = loaded
+            except Exception:
+                timings = None
+        if timings is None:
+            parsed = _parse_mp3_chunk_durations_ms(audio)
+            if len(parsed) == len(parts):
+                timings = _build_timings_payload(parts, parsed)
+            else:
+                timings = _build_timings_payload(parts, [_estimate_chunk_ms(p) for p in parts])
+            try:
+                meta_path.write_text(json.dumps(timings, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            except Exception:
+                pass
+        return audio, "audio/mpeg", True, voice, timings
 
     api_key = (settings.YANDEX_TTS_API_KEY or settings.LLM_FALLBACK_API_KEY).strip()
     if not api_key:
@@ -469,8 +593,8 @@ def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, b
         hints.append({"role": role})
     hints.append({"speed": speed})
 
-    parts = _split_text_chunks(norm, max_len=190)
     mp3_parts: list[bytes] = []
+    part_durs_ms: list[int] = []
     with httpx.Client(timeout=30.0) as client:
         for chunk_text in parts:
             payload = {
@@ -492,14 +616,29 @@ def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, b
             part_audio = _extract_v3_mp3(resp.text)
             if part_audio:
                 mp3_parts.append(part_audio)
+                measured = _parse_mp3_duration_ms(part_audio)
+                part_durs_ms.append(measured if measured > 0 else _estimate_chunk_ms(chunk_text))
 
     audio = b"".join(mp3_parts)
 
     if len(audio) < 100:
         raise RuntimeError(f"Yandex TTS v3 returned unexpectedly small audio ({len(audio)} bytes)")
 
+    timings = _build_timings_payload(parts, part_durs_ms)
+
     cache_dir.mkdir(parents=True, exist_ok=True)
     tmp_path = cache_path.with_suffix(".mp3.tmp")
     tmp_path.write_bytes(audio)
     tmp_path.replace(cache_path)
-    return audio, "audio/mpeg", False, voice
+    try:
+        meta_tmp = meta_path.with_suffix(".json.tmp")
+        meta_tmp.write_text(json.dumps(timings, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        meta_tmp.replace(meta_path)
+    except Exception:
+        pass
+    return audio, "audio/mpeg", False, voice, timings
+
+
+def synthesize_speech(text: str, mascot: str = "pifagor") -> tuple[bytes, str, bool, str]:
+    audio, media_type, hit, voice, _timings = synthesize_speech_with_timings(text, mascot=mascot)
+    return audio, media_type, hit, voice

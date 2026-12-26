@@ -2157,7 +2157,7 @@ root.innerHTML='<div class="per-toggle" role="tablist">'+PRICING.periods.map(fun
 '<a href="/app/?mode=register" class="btn btn-primary btn-block">Выбрать 1 предмет</a></div>'+
 '<div class="price-card pro"><span class="pc-pop">'+icon('zap')+'Выбор учеников</span><div class="pc-head"><span class="chip chip-lime">PRO · 2 предмета · '+per.m+' '+plural(per.m,'мес.','мес.','мес.')+'</span><h3>Полная подготовка</h3><div class="pc-price"><b>'+fmt(per.price)+' ₽</b><span>/мес.</span></div><div class="pc-total">Итого '+rub(per.total)+' за '+per.m+' '+plural(per.m,'месяц','месяца','месяцев')+(save?' · выгода '+save+'%':'')+'</div></div>'+
 '<ul class="pc-list"><li>'+icon('checkCircle')+'Математика + информатика полностью</li><li>'+icon('checkCircle')+'Кот Пифагор и Бобёр Байт</li><li>'+icon('checkCircle')+'550 сообщений маскотам/мес.</li><li>'+icon('checkCircle')+'55 проверок ч.2 · 45 мин голоса</li><li>'+icon('checkCircle')+'Персональный план с пересборкой</li><li>'+icon('checkCircle')+'Статистика и отчёты родителям</li></ul>'+
-'<a href="/app/?mode=register" class="btn btn-lime btn-block">Подключить PRO '+icon('arrowR')+'</a><span class="pc-cancel">Отмена в один клик · СБП +30 бонусов</span></div></div>'+
+'<a href="/app/?mode=register" class="btn btn-lime btn-block">Подключить PRO '+icon('arrowR')+'</a><span class="pc-cancel">Отмена в один клик · СБП +15 бонусов</span></div></div>'+
 '<div class="booster-note"><span>⚡ Нужны ещё проверки 2-й части или живой голос? Разовый микро-пакет <b>«Бустер» — 190 ₽</b> (+30 проверок ч.2 и +30 мин голоса).</span><a href="/app/" class="btn btn-primary btn-sm">Открыть кабинет</a></div>'+
 '<div class="price-table"><table><thead><tr><th>Возможности</th><th>Бесплатно</th><th class="us">Платные тарифы</th></tr></thead><tbody>'+
 PRICING.rows.map(function(r){
@@ -2165,7 +2165,7 @@ PRICING.rows.map(function(r){
  var p=r[2]==='Да'?icon('checkCircle'):r[2];
  return '<tr><td>'+r[0]+'</td><td>'+f+'</td><td class="us">'+p+'</td></tr>';
 }).join('')+'</tbody></table></div>'+
-'<p class="price-note">'+icon('info')+'Списание бонусов — до 20% от чека. Оплата по СБП даёт +30 бонусных баллов. Автопродление отключается в один клик в кабинете.</p>';
+'<p class="price-note">'+icon('info')+'Списание бонусов — до 15% от чека. Оплата по СБП даёт +15 бонусных баллов. Автопродление отключается в один клик в кабинете.</p>';
 }
 on(root,'click','[data-per]',function(e,b){st.p=parseInt(b.getAttribute('data-per'),10);render()});
 render();

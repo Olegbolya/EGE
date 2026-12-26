@@ -333,7 +333,7 @@ def complete_lecture(
     bonus_awarded = 0
     if not existing:
         db.add(LectureCompletion(user_id=user.id, topic_id=topic_id))
-        bonus_awarded = 25
+        bonus_awarded = 5
         _add_bonus(db, user, bonus_awarded, "lecture_complete", f"Лекция: {topic.title}")
         _unlock_achievement(db, user.id, "first_lecture")
         _touch_streak(user)
@@ -460,7 +460,7 @@ def submit_attempt(
     bonus_awarded = 0
     if is_correct:
         if not already_solved:
-            bonus_awarded = 5 if effective_hints == 0 else 2
+            bonus_awarded = 2 if effective_hints == 0 else 1
             _add_bonus(
                 db,
                 user,
@@ -605,7 +605,7 @@ def submit_topic_test(
 
     bonus_awarded = 0
     if passed and not already_passed:
-        bonus_awarded = 40
+        bonus_awarded = 10
         _add_bonus(db, user, bonus_awarded, "test_passed", f"Контрольная сдана: {topic.title}")
         _unlock_achievement(db, user.id, "test_passed")
 
@@ -826,8 +826,22 @@ def sprint_submit(
     perfect = total >= 5 and correct_count == total
     bonus_awarded = 0
     if perfect:
-        bonus_awarded = 30
-        _add_bonus(db, user, bonus_awarded, "weak_sprint_perfect", "Спринт слабых мест 5/5 (100%)")
+        today_start = datetime.combine(now.date(), datetime.min.time())
+        already_sprint_today = (
+            db.scalar(
+                select(BonusLedger.id)
+                .where(
+                    BonusLedger.user_id == user.id,
+                    BonusLedger.reason == "weak_sprint_perfect",
+                    BonusLedger.created_at >= today_start,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+        if not already_sprint_today:
+            bonus_awarded = 8
+            _add_bonus(db, user, bonus_awarded, "weak_sprint_perfect", "Спринт слабых мест 5/5 (100%)")
         _notify_linked_parents(
             db,
             user,

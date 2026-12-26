@@ -160,7 +160,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
     db.add(user)
     db.flush()
 
-    _add_bonus(db, user, 50, "register", "Приветственный бонус за регистрацию")
+    _add_bonus(db, user, 15, "register", "Приветственный бонус за регистрацию")
     _unlock_achievement(db, user.id, "welcome")
     db.commit()
     db.refresh(user)

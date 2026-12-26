@@ -674,7 +674,7 @@ def diagnostic_submit(
 
     bonus_awarded = 0
     if not prev_completed:
-        bonus_awarded = 35
+        bonus_awarded = 15
         _add_bonus(
             db,
             user,

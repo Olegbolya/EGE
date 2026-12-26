@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.tts_service import normalize_speech_text
+from app.tts_service import normalize_speech_text, strip_stress_marks
 
 _RU_VOWELS = set("аеёиоуыэюяАЕЁИОУЫЭЮЯ")
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
@@ -23,7 +23,6 @@ _NUM_HUNDREDS = (
     "шестьсот", "семьсот", "восемьсот", "девятьсот",
 )
 
-# Stems for matching digits inside board formulas against spoken Russian prose
 _DIGIT_STEMS: dict[str, tuple[str, ...]] = {
     "0": ("ноль", "нул", "нулю", "нуля", "нулем", "нулём"),
     "1": ("один", "одн", "единиц", "перв"),
@@ -62,7 +61,7 @@ _PY_TOKEN_SYNS: dict[str, tuple[str, ...]] = {
     "break": ("break", "прерв", "остановит"),
     "continue": ("continue", "пропуст"),
     ":": ("двоеточи",),
-    "__indent__": ("четыре пробела", "пробел", "отступ", "тело цикла", "телом цикла", "внутри цикла"),
+    "__indent__": ("четыре пробела", "пробел", "отступ", "тело цикла", "телом цикла", "сдвинуто вправо"),
     "//": ("двойной слеш", "целочисленн", "целую часть", "целая часть"),
     "%": ("процент", "остаток", "остатк"),
     "==": ("двойное равно", "равно "),
@@ -126,6 +125,10 @@ _CODE_TOK_RE = re.compile(
 )
 
 
+def _norm_plain(text: str, mascot: str) -> str:
+    return strip_stress_marks(normalize_speech_text(text or "", mascot=mascot))
+
+
 def _int_to_ru_words(n: int) -> str:
     n = abs(int(n))
     if n < 20:
@@ -157,8 +160,7 @@ def _estimate_syllable_weight(token: str, mascot: str) -> float:
             spoken += " целых " + _int_to_ru_words(int(parts[1])) + " десятых"
         v = sum(1 for ch in spoken if ch in _RU_VOWELS)
         return max(1.1, v + 0.14 * max(0, len(spoken) - v))
-    norm = normalize_speech_text(token, mascot=mascot)
-    ns = re.sub(r"\+(?=[аеёиоуыэюяАЕЁИОУЫЭЮЯ])", "", norm)
+    ns = _norm_plain(token, mascot=mascot)
     if not ns:
         return 0.25
     vowels = sum(1 for ch in ns if ch in _RU_VOWELS)
@@ -198,6 +200,18 @@ def _char_to_pct(char_idx: int, cum: list[float], total: float) -> float:
     return round((cum[safe] / total) * 100.0, 1)
 
 
+def _pct_to_char(pct: float, cum: list[float], total: float) -> int:
+    target = (pct / 100.0) * total
+    lo, hi = 0, len(cum) - 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if cum[mid] < target:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
 def _split_long_cue(sentence: str, max_len: int = 88) -> list[str]:
     trimmed = sentence.strip()
     if not trimmed:
@@ -235,7 +249,7 @@ def _split_long_cue(sentence: str, max_len: int = 88) -> list[str]:
     return out
 
 
-def _build_subtitle_cues(speech: str, cum: list[float], total: float) -> list[dict[str, Any]]:
+def _build_subtitle_cues(speech: str, cum: list[float], total: float, mascot: str) -> list[dict[str, Any]]:
     clean = re.sub(r"<[^>]+>", " ", speech or "")
     clean = re.sub(r"\s+", " ", clean).strip()
     if not clean:
@@ -262,13 +276,18 @@ def _build_subtitle_cues(speech: str, cum: list[float], total: float) -> list[di
             start_pct = cues[-1]["start_pct"]
         if end_pct < start_pct + 0.5 and i < len(pieces) - 1:
             end_pct = min(99.5, start_pct + 0.5)
-        cues.append({"text": piece, "start_pct": round(start_pct, 1), "end_pct": round(end_pct, 1)})
+        norm_key = _norm_plain(piece, mascot=mascot)[:64]
+        cues.append({
+            "text": piece,
+            "norm": norm_key,
+            "start_pct": round(start_pct, 1),
+            "end_pct": round(end_pct, 1),
+        })
         cursor = max(cursor, end_pos)
     return cues
 
 
 def _tokenize_inf_trackable(line: str) -> list[tuple[str, str]]:
-    """Return list of (key, display_text) matching frontend _tokenizeCodeLine."""
     raw = str(line or "")
     out: list[tuple[str, str]] = []
     im = re.match(r"^( +)", raw)
@@ -278,7 +297,6 @@ def _tokenize_inf_trackable(line: str) -> list[tuple[str, str]]:
         rest = raw[len(im.group(1)):]
     elif im:
         rest = raw[len(im.group(1)):]
-    # strip comment respecting quotes
     in_q: str | None = None
     c_idx = -1
     for i, ch in enumerate(rest):
@@ -325,13 +343,138 @@ def _clean_math_line(line: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def _phrase_candidates_for_math_line(line: str) -> list[str]:
+def _extract_math_semantic_terms(line: str) -> list[str]:
+    """Split a math board line into cohesive semantic terms mirroring frontend _buildSemanticMathGroups."""
+    clean = _clean_math_line(line)
+    if not clean:
+        return []
+    # Split outside parentheses at top-level +, −, -, ⇒, →, or comma-separated assignments
+    terms: list[str] = []
+    cur = ""
+    depth = 0
+    i = 0
+    n = len(clean)
+    while i < n:
+        ch = clean[i]
+        if ch in "([":
+            depth += 1
+            if depth == 1 and cur.strip() and not re.search(r"(sin|cos|tg|ctg|log|f|g|P)\s*$", cur, re.I):
+                terms.append(cur.strip())
+                cur = ch
+                i += 1
+                continue
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+            cur += ch
+            # Attach trailing exponent like (−7)²
+            while i + 1 < n and clean[i + 1] in "²³⁴":
+                i += 1
+                cur += clean[i]
+            if depth == 0:
+                terms.append(cur.strip())
+                cur = ""
+            i += 1
+            continue
+        elif depth == 0:
+            if ch == "," and (i + 1 < n and clean[i + 1] == " "):
+                if cur.strip():
+                    terms.append(cur.strip())
+                cur = ""
+                i += 1
+                continue
+            if ch in "+−±⇒→⇔" and cur.strip():
+                terms.append(cur.strip())
+                cur = ch
+                i += 1
+                continue
+            if ch == "=" and cur.strip() and not re.fullmatch(r"[a-zA-Zαβxy₁₂⇒→\s]+", cur):
+                terms.append(cur.strip())
+                cur = ch
+                i += 1
+                continue
+        cur += ch
+        i += 1
+    if cur.strip():
+        terms.append(cur.strip())
+    return [t for t in terms if t and not re.fullmatch(r"[,;\s]+", t)]
+
+
+def _math_term_phrases(term: str, mascot: str = "pifagor") -> list[str]:
+    low = term.lower().strip()
+    phrases: list[str] = []
+    # Exact high-signal math term phrases (spoken Russian!)
+    if re.search(r"ax²", low):
+        phrases.extend(["а икс в квадрате"])
+    if re.search(r"\+\s*bx\b|^bx\b", low):
+        phrases.extend(["плюс бэ икс", "бэ икс"])
+    if re.search(r"[−-]\s*bx\b", low):
+        phrases.extend(["минус бэ икс", "бэ икс"])
+    if re.search(r"\+\s*c\b|^c\b", low):
+        phrases.extend(["плюс цэ", "цэ"])
+    if re.search(r"=\s*0$", low):
+        phrases.extend(["равно нулю", "равно ноль"])
+    if "≠" in low and "0" in low:
+        phrases.extend(["не равен нулю", "не равно нулю", "старший коэффициент а не равен"])
+    if re.search(r"2x²", low):
+        phrases.extend(["два икс в квадрате"])
+    if re.search(r"7x", low):
+        phrases.extend(["минус семь икс", "семь икс"])
+    if re.search(r"\+\s*3$", low):
+        phrases.extend(["плюс три"])
+    if re.search(r"a\s*=\s*2", low):
+        phrases.extend(["а равно двум", "а равно два"])
+    if re.search(r"b\s*=\s*[−-]\s*7", low):
+        phrases.extend(["бэ равно минус семи", "бэ равно минус семь"])
+    if re.search(r"c\s*=\s*3", low):
+        phrases.extend(["цэ равно трём", "цэ равно три"])
+    if re.search(r"^d\b", low):
+        phrases.extend(["дискриминант"])
+    if re.search(r"b²", low):
+        phrases.extend(["бэ в квадрате"])
+    if re.search(r"4ac", low):
+        phrases.extend(["четыре а цэ"])
+    if re.search(r"√\s*\(?d", low):
+        phrases.extend(["корень из дискриминанта"])
+    if re.search(r"√\s*\(?25", low):
+        phrases.extend(["корень из двадцати пяти"])
+    if re.search(r"d\s*>\s*0", low):
+        phrases.extend(["дискриминант строго больше нуля", "дискриминант больше нуля"])
+    if re.search(r"d\s*=\s*0", low):
+        phrases.extend(["дискриминант равен нулю"])
+    if re.search(r"d\s*<\s*0", low):
+        phrases.extend(["дискриминант меньше нуля"])
+    if re.search(r"x₁\s*=", low):
+        phrases.extend(["первый корень"])
+    if re.search(r"x₂\s*=", low):
+        phrases.extend(["второй корень"])
+
+    # General normalized form fallback
+    norm_t = _norm_plain(re.sub(r"[()⇒→]", " ", term), mascot=mascot)
+    norm_t = re.sub(r"\s+", " ", norm_t).strip()
+    if len(norm_t) >= 3:
+        phrases.append(norm_t)
+    # Also numeric word fallback for 2+ digit numbers inside term
+    for m in re.finditer(r"\d+", term):
+        num = m.group(0)
+        if len(num) >= 2:
+            phrases.append(_int_to_ru_words(int(num)))
+            phrases.append(num)
+    seen: set[str] = set()
+    out: list[str] = []
+    for p in phrases:
+        pl = p.lower().strip()
+        if len(pl) >= 2 and pl not in seen:
+            seen.add(pl)
+            out.append(pl)
+    return out
+
+
+def _phrase_candidates_for_math_line(line: str, is_first_line: bool = False) -> list[str]:
     clean = _clean_math_line(line)
     low = clean.lower()
     phrases: list[str] = []
-    # Full recognizable Russian patterns first (highest precision!)
-    if "ax²" in low and "bx" in low and "c" in low:
-        phrases.extend(["общий вид такого уравнения", "общий вид", "а икс в квадрате плюс бэ икс"])
+    if is_first_line and "ax²" in low and "bx" in low and "c" in low:
+        phrases.extend(["а икс в квадрате плюс бэ икс", "а икс в квадрате", "общий вид"])
     if re.search(r"2x²\s*[−-]\s*7x\s*\+\s*3", low):
         phrases.extend(["два икс в квадрате минус семь икс плюс три", "два икс в квадрате"])
     if re.search(r"a\s*=\s*2", low) and re.search(r"b\s*=\s*[−-]7", low):
@@ -339,7 +482,7 @@ def _phrase_candidates_for_math_line(line: str) -> list[str]:
     if re.search(r"d\s*=\s*b²", low):
         phrases.extend(["дискриминант равен бэ в квадрате", "дискриминант равен"])
     elif re.search(r"\bd\s*=", low) and not re.search(r"\bd\s*=\s*0\b", low):
-        phrases.extend(["считаем дискриминант", "дискриминант равен", "дискриминант", "минус семь в квадрате"])
+        phrases.extend(["считаем дискриминант", "дискриминант равен", "дискриминант"])
     if re.search(r"d\s*>\s*0", low):
         phrases.extend(["случай первый: дискриминант строго больше нуля", "дискриминант строго больше нуля", "дискриминант больше нуля"])
     if re.search(r"d\s*=\s*0", low):
@@ -353,7 +496,6 @@ def _phrase_candidates_for_math_line(line: str) -> list[str]:
     if re.match(r"^(?:[#\s]*)ответ\s*:", low):
         phrases.extend(["итоговый ответ", "ответ:"])
 
-    # Generic symbolic/Russian number+variable cues (skip bare single digits to prevent false hits!)
     for m in re.finditer(r"(\d+(?:[.,]\d+)?)\s*([a-zа-яё])²", low):
         num, var = m.group(1), m.group(2)
         ru_var = {"x": "икс", "y": "игрек", "a": "а", "b": "бэ", "c": "цэ"}.get(var, var)
@@ -372,7 +514,6 @@ def _phrase_candidates_for_math_line(line: str) -> list[str]:
     for kw, syns in _MATH_TERM_SYNS.items():
         if kw in low:
             phrases.extend(syns)
-    # Deduplicate preserving order
     seen: set[str] = set()
     uniq: list[str] = []
     for p in phrases:
@@ -383,7 +524,7 @@ def _phrase_candidates_for_math_line(line: str) -> list[str]:
     return uniq
 
 
-def _find_first_hit(speech_lower: str, phrases: list[str], start_pos: int, end_pos: int) -> int:
+def _find_first_hit(speech_lower: str, phrases: list[str], start_pos: int, end_pos: int) -> tuple[int, str]:
     end_pos = min(len(speech_lower), max(start_pos, end_pos))
     for p in phrases:
         pl = p.lower().strip()
@@ -391,22 +532,36 @@ def _find_first_hit(speech_lower: str, phrases: list[str], start_pos: int, end_p
             continue
         pos = speech_lower.find(pl, start_pos, end_pos)
         if pos >= 0:
-            return pos
-    return -1
+            return pos, pl
+    return -1, ""
 
 
-def _find_inf_line_start(line: str, speech_lower: str, start_pos: int, end_pos: int) -> int:
+def _find_earliest_hit(speech_lower: str, phrases: list[str], start_pos: int, end_pos: int) -> tuple[int, str]:
+    """Return the EARLIEST match across all candidate phrases (prevents jumping past line start!)."""
+    end_pos = min(len(speech_lower), max(start_pos, end_pos))
+    best_pos = -1
+    best_phrase = ""
+    for p in phrases:
+        pl = p.lower().strip()
+        if len(pl) < 2:
+            continue
+        pos = speech_lower.find(pl, start_pos, end_pos)
+        if pos >= 0 and (best_pos < 0 or pos < best_pos):
+            best_pos = pos
+            best_phrase = pl
+    return best_pos, best_phrase
+
+
+def _inf_line_phrases(line: str) -> list[str]:
     raw = line.strip()
     if raw.lower().startswith("# ответ"):
-        return _find_first_hit(speech_lower, ["итоговый ответ", "ответ:"], start_pos, end_pos)
+        return ["итоговый ответ", "ответ:"]
     if raw.startswith("# ---"):
-        return _find_first_hit(speech_lower, ["выполняем по шагам", "идея решения", "решени"], start_pos, end_pos)
+        return ["выполняем по шагам", "идея решения", "решени"]
     tokens = _tokenize_inf_trackable(line)
-    # Try exact high-signal phrases first
     phrases: list[str] = []
+    # Include __indent__ phrases when line is indented so body lines anchor at sentence start ("четыре пробела")!
     for key, _disp in tokens[:5]:
-        if key == "__indent__":
-            continue
         if key in _PY_TOKEN_SYNS:
             phrases.extend(_PY_TOKEN_SYNS[key])
         elif key in _DIGIT_STEMS:
@@ -414,20 +569,141 @@ def _find_inf_line_start(line: str, speech_lower: str, start_pos: int, end_pos: 
             phrases.append(key)
         elif len(key) >= 2:
             phrases.append(key)
-    hit = _find_first_hit(speech_lower, phrases, start_pos, end_pos)
-    if hit >= 0:
-        return hit
-    # Check comment text in Russian
     if "#" in line:
         comment = line.split("#", 1)[1].lower()
-        ru_words = [w for w in re.findall(r"[а-яё]{4,}", comment)]
-        hit = _find_first_hit(speech_lower, ru_words, start_pos, end_pos)
-        if hit >= 0:
-            return hit
-    return -1
+        for w in re.findall(r"[а-яё]{4,}", comment):
+            if w not in {"тело", "раза", "один", "через", "цикла"}:
+                phrases.append(w)
+    # Deduplicate preserving order
+    seen: set[str] = set()
+    out: list[str] = []
+    for p in phrases:
+        pl = p.lower().strip()
+        if len(pl) >= 2 and pl not in seen:
+            seen.add(pl)
+            out.append(pl)
+    return out
 
 
-def _find_inf_token_cues(
+def _compute_inf_token_cues(
+    lines: list[str],
+    existing_cues: list[dict[str, Any]],
+    line_cues: list[float],
+    intro_end_pct: float,
+    speech_lower: str,
+    cum: list[float],
+    total: float,
+) -> list[dict[str, Any]]:
+    """Enrich curated token_cues (preserving labels/matches) OR auto-generate with bounded reading windows."""
+    by_line_existing: dict[int, list[dict[str, Any]]] = {}
+    for c in existing_cues:
+        try:
+            li = int(c.get("line", 0))
+            by_line_existing.setdefault(li, []).append(dict(c))
+        except Exception:
+            continue
+
+    out: list[dict[str, Any]] = []
+    for li, line in enumerate(lines):
+        start_pct = max(intro_end_pct, float(line_cues[li])) if li == 0 else float(line_cues[li])
+        end_pct = float(line_cues[li + 1]) if li + 1 < len(line_cues) else 98.0
+        end_pct = max(start_pct + 2.0, end_pct)
+        cursor_char = _pct_to_char(start_pct, cum, total)
+        limit_char = _pct_to_char(min(99.5, end_pct + 2.0), cum, total)
+
+        curated = by_line_existing.get(li)
+        if curated:
+            anchored: list[float | None] = [None] * len(curated)
+            norm_matches: list[str] = [""] * len(curated)
+            for ti, ec in enumerate(curated):
+                m_txt = str(ec.get("match") or "").strip().lower()
+                hit = -1
+                hit_p = ""
+                if m_txt:
+                    hit, hit_p = _find_first_hit(speech_lower, [m_txt], max(0, cursor_char - 24), limit_char)
+                if hit < 0:
+                    key = str(ec.get("token") or "").lower()
+                    syns = list(_PY_TOKEN_SYNS.get(key, ()))
+                    if syns:
+                        hit, hit_p = _find_first_hit(speech_lower, syns, cursor_char, limit_char)
+                if hit >= 0:
+                    cand = _char_to_pct(hit, cum, total)
+                    anchored[ti] = max(start_pct, min(end_pct - 0.3, cand))
+                    norm_matches[ti] = _norm_plain(hit_p or m_txt, "bayt")
+                    cursor_char = hit + 1
+                elif m_txt:
+                    norm_matches[ti] = _norm_plain(m_txt, "bayt")
+
+            # Bounded reading window for any unanchored curated tokens
+            last_p = start_pct
+            m = len(curated)
+            for ti, ec in enumerate(curated):
+                val = anchored[ti]
+                if val is None:
+                    next_idx = next((j for j in range(ti + 1, m) if anchored[j] is not None), -1)
+                    if next_idx >= 0:
+                        next_p = max(last_p + 0.4, float(anchored[next_idx]))
+                        val = last_p if ti == 0 else last_p + (next_p - last_p) / (next_idx - ti + 1)
+                    else:
+                        cap_end = min(end_pct - 0.5, last_p + max(2.2, (m - ti) * 2.2))
+                        val = last_p if ti == 0 else last_p + (cap_end - last_p) / (m - ti + 1)
+                val = round(max(last_p, min(99.0, float(val))), 1)
+                last_p = val
+                entry = dict(ec)
+                entry["pct"] = val
+                if norm_matches[ti]:
+                    entry["norm_match"] = norm_matches[ti]
+                out.append(entry)
+            continue
+
+        # Auto-generate trackable tokens for Informatics lines without curated cues
+        tokens = _tokenize_inf_trackable(line)
+        if not tokens:
+            continue
+        anchored = [None] * len(tokens)
+        norm_matches = [""] * len(tokens)
+        for ti, (key, _disp) in enumerate(tokens):
+            syns_list: list[str] = []
+            if key in _PY_TOKEN_SYNS:
+                syns_list.extend(_PY_TOKEN_SYNS[key])
+            elif key in _DIGIT_STEMS:
+                syns_list.extend(_DIGIT_STEMS[key])
+                syns_list.append(key)
+            elif len(key) == 1 and key.isalpha():
+                syns_list.extend(["имя переменной", "переменн", "счётчик", "счетчик", f" {key} ", f" {key},", f"({key})"])
+            elif len(key) >= 2:
+                syns_list.append(key)
+            hit, hit_p = _find_first_hit(speech_lower, syns_list, cursor_char, limit_char)
+            if hit >= 0:
+                cand_pct = _char_to_pct(hit, cum, total)
+                if start_pct - 1.5 <= cand_pct <= end_pct + 1.5:
+                    anchored[ti] = max(start_pct, min(end_pct - 0.3, cand_pct))
+                    norm_matches[ti] = _norm_plain(hit_p, "bayt")
+                    cursor_char = hit + 1
+
+        last_p = start_pct
+        m = len(tokens)
+        for ti in range(m):
+            val = anchored[ti]
+            if val is None:
+                next_idx = next((j for j in range(ti + 1, m) if anchored[j] is not None), -1)
+                if next_idx >= 0:
+                    next_p = max(last_p + 0.4, float(anchored[next_idx]))
+                    val = last_p if ti == 0 else last_p + (next_p - last_p) / (next_idx - ti + 1)
+                else:
+                    # Bounded reading window: max ~2.3% per unanchored token!
+                    cap_end = min(end_pct - 0.5, last_p + max(2.2, (m - ti) * 2.3))
+                    val = last_p if ti == 0 else last_p + (cap_end - last_p) / (m - ti + 1)
+            val = round(max(last_p, min(99.0, float(val))), 1)
+            last_p = val
+            rec: dict[str, Any] = {"line": li, "token": tokens[ti][1], "pct": val}
+            if norm_matches[ti]:
+                rec["norm_match"] = norm_matches[ti]
+            out.append(rec)
+    return out
+
+
+def _compute_math_cues(
     lines: list[str],
     line_cues: list[float],
     intro_end_pct: float,
@@ -435,71 +711,56 @@ def _find_inf_token_cues(
     cum: list[float],
     total: float,
 ) -> list[dict[str, Any]]:
-    token_cues: list[dict[str, Any]] = []
-    # Map percent back to approx char position for windowing
-    n_chars = max(1, len(speech_lower))
-
-    def pct_to_char(pct: float) -> int:
-        target = (pct / 100.0) * total
-        lo, hi = 0, n_chars
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if cum[mid] < target:
-                lo = mid + 1
-            else:
-                hi = mid
-        return lo
-
+    """Build exact spoken-anchored semantic term cues for Math lines with bounded reading windows."""
+    result: list[dict[str, Any]] = []
     for li, line in enumerate(lines):
-        tokens = _tokenize_inf_trackable(line)
-        if not tokens:
+        terms = _extract_math_semantic_terms(line)
+        if not terms:
             continue
         start_pct = max(intro_end_pct, float(line_cues[li])) if li == 0 else float(line_cues[li])
         end_pct = float(line_cues[li + 1]) if li + 1 < len(line_cues) else 98.0
         end_pct = max(start_pct + 2.0, end_pct)
-        cursor_char = pct_to_char(start_pct)
-        limit_char = pct_to_char(min(99.5, end_pct + 2.0))
+        cursor_char = _pct_to_char(start_pct, cum, total)
+        limit_char = _pct_to_char(min(99.5, end_pct + 1.5), cum, total)
 
-        anchored: list[float | None] = [None] * len(tokens)
-        for ti, (key, _disp) in enumerate(tokens):
-            syns: list[str] = []
-            if key in _PY_TOKEN_SYNS:
-                syns.extend(_PY_TOKEN_SYNS[key])
-            elif key in _DIGIT_STEMS:
-                syns.extend(_DIGIT_STEMS[key])
-                syns.append(key)
-            elif len(key) == 1 and key.isalpha():
-                syns.extend(["имя переменной", "переменн", "счётчик", "счетчик", f" {key} ", f" {key},", f"({key})"])
-            elif len(key) >= 2:
-                syns.append(key)
-            hit = _find_first_hit(speech_lower, syns, cursor_char, limit_char)
+        anchored: list[float | None] = [None] * len(terms)
+        matches: list[str] = [""] * len(terms)
+        for ti, term in enumerate(terms):
+            phrases = _math_term_phrases(term, "pifagor")
+            # Try exact search from cursor_char inside current line window
+            hit, hit_p = _find_first_hit(speech_lower, phrases, max(0, cursor_char - 6), limit_char)
             if hit >= 0:
-                cand_pct = _char_to_pct(hit, cum, total)
-                if start_pct - 1.5 <= cand_pct <= end_pct + 1.5:
-                    anchored[ti] = max(start_pct, min(end_pct - 0.3, cand_pct))
-                    cursor_char = hit + 1
+                cand = _char_to_pct(hit, cum, total)
+                if start_pct - 1.5 <= cand <= end_pct + 1.0:
+                    anchored[ti] = max(start_pct, min(end_pct - 0.3, cand))
+                    matches[ti] = _norm_plain(hit_p, "pifagor")
+                    cursor_char = hit + max(1, len(hit_p) // 2)
+            elif phrases:
+                matches[ti] = _norm_plain(phrases[0], "pifagor")
 
-        # Smooth monotonic fill for unanchored tokens
+        # Bounded reading window fill — NEVER stretch across 15s of commentary!
         last_p = start_pct
-        m = len(tokens)
-        for ti in range(m):
+        m = len(terms)
+        items: list[dict[str, Any]] = []
+        for ti, term in enumerate(terms):
             val = anchored[ti]
             if val is None:
-                next_idx = -1
-                for j in range(ti + 1, m):
-                    if anchored[j] is not None:
-                        next_idx = j
-                        break
+                next_idx = next((j for j in range(ti + 1, m) if anchored[j] is not None), -1)
                 if next_idx >= 0:
-                    next_p = max(last_p + 0.4, float(anchored[next_idx]))
+                    next_p = max(last_p + 0.5, float(anchored[next_idx]))
                     val = last_p if ti == 0 else last_p + (next_p - last_p) / (next_idx - ti + 1)
                 else:
-                    rem_end = start_pct + max(2.0, (end_pct - start_pct) * 0.90)
-                    val = last_p if ti == 0 else last_p + (rem_end - last_p) / (m - ti + 1)
+                    # Cap reading speed: ~2.4% per remaining term, never spilling past commentary!
+                    cap_end = min(end_pct - 0.5, last_p + max(2.2, (m - ti) * 2.4))
+                    val = last_p if ti == 0 else last_p + (cap_end - last_p) / (m - ti + 1)
             val = round(max(last_p, min(99.0, float(val))), 1)
             last_p = val
-            token_cues.append({"line": li, "token": tokens[ti][1], "pct": val})
-    return token_cues
+            rec: dict[str, Any] = {"text": term, "pct": val}
+            if matches[ti]:
+                rec["match"] = matches[ti]
+            items.append(rec)
+        result.append({"line": li, "items": items})
+    return result
 
 
 def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
@@ -511,52 +772,76 @@ def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
     speech_lower = speech.lower()
     n_chars = len(speech_lower)
 
-    # Subtitle cues locked to spoken-syllable timeline
-    seg["subtitle_cues"] = _build_subtitle_cues(speech, cum, total)
+    seg["subtitle_cues"] = _build_subtitle_cues(speech, cum, total, mascot=mascot)
 
     raw_board = str(seg.get("formula_or_code") or seg.get("formula") or seg.get("code") or "").strip()
     lines = [ln.rstrip() for ln in raw_board.splitlines() if ln.strip()][:10]
     if not lines:
         return
 
-    # 1. Detect where Line 0 is FIRST mentioned in speech (intro gate!)
-    # If the lecturer spends the first 15-45% giving motivation before naming Line 0,
-    # intro_end_pct holds back token spotlighting until Line 0 is actually spoken.
+    # 1. Detect where Line 0 is FIRST mentioned in speech (intro gate)
+    existing_tc = seg.get("token_cues") if (is_inf and isinstance(seg.get("token_cues"), list)) else []
     if is_inf:
-        l0_hit = _find_inf_line_start(lines[0], speech_lower, 0, int(n_chars * 0.72))
+        l0_curated_matches = [
+            str(c.get("match") or "").lower().strip()
+            for c in existing_tc
+            if int(c.get("line", -1)) == 0 and c.get("match")
+        ]
+        sp_phrases = l0_curated_matches + ["заголовок цикла", "ключевое слово фор", "слово for", "напишем цикл"]
+        sp_hit, sp_m = _find_earliest_hit(speech_lower, sp_phrases, 0, int(n_chars * 0.72))
+        if sp_hit >= 0:
+            l0_hit, l0_matched = sp_hit, sp_m
+        else:
+            l0_phrases = _inf_line_phrases(lines[0])
+            l0_hit, l0_matched = _find_earliest_hit(speech_lower, l0_phrases, 0, int(n_chars * 0.72))
     else:
-        l0_phrases = _phrase_candidates_for_math_line(lines[0])
-        l0_hit = _find_first_hit(speech_lower, l0_phrases, 0, int(n_chars * 0.75))
+        l0_phrases = _phrase_candidates_for_math_line(lines[0], is_first_line=True)
+        l0_hit, l0_matched = _find_first_hit(speech_lower, l0_phrases, 0, int(n_chars * 0.75))
 
     intro_end_pct = 0.0
     if l0_hit > 0:
         cand = _char_to_pct(l0_hit, cum, total)
-        # Only activate intro gate if the formula genuinely starts after an introductory sentence (>= 10%)
-        if cand >= 10.0 and cand <= 62.0:
+        if 10.0 <= cand <= 62.0:
             intro_end_pct = round(cand, 1)
     seg["intro_end_pct"] = intro_end_pct
 
-    # 2. Compute accurate monotonic line_cues
+    # 2. Compute accurate monotonic line_cues using EARLIEST hit for Informatics lines
     n_lines = len(lines)
     raw_cues: list[float] = [0.0]
+    line_anchors: list[dict[str, Any]] = [{
+        "line": 0,
+        "pct": intro_end_pct,
+        "phrases": [_norm_plain(l0_matched, mascot)] if l0_matched else [],
+    }]
     cursor = max(0, l0_hit) if l0_hit > 0 and intro_end_pct >= 10.0 else 0
+
     if n_lines > 1:
         hits: list[int | None] = [cursor]
+        matched_list: list[str] = [l0_matched]
         for li in range(1, n_lines):
-            # Don't let line i jump ahead of realistic end
-            win_start = min(n_chars - 1, cursor + max(8, int(n_chars * 0.03)))
+            win_start = min(n_chars - 1, cursor + max(8, int(n_chars * 0.04)))
             if is_inf:
-                h = _find_inf_line_start(lines[li], speech_lower, win_start, n_chars)
+                li_curated = [
+                    str(c.get("match") or "").lower().strip()
+                    for c in existing_tc
+                    if int(c.get("line", -1)) == li and c.get("match")
+                ]
+                if li_curated:
+                    h, mp = _find_earliest_hit(speech_lower, li_curated, win_start, n_chars)
+                else:
+                    ph = _inf_line_phrases(lines[li])
+                    h, mp = _find_earliest_hit(speech_lower, ph, win_start, n_chars)
             else:
-                ph = _phrase_candidates_for_math_line(lines[li])
-                h = _find_first_hit(speech_lower, ph, win_start, n_chars)
+                ph = _phrase_candidates_for_math_line(lines[li], is_first_line=False)
+                h, mp = _find_first_hit(speech_lower, ph, win_start, n_chars)
             if h >= 0:
                 hits.append(h)
+                matched_list.append(mp)
                 cursor = h
             else:
                 hits.append(None)
+                matched_list.append("")
 
-        # Convert anchored hits to pct, interpolate missing ones smoothly
         hit_pcts: list[float | None] = [0.0] + [
             _char_to_pct(h, cum, total) if h is not None else None for h in hits[1:]
         ]
@@ -564,31 +849,35 @@ def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
         for li in range(1, n_lines):
             val = hit_pcts[li]
             if val is None:
-                # Find next anchor
-                next_i = -1
-                for j in range(li + 1, n_lines):
-                    if hit_pcts[j] is not None:
-                        next_i = j
-                        break
+                next_i = next((j for j in range(li + 1, n_lines) if hit_pcts[j] is not None), -1)
                 next_p = float(hit_pcts[next_i]) if next_i >= 0 else 94.0
                 steps = (next_i - li + 1) if next_i >= 0 else (n_lines - li + 1)
                 val = prev + max(2.0, (max(prev + 2.0, next_p) - prev) / steps)
             val = round(max(prev + 1.5, min(97.0, float(val))), 1)
             prev = val
             raw_cues.append(val)
+            line_anchors.append({
+                "line": li,
+                "pct": val,
+                "phrases": [_norm_plain(matched_list[li], mascot)] if matched_list[li] else [],
+            })
 
     seg["line_cues"] = raw_cues
+    seg["line_anchors"] = line_anchors
 
-    # 3. For Informatics, precompute exact token_cues when none manually curated
+    # 3. Populate token_cues (ALWAYS enrich existing curated cues!) or math_cues
     if is_inf:
-        if not seg.get("token_cues"):
-            tc = _find_inf_token_cues(lines, raw_cues, intro_end_pct, speech_lower, cum, total)
-            if tc:
-                seg["token_cues"] = tc
+        tc = _compute_inf_token_cues(lines, existing_tc, raw_cues, intro_end_pct, speech_lower, cum, total)
+        if tc:
+            seg["token_cues"] = tc
+    else:
+        mc = _compute_math_cues(lines, raw_cues, intro_end_pct, speech_lower, cum, total)
+        if mc:
+            seg["math_cues"] = mc
 
 
 def enrich_lectures_sync(lectures: dict[str, dict[str, Any]]) -> None:
-    """Populate spoken-syllable subtitle_cues, intro_end_pct, line_cues, and token_cues for all 52 lectures."""
+    """Populate spoken-syllable subtitle_cues, intro_end_pct, line_cues, line_anchors, token_cues & math_cues."""
     for _lid, lec in lectures.items():
         mascot = str(lec.get("mascot") or "pifagor")
         for seg in lec.get("segments") or []:

@@ -596,7 +596,7 @@ function _buildSubtitleCues(text, precomputed = null) {
 }
 
 function _getActiveSubtitleCue(seg, segPct) {
-  const cues = _buildSubtitleCues(_segSpeechText(seg), seg?.subtitle_cues);
+  const cues = _buildSubtitleCues(_segSpeechText(seg), seg?._calSubtitles || seg?.subtitle_cues);
   if (!cues.length) return { text: '', idx: 0, total: 0 };
   const pct = Math.max(0, Math.min(100, Number(segPct) || 0));
   for (let i = 0; i < cues.length; i++) {
@@ -677,6 +677,151 @@ function _startLectureSyncLoop() {
   _lecSyncRaf = requestAnimationFrame(tick);
 }
 const ttsBlobCache = new Map();
+const ttsTimingsCache = new Map();
+
+function _decodeTtsTimingsHeader(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    let b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const txt = new TextDecoder('utf-8').decode(bytes);
+    const parsed = JSON.parse(txt);
+    if (parsed && Number(parsed.d) > 0 && Array.isArray(parsed.c) && parsed.c.length) return parsed;
+  } catch { /* ignore malformed header */ }
+  return null;
+}
+
+function _vowelWeightRatio(chunkText, matchIdx) {
+  const s = String(chunkText || '');
+  const isV = (ch) => /[аеёиоуыэюя]/i.test(ch);
+  let total = 0;
+  let before = 0;
+  for (let i = 0; i < s.length; i++) {
+    const w = isV(s[i]) ? 1 : (/[а-яёa-z]/i.test(s[i]) ? 0.16 : 0.12);
+    total += w;
+    if (i < matchIdx) before += w;
+  }
+  return total > 0 ? Math.max(0, Math.min(1, before / total)) : 0;
+}
+
+function _findNormPhraseMs(phrases, chunks, minMs = 0, maxMs = Infinity) {
+  const list = (Array.isArray(phrases) ? phrases : [phrases])
+    .map((p) => String(p || '').toLowerCase().trim())
+    .filter((p) => p.length >= 2);
+  if (!list.length || !Array.isArray(chunks) || !chunks.length) return -1;
+  for (const ch of chunks) {
+    const s = Number(ch[0]) || 0;
+    const e = Number(ch[1]) || s;
+    const t = String(ch[2] || '').toLowerCase();
+    if (e < minMs - 200 || s > maxMs + 400) continue;
+    for (const phrase of list) {
+      const pos = t.indexOf(phrase);
+      if (pos >= 0) {
+        const r = _vowelWeightRatio(t, pos);
+        const trimStart = Math.min(80, Math.max(0, (e - s) * 0.08));
+        const usable = Math.max(100, (e - s) - trimStart * 2);
+        const ms = s + trimStart + r * usable;
+        if (ms >= minMs - 250 && ms <= maxMs + 400) return Math.round(ms);
+      }
+    }
+  }
+  return -1;
+}
+
+function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
+  if (!seg || !timings || !Number(timings.d) || !Array.isArray(timings.c) || !timings.c.length) return;
+  const totalMs = Number(timings.d);
+  const chunks = timings.c;
+  const msToPct = (ms) => Math.round(Math.max(0, Math.min(99.5, (ms / totalMs) * 100)) * 10) / 10;
+
+  // 1. Calibrate subtitle_cues to real measured MP3 chunk boundaries
+  if (Array.isArray(seg.subtitle_cues) && seg.subtitle_cues.length) {
+    let lastStart = 0;
+    let cursorMs = 0;
+    seg._calSubtitles = seg.subtitle_cues.map((c, i) => {
+      const key = String(c.norm || c.text || '').toLowerCase().slice(0, 26).trim();
+      const shortKey = key.split(/\s+/).slice(0, 3).join(' ');
+      let hitMs = _findNormPhraseMs([key, shortKey], chunks, cursorMs, totalMs);
+      let sPct = i === 0 ? 0 : (hitMs >= 0 ? msToPct(hitMs) : Number(c.start_pct || 0));
+      if (hitMs >= 0) cursorMs = Math.max(cursorMs, hitMs);
+      sPct = Math.max(lastStart, Math.min(98.5, sPct));
+      lastStart = sPct;
+      return { text: c.text, start_pct: sPct, end_pct: Number(c.end_pct || 100) };
+    });
+    for (let i = 0; i < seg._calSubtitles.length; i++) {
+      seg._calSubtitles[i].end_pct = i === seg._calSubtitles.length - 1
+        ? 100
+        : Math.max(seg._calSubtitles[i].start_pct + 0.4, seg._calSubtitles[i + 1].start_pct);
+    }
+  }
+
+  // 2. Calibrate line_cues & intro_end_pct from measured MP3 chunks
+  const anchors = Array.isArray(seg.line_anchors) ? seg.line_anchors : [];
+  const calLinePcts = [];
+  if (anchors.length) {
+    let cursorMs = 0;
+    anchors.forEach((a, i) => {
+      const phrases = Array.isArray(a.phrases) ? a.phrases : [];
+      const hitMs = phrases.length ? _findNormPhraseMs(phrases, chunks, cursorMs, totalMs) : -1;
+      if (i === 0) {
+        const introPct = hitMs >= 0 ? msToPct(hitMs) : Number(seg.intro_end_pct || 0);
+        seg._calIntroEndPct = introPct;
+        calLinePcts.push(0);
+        if (hitMs >= 0) cursorMs = hitMs + 200;
+      } else {
+        const prev = calLinePcts[i - 1] ?? 0;
+        let pct = hitMs >= 0 ? msToPct(hitMs) : Number(a.pct ?? seg.line_cues?.[i] ?? prev + 5);
+        pct = Math.round(Math.max(prev + 1.2, Math.min(97, pct)) * 10) / 10;
+        calLinePcts.push(pct);
+        if (hitMs >= 0) cursorMs = hitMs + 200;
+      }
+    });
+    seg._calLineCues = calLinePcts;
+  }
+
+  // 3. Apply calibrated line cues & token cues directly to live board DOM if mounted
+  const board = document.getElementById('lecture-visual-board');
+  if (!board) return;
+  if (calLinePcts.length) {
+    board.dataset.cues = JSON.stringify(calLinePcts);
+  }
+  const lineEls = board.querySelectorAll('.vb-line');
+  const stepMs = Math.min(1100, Math.max(400, totalMs * 0.024));
+  lineEls.forEach((lineEl, li) => {
+    const toks = lineEl.querySelectorAll('[data-vb-tok]');
+    if (!toks.length) return;
+    const lineStartPct = li === 0
+      ? Math.max(0, Number(seg._calIntroEndPct ?? seg.intro_end_pct ?? 0))
+      : Number(calLinePcts[li] ?? seg.line_cues?.[li] ?? 0);
+    const nextLinePct = li + 1 < calLinePcts.length
+      ? Number(calLinePcts[li + 1])
+      : (li + 1 < (seg.line_cues || []).length ? Number(seg.line_cues[li + 1]) : 98);
+    const minMs = (lineStartPct / 100) * totalMs;
+    const maxMs = Math.max(minMs + 400, (nextLinePct / 100) * totalMs);
+
+    let cursorMs = minMs;
+    let lastPct = lineStartPct;
+    toks.forEach((tk, ti) => {
+      const mPhrase = tk.getAttribute('data-tok-match') || '';
+      const hitMs = mPhrase ? _findNormPhraseMs([mPhrase], chunks, Math.max(minMs, cursorMs - 150), maxMs) : -1;
+      let pct;
+      if (hitMs >= 0) {
+        pct = Math.max(lastPct, Math.min(nextLinePct - 0.3, msToPct(hitMs)));
+        cursorMs = hitMs + 80;
+      } else if (ti === 0) {
+        pct = lineStartPct;
+      } else {
+        pct = Math.min(nextLinePct - 0.4, lastPct + msToPct(stepMs));
+      }
+      pct = Math.round(Math.max(0, Math.min(99, pct)) * 10) / 10;
+      lastPct = pct;
+      tk.setAttribute('data-tok-pct', String(pct));
+    });
+  });
+}
 let currentAudio = null;
 let currentAudioSegKey = null;
 let qaAudio = null;
@@ -762,7 +907,9 @@ async function fetchSegmentAudioUrl(text, mascot, signal) {
   if (!resp.ok) return null;
   const blob = await resp.blob();
   const url = URL.createObjectURL(blob);
+  const timings = _decodeTtsTimingsHeader(resp.headers.get('X-TTS-Timings'));
   ttsBlobCache.set(key, url);
+  if (timings) ttsTimingsCache.set(key, timings);
   return url;
 }
 
@@ -845,9 +992,13 @@ function getLectureTimeline() {
     ? Math.max(0, Math.min(liveDur, currentAudio.currentTime || 0))
     : Math.max(0, Math.min(liveDur, state.lecturePausedAt || 0));
   const segPct = liveDur ? Math.max(0, Math.min(100, (segTime / liveDur) * 100)) : 0;
+  // Subtle +0.10s visual lead during active playback so highlights land right as the syllable starts
+  const leadSec = (currentAudio && !currentAudio.paused) ? 0.10 * (state.lectureSpeed || 1) : 0;
+  const syncTime = Math.min(liveDur, segTime + leadSec);
+  const syncPct = liveDur ? Math.max(0, Math.min(100, (syncTime / liveDur) * 100)) : 0;
   const globalSec = Math.max(0, Math.min(total, (offsets[idx] || 0) + segTime));
   const globalPct = Math.max(0, Math.min(100, (globalSec / total) * 100));
-  return { durs, offsets, total, segTime, segDur: liveDur, segPct, globalSec, globalPct };
+  return { durs, offsets, total, segTime, segDur: liveDur, segPct, syncPct, globalSec, globalPct };
 }
 
 function _buildSpeechWeightTable(speech) {
@@ -997,7 +1148,8 @@ function _computeBoardTokenPlan(seg, lines, lineCues, inf) {
   const speech = _segSpeechText(seg);
   const wTable = _buildSpeechWeightTable(speech);
   const explicit = Array.isArray(seg?.token_cues) ? seg.token_cues : [];
-  const introEndPct = Math.max(0, Math.min(65, Number(seg?.intro_end_pct || 0)));
+  const mathCues = Array.isArray(seg?.math_cues) ? seg.math_cues : [];
+  const introEndPct = Math.max(0, Math.min(65, Number(seg?._calIntroEndPct ?? seg?.intro_end_pct ?? 0)));
 
   return lines.map((line, lineIdx) => {
     const rawStart = Number(lineCues[lineIdx] ?? 0);
@@ -1029,6 +1181,7 @@ function _computeBoardTokenPlan(seg, lines, lineCues, inf) {
           plan[foundIdx] = {
             pct,
             label: ec.label || _describeCodeToken(trackable[foundIdx].p.key === '__indent__' ? '__indent__' : trackable[foundIdx].p.text),
+            match: ec.norm_match || ec.match || '',
             explicit: true,
           };
         }
@@ -1108,7 +1261,9 @@ function _computeBoardTokenPlan(seg, lines, lineCues, inf) {
       }
       return { token: c.token || '', label: c.label || c.token || '', pct };
     });
-    return { lineIdx, inf: false, startPct, endPct, introEndPct: lineIdx === 0 ? introEndPct : 0, rawHints, explicit: lineExp };
+    const mcObj = mathCues.find((m) => Number(m.line) === lineIdx);
+    const mathItems = mcObj && Array.isArray(mcObj.items) ? mcObj.items : [];
+    return { lineIdx, inf: false, startPct, endPct, introEndPct: lineIdx === 0 ? introEndPct : 0, rawHints, explicit: lineExp, mathItems };
   });
 }
 
@@ -1122,11 +1277,12 @@ function _renderTokenizedCodeLine(line, lineIdx, linePlan) {
     const meta = linePlan?.items?.[tIdx] || { pct: linePlan?.startPct || 0, label: _describeCodeToken(p.key === '__indent__' ? '__indent__' : p.text) };
     const id = `${lineIdx}:${tIdx}`;
     tIdx++;
+    const matchAttr = meta.match ? ` data-tok-match="${esc(meta.match)}"` : '';
     if (p.kind === 'indent') {
       const dots = '·'.repeat(Math.min(8, p.text.length));
-      return `<span class="vb-tok vb-indent" data-vb-tok="${id}" data-tok-pct="${meta.pct}" data-tok-label="${esc(meta.label)}" title="${esc(meta.label)}">${dots}</span>`;
+      return `<span class="vb-tok vb-indent" data-vb-tok="${id}" data-tok-pct="${meta.pct}" data-tok-label="${esc(meta.label)}"${matchAttr} title="${esc(meta.label)}">${dots}</span>`;
     }
-    return `<span class="vb-tok ${p.cls}" data-vb-tok="${id}" data-tok-pct="${meta.pct}" data-tok-label="${esc(meta.label)}" title="${esc(meta.label)}">${esc(p.text)}</span>`;
+    return `<span class="vb-tok ${p.cls}" data-vb-tok="${id}" data-tok-pct="${meta.pct}" data-tok-label="${esc(meta.label)}"${matchAttr} title="${esc(meta.label)}">${esc(p.text)}</span>`;
   }).join('');
 }
 
@@ -1258,8 +1414,16 @@ function _ensureMathLineTokensDOM(board) {
     const endPct = Number(lp.endPct ?? 98);
     const span = Math.max(2, endPct - startPct);
     const n = groups.length;
+    const mathItems = Array.isArray(lp.mathItems) ? lp.mathItems : [];
+    const readingSpan = Math.min(span * 0.85, Math.max(4, n * 2.4));
+    let lastP = startPct;
     groups.forEach((g, ai) => {
-      const pct = Math.round((startPct + (ai / Math.max(1, n)) * span * 0.90) * 10) / 10;
+      const mi = mathItems.length === n ? mathItems[ai] : (mathItems[ai] || null);
+      let pct = mi && Number.isFinite(Number(mi.pct))
+        ? Math.max(lastP, Math.min(endPct - 0.3, Number(mi.pct)))
+        : Math.round((startPct + (ai / Math.max(1, n)) * readingSpan) * 10) / 10;
+      pct = Math.round(pct * 10) / 10;
+      lastP = pct;
       const rawTxt = g.text.slice(0, 34);
       const hasFrac = g.els.some((el) => el.querySelector?.('.mfrac'));
       const hasSqrt = g.els.some((el) => el.querySelector?.('.sqrt'));
@@ -1273,6 +1437,7 @@ function _ensureMathLineTokensDOM(board) {
       wrap.setAttribute('data-vb-tok', `${lineIdx}:${ai}`);
       wrap.setAttribute('data-tok-pct', String(pct));
       wrap.setAttribute('data-tok-label', label);
+      if (mi && mi.match) wrap.setAttribute('data-tok-match', String(mi.match));
       wrap.setAttribute('title', label);
       const firstEl = g.els[0];
       if (firstEl && firstEl.parentNode) {
@@ -1422,21 +1587,23 @@ function updateLectureProgressDOM() {
       cues = lineCount > 0 ? Array.from({ length: lineCount }, (_, i) => (i / lineCount) * 100) : [0];
     }
     let nextStep = 0;
+    const syncPct = Number.isFinite(tl.syncPct) ? tl.syncPct : tl.segPct;
     for (let i = 0; i < cues.length; i++) {
-      if (tl.segPct >= Number(cues[i] || 0)) nextStep = i;
+      if (syncPct >= Number(cues[i] || 0)) nextStep = i;
     }
     if (nextStep !== state.lectureBoardStep) {
       state.lectureBoardStep = nextStep;
       updateBoardStepDOM(nextStep);
     } else {
-      updateBoardTokenDOM(tl.segPct);
+      updateBoardTokenDOM(syncPct);
     }
   }
 
+  const uiSyncPct = Number.isFinite(tl.syncPct) ? tl.syncPct : tl.segPct;
   if (state.lectureSubtitles) {
     const capEl = document.getElementById('lec-captions-text');
     if (capEl && segs[idx]) {
-      const cue = _getActiveSubtitleCue(segs[idx], tl.segPct);
+      const cue = _getActiveSubtitleCue(segs[idx], uiSyncPct);
       if (capEl.textContent !== cue.text) {
         capEl.textContent = cue.text;
       }
@@ -1445,7 +1612,7 @@ function updateLectureProgressDOM() {
   if (state.lectureTranscriptOpen && segs[idx]) {
     const trBox = document.getElementById('lec-transcript-box');
     if (trBox) {
-      const cue = _getActiveSubtitleCue(segs[idx], tl.segPct);
+      const cue = _getActiveSubtitleCue(segs[idx], uiSyncPct);
       trBox.querySelectorAll('.lec-tr-cue').forEach((btn, ci) => {
         btn.classList.toggle('active', ci === cue.idx);
       });
@@ -1540,6 +1707,12 @@ async function playSegment(idx, resumeSec = 0) {
     return;
   }
 
+  const ttsKey = `${mascot}:${clean.slice(0, 1500)}`;
+  const cachedTimings = ttsTimingsCache.get(ttsKey);
+  if (cachedTimings) {
+    _calibrateBoardAndSubtitlesToTimings(seg, cachedTimings);
+  }
+
   const audio = new Audio(url);
   audio.playbackRate = state.lectureSpeed || 1;
   audio.muted = Boolean(state.lectureMuted);
@@ -1553,6 +1726,10 @@ async function playSegment(idx, resumeSec = 0) {
     }
     if (resumeSec > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
       audio.currentTime = Math.min(resumeSec, Math.max(0, audio.duration - 0.3));
+    }
+    if (cachedTimings) {
+      _ensureMathLineTokensDOM(document.getElementById('lecture-visual-board'));
+      _calibrateBoardAndSubtitlesToTimings(seg, cachedTimings);
     }
     updateLectureProgressDOM();
     updateBoardStepDOM(state.lectureBoardStep);
@@ -1672,7 +1849,14 @@ function seekLectureToGlobalSec(targetSec) {
   if (targetIdx === state.activeSegmentIdx && currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0) {
     currentAudio.currentTime = Math.min(offsetInSeg, Math.max(0, currentAudio.duration - 0.15));
     state.lecturePausedAt = currentAudio.currentTime;
-    const step = Math.min(2, Math.floor((currentAudio.currentTime / currentAudio.duration) * 3));
+    const seekPct = (currentAudio.currentTime / currentAudio.duration) * 100;
+    const board = document.getElementById('lecture-visual-board');
+    let cues = [];
+    try { cues = board?.dataset?.cues ? JSON.parse(board.dataset.cues) : []; } catch { cues = []; }
+    let step = 0;
+    for (let i = 0; i < cues.length; i++) {
+      if (seekPct >= Number(cues[i] || 0)) step = i;
+    }
     state.lectureBoardStep = step;
     updateLectureProgressDOM();
     updateBoardStepDOM(step);
@@ -2601,7 +2785,7 @@ function renderTodayInteractiveSlot() {
       <div class="card-head">
         <div>
           <h3 class="card-title">⚡ Спринт слабых мест (${(state.activeSprint.tasks || []).length} задач)</h3>
-          <span class="xs muted">Реши 5 коротких задач — за 5/5 начислим +30 бонусов и закроем шаг разминки</span>
+          <span class="xs muted">Реши 5 коротких задач — за 5/5 начислим +8 бонусов (раз в день) и закроем шаг разминки</span>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-close-sprint>Закрыть</button>
       </div>
@@ -2752,7 +2936,7 @@ function renderTodayTab() {
           <b class="teal">${bonus}</b>
         </div>
       </div>
-      <p class="xs muted" style="margin-top:4px">${(showMath && mathUntested) || (showInf && infUntested) ? 'Прогноз появится после первых решённых задач или диагностики.' : '1 бонус = 1 ₽ скидки на подписку (до 20%).'}</p>
+      <p class="xs muted" style="margin-top:4px">${(showMath && mathUntested) || (showInf && infUntested) ? 'Прогноз появится после первых решённых задач или диагностики.' : '1 бонус = 1 ₽ скидки на подписку (до 15%).'}</p>
       <button type="button" class="btn btn-soft btn-sm today-ov-btn" data-tab="progress">Вся успеваемость →</button>
     </section>
 
@@ -2774,7 +2958,7 @@ function renderTodayTab() {
           <h3>Входная диагностика</h3>
         </div>
         <p class="small" style="color:var(--txt);margin-bottom:6px"><b>6 коротких задач · ~5 минут</b></p>
-        <p class="xs muted">Узнаем твой текущий уровень, поднимем слабые темы в Шаг 1–2 плана и начислим <b>+35 бонусов</b>.</p>
+        <p class="xs muted">Узнаем твой текущий уровень, поднимем слабые темы в Шаг 1–2 плана и начислим <b>+15 бонусов</b>.</p>
         <button type="button" class="btn btn-lime btn-sm today-ov-btn" data-start-diag>Пройти диагностику →</button>
       `}
     </section>
@@ -3232,7 +3416,7 @@ function renderLecturePlayerView() {
       <button type="button" class="btn btn-ghost btn-sm" data-back-topics>${ICONS.arrowL} Ко всем темам</button>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(topic.subject))} · ${esc(examTypeLabel(topic.exam_type))}</span>
-        <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+25)</button>
+        <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+5)</button>
         <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9)</button>
       </div>
     </div>
@@ -3294,11 +3478,11 @@ function renderLecturePlayerView() {
         <div class="stage-finish-bar">
           <div>
             <b>Лекция пройдена до конца!</b>
-            <p class="xs">Закрепи тему — забери +25 бонусных баллов или переходи сразу к контрольной из 9 задач.</p>
+            <p class="xs">Закрепи тему — забери +5 бонусных баллов или переходи сразу к контрольной из 9 задач.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn btn-dark-ghost btn-sm" data-seg-idx="0">↻ Повторить сначала</button>
-            <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+25)</button>
+            <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+5)</button>
             <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9) →</button>
             <button type="button" class="btn btn-soft btn-sm" data-request-next-topic="${esc(topic.id)}">Следующая тема →</button>
           </div>
@@ -3973,7 +4157,7 @@ function renderExamsTab() {
           </div>
           ${mascotSVG(tr.mascot, 'idle', 60)}
         </div>
-        <p class="exam-track-info">${isFull ? '18 задач · 90 мин · расширенный разбор' : '10 задач · 30 мин'} · +60 бонусов за пробник</p>
+        <p class="exam-track-info">${isFull ? '18 задач · 90 мин · расширенный разбор' : '10 задач · 30 мин'} · +15 бонусов (от 50%)</p>
         <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-block" data-exam-start="${tr.exam_type}:${tr.subject}">${ICONS.timer} Начать пробник</button>
       </article>`;
     }).join('')}
@@ -4598,17 +4782,17 @@ function renderAchievementsTab() {
     <section class="card-dark">
       <span class="chip chip-lime">Бонусный счёт</span>
       <div style="font-family:var(--fd);font-size:2.2rem;color:var(--lime);margin:10px 0">${balance} баллов</div>
-      <p class="small" style="color:#A3ACD6">1 балл = 1 ₽ скидки. Можно списать до <b>20%</b> от чека подписки. Оплата по СБП даёт ещё <b>+30 бонусов</b>.</p>
+      <p class="small" style="color:#A3ACD6">1 балл = 1 ₽ скидки. Можно списать до <b>15%</b> от чека подписки. Оплата по СБП даёт ещё <b>+15 бонусов</b>.</p>
       <button type="button" class="btn btn-lime btn-sm" style="margin-top:14px" data-tab="billing">Использовать при оплате →</button>
     </section>
 
     <section class="card-dark" style="background:linear-gradient(155deg,#25195E,#121B3F)">
-      <span class="chip chip-violet">🎁 Подари +150 бонусов другу</span>
-      <h3 style="font-family:var(--fd);font-size:1.05rem;margin:10px 0">Зови друзей — +150 бонусов обоим</h3>
+      <span class="chip chip-violet">🎁 Подари +80 бонусов другу</span>
+      <h3 style="font-family:var(--fd);font-size:1.05rem;margin:10px 0">Зови друзей — +80 бонусов обоим</h3>
       <div class="ref-box">
         <code style="color:var(--lime);font-size:.95rem;font-weight:700">${esc(refCode)}</code>
         <button type="button" class="btn btn-dark-ghost btn-sm" data-copy="${esc(refCode)}">${ICONS.copy} Код</button>
-        <button type="button" class="btn btn-lime btn-sm" data-copy="${esc(`Готовлюсь к ЕГЭ/ОГЭ в «без Шпор» — живые лекции с котом и бобром без шпаргалок! По моему коду ${refCode} обоим +150 бонусов: ${refLink}`)}">📋 Приглашение</button>
+        <button type="button" class="btn btn-lime btn-sm" data-copy="${esc(`Готовлюсь к ЕГЭ/ОГЭ в «без Шпор» — живые лекции с котом и бобром без шпаргалок! По моему коду ${refCode} обоим +80 бонусов: ${refLink}`)}">📋 Приглашение</button>
       </div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px" class="small">
         <span>Приглашено: <b>${ref.invited_count ?? 0}</b></span>
@@ -4666,7 +4850,7 @@ function renderAchievementsTab() {
 function calcBillingPrice() {
   const plan = BILLING_PLANS.find((p) => p.id === state.billingPlanId) || BILLING_PLANS[2];
   const subtotal = plan.basePrice;
-  const maxBonus20 = Math.floor(subtotal * 0.2);
+  const maxBonus20 = Math.floor(subtotal * 0.15);
   const availBonus = getBonusBalance();
   const maxUsable = Math.min(maxBonus20, availBonus);
   const bonusUsed = Math.max(0, Math.min(state.billingBonusUse, maxUsable));
@@ -4743,7 +4927,7 @@ function renderBillingTab() {
     <div class="pay-toggle" style="margin-bottom:16px">
       <button type="button" class="pay-opt ${state.billingMethod === 'sbp' ? 'on' : ''}" data-pay-method="sbp">
         <span>СБП (мгновенно)</span>
-        <span class="chip chip-lime">+30 бонусов</span>
+        <span class="chip chip-lime">+15 бонусов</span>
       </button>
       <button type="button" class="pay-opt ${state.billingMethod === 'card' ? 'on' : ''}" data-pay-method="card">
         <span>Банковская карта</span>
@@ -4753,7 +4937,7 @@ function renderBillingTab() {
 
     <div class="slider-row" style="margin-bottom:16px">
       <label for="billing-bonus-input">
-        <span>Списать бонусные баллы (баланс: ${balance}, лимит 20% = ${calc.maxBonus20} ₽)</span>
+        <span>Списать бонусные баллы (баланс: ${balance}, лимит 15% = ${calc.maxBonus20} ₽)</span>
         <span class="mono">−${calc.bonusUsed} ₽</span>
       </label>
       <div style="display:flex;gap:10px;align-items:center">
@@ -5191,11 +5375,16 @@ function renderPersonalRouteCard(route, opts = {}) {
           </form>
 
           <div class="route-editor-box">
-            <div class="xs" style="font-weight:800;margin-bottom:8px">Интенсивность занятий</div>
+            <div class="xs" style="font-weight:800;margin-bottom:8px">Интенсивность и предметы</div>
             <div class="seg-filter" style="flex-wrap:wrap">
               <button type="button" class="${route.intensity === 'light' ? 'on' : ''}" data-route-intensity="light">Лёгкий · 15м</button>
               <button type="button" class="${route.intensity === 'normal' ? 'on' : ''}" data-route-intensity="normal">Обычный · 25м</button>
               <button type="button" class="${route.intensity === 'intense' ? 'on' : ''}" data-route-intensity="intense">Интенсив · 45м</button>
+            </div>
+            <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <span class="xs muted" style="font-weight:700">Предметы:</span>
+              <button type="button" class="btn ${(route.subjects || state.user?.subjects || ['math','inf']).includes('math') ? 'btn-primary' : 'btn-ghost'} btn-sm" data-route-subj-toggle="math">📐 Математика</button>
+              <button type="button" class="btn ${(route.subjects || state.user?.subjects || ['math','inf']).includes('inf') ? 'btn-violet' : 'btn-ghost'} btn-sm" data-route-subj-toggle="inf">💻 Информатика</button>
             </div>
             <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
               <button type="button" class="btn btn-soft btn-sm" data-open-onboarding>🧭 Мастер настройки</button>
@@ -5221,10 +5410,15 @@ function renderPersonalRouteCard(route, opts = {}) {
     <div class="plan-blocks-head">
       <div>
         <h3>📋 Шаги на сегодня</h3>
-        <span class="xs muted">Крупные блоки по порядку: теория → практика → разминка → проверка</span>
+        <span class="xs muted">${(() => {
+          const rs = route.subjects || state.user?.subjects || ['math', 'inf'];
+          return rs.includes('math') && rs.includes('inf')
+            ? 'Сбалансированный план по 2 предметам: Математика + Информатика'
+            : 'Крупные блоки по порядку: теория → практика → проверка';
+        })()}</span>
       </div>
       ${!diagSaved?.completed_at ? `
-        <button type="button" class="btn btn-soft btn-sm" data-start-diag>🎯 Уточнить план диагностикой (+35)</button>
+        <button type="button" class="btn btn-soft btn-sm" data-start-diag>🎯 Уточнить план диагностикой (+15)</button>
       ` : ''}
     </div>
 
@@ -5252,7 +5446,8 @@ function renderPersonalRouteCard(route, opts = {}) {
           </div>
 
           <div class="pbc-meta">
-            <span>${subjTxt}${kimTxt}</span>
+            <span class="chip ${isInf(st.subject) ? 'chip-violet' : 'chip-blue'}">${subjTxt}</span>
+            ${kimTxt ? `<span>${kimTxt.replace(/^\s*·\s*/, '')}</span>` : ''}
           </div>
 
           <div class="pbc-body">
@@ -5476,7 +5671,7 @@ function renderOnboardingModal() {
         </div>
       ` : `
         <h3 id="ob-title" style="font-family:var(--fd);font-size:1.15rem;margin:10px 0 6px">Мини-диагностика (${state.obDiagTasks.length} задач)</h3>
-        <p class="small muted" style="margin-bottom:12px">Реши сколько успеешь — за завершение начислим <b>+35 бонусов</b> и сразу поднимем слабые темы в начало маршрута.</p>
+        <p class="small muted" style="margin-bottom:12px">Реши сколько успеешь — за завершение начислим <b>+15 бонусов</b> и сразу поднимем слабые темы в начало маршрута.</p>
         <form id="ob-diag-form" style="display:flex;flex-direction:column;gap:10px;max-height:46vh;overflow-y:auto;padding-right:4px">
           ${state.obDiagTasks.map((t, i) => `
             <div class="diag-q-card">
@@ -6179,6 +6374,30 @@ document.addEventListener('click', async (e) => {
       render();
     } catch (err) {
       toast(err.message || 'Не удалось обновить настройки маршрута', 'error');
+    }
+    return;
+  }
+  const routeSubjBtn = target.closest('[data-route-subj-toggle]');
+  if (routeSubjBtn) {
+    const subj = routeSubjBtn.getAttribute('data-route-subj-toggle');
+    const cur = new Set(state.dashboard?.personal_route?.subjects || state.user?.subjects || ['math', 'inf']);
+    if (cur.has(subj)) {
+      if (cur.size <= 1) {
+        toast('Оставь хотя бы один предмет в плане.', 'info');
+        return;
+      }
+      cur.delete(subj);
+    } else {
+      cur.add(subj);
+    }
+    try {
+      const res = await api('/api/route/preferences', { method: 'PATCH', body: { subjects: Array.from(cur) } });
+      if (state.dashboard) state.dashboard.personal_route = res.personal_route;
+      if (res.user) state.user = res.user;
+      toast('Предметы маршрута обновлены!', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось обновить предметы', 'error');
     }
     return;
   }
@@ -7003,7 +7222,7 @@ document.addEventListener('click', async (e) => {
     const tid = doneLec.getAttribute('data-complete-lecture');
     try {
       const res = await api(`/api/topics/${encodeURIComponent(tid)}/lecture-complete`, { method: 'POST', body: {} });
-      toast(res.message || `Лекция завершена! +${res.bonus_awarded ?? 25} бонусных баллов 🎉`, 'success');
+      toast(res.message || `Лекция завершена! +${res.bonus_awarded ?? 5} бонусных баллов 🎉`, 'success');
       state.mascotState = 'happy';
       if (state.dashboard?.stats && res.bonus_awarded) {
         state.dashboard.stats.bonus_points = (Number(state.dashboard.stats.bonus_points) || 0) + Number(res.bonus_awarded);

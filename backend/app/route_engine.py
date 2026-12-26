@@ -277,7 +277,7 @@ def build_personal_route(
             select(BonusLedger.id)
             .where(
                 BonusLedger.user_id == user.id,
-                BonusLedger.reason == "weak_sprint",
+                BonusLedger.reason.in_(("weak_sprint", "weak_sprint_perfect")),
                 BonusLedger.created_at >= today_start,
             )
             .limit(1)
@@ -285,180 +285,249 @@ def build_personal_route(
         is not None
     )
 
+    def _make_lecture_step(step_id: str, t: Topic, category: str, minutes: int) -> dict[str, Any]:
+        tp = prog_by_id.get(t.id, {})
+        lec_done = bool(tp.get("lecture_completed"))
+        is_due = t.id in due_review_ids
+        if is_due or lec_done:
+            return {
+                "id": step_id,
+                "kind": "review",
+                "icon": "🔁",
+                "category": category,
+                "topic_id": t.id,
+                "topic_title": t.title,
+                "subject": t.subject,
+                "kim_number": t.kim_number,
+                "title": f"Повторить «{t.title}»",
+                "subtitle": "Короткое освежение ключевых формул и ловушек по расписанию" if is_due else "Быстрый повтор опорных правил и примеров темы",
+                "minutes": min(minutes, 6),
+                "action": "lecture",
+                "cta_label": "Повторить лекцию",
+                "progress_label": "Пора освежить тему" if is_due else "Лекция уже пройдена ✓",
+                "done": lec_done and not is_due,
+            }
+        return {
+            "id": step_id,
+            "kind": "lecture",
+            "icon": "🎬",
+            "category": category,
+            "topic_id": t.id,
+            "topic_title": t.title,
+            "subject": t.subject,
+            "kim_number": t.kim_number,
+            "title": f"Изучить тему «{t.title}»",
+            "subtitle": "Интерактивная лекция с ИИ-репетитором, доской и примерами",
+            "minutes": minutes,
+            "action": "lecture",
+            "cta_label": "Начать лекцию",
+            "progress_label": "+5 бонусов за прохождение",
+            "done": False,
+        }
+
+    def _make_practice_step(step_id: str, t: Topic, n_tasks: int, minutes: int, category: str = "Практика · Задачи") -> dict[str, Any]:
+        kim_lbl = f"№ {t.kim_number}" if t.kim_number else t.title
+        t_word = _ru_plural(n_tasks, "задание", "задания", "заданий")
+        cta_word = _ru_plural(n_tasks, "задачу", "задачи", "задач")
+        prac_solved = int(prog_by_id.get(t.id, {}).get("solved_tasks") or 0)
+        prac_done = prac_solved >= n_tasks
+        return {
+            "id": step_id,
+            "kind": "practice",
+            "icon": "✍️",
+            "category": category,
+            "topic_id": t.id,
+            "topic_title": t.title,
+            "practice_count": n_tasks,
+            "subject": t.subject,
+            "kim_number": t.kim_number,
+            "title": f"Решить {n_tasks} {t_word} {kim_lbl} ({t.title})",
+            "subtitle": "Целевая практика в банке задач с подсказками",
+            "minutes": minutes,
+            "action": "bank",
+            "cta_label": "Потренироваться ещё" if prac_done else f"Решить {n_tasks} {cta_word}",
+            "progress_label": f"Выполнено: {min(prac_solved, n_tasks)} из {n_tasks} задач",
+            "done": prac_done,
+        }
+
+    def _make_check_step(step_id: str, t: Topic, minutes: int = 5) -> dict[str, Any]:
+        tp = prog_by_id.get(t.id, {})
+        chk_passed = bool(tp.get("test_passed"))
+        best_pct = tp.get("best_test_score_pct")
+        return {
+            "id": step_id,
+            "kind": "check",
+            "icon": "✅",
+            "category": "Проверка знаний",
+            "topic_id": t.id,
+            "topic_title": t.title,
+            "subject": t.subject,
+            "kim_number": t.kim_number,
+            "title": f"Пройти проверку знаний: «{t.title}»",
+            "subtitle": "Контрольная закрепления темы • +10 бонусов за первый зачёт",
+            "minutes": minutes,
+            "action": "test",
+            "cta_label": "Пройти ещё раз" if chk_passed else "Начать проверку",
+            "progress_label": f"Зачёт сдан ({best_pct}%) ✓" if chk_passed else "9 задач · порог 70% · +10 бонусов",
+            "done": chk_passed,
+        }
+
+    math_topics = [t for t in active_topics if t.subject == "math"]
+    inf_topics = [t for t in active_topics if t.subject == "inf"]
+    two_subj = ("math" in user_subjects and "inf" in user_subjects and bool(math_topics) and bool(inf_topics))
+
     today_steps: list[dict[str, Any]] = []
     if prefs["enabled"] and first_active:
-        t_rev = _pick_override("step_review", due_topic or first_active)
-        if t_rev:
-            t_rev_prog = prog_by_id.get(t_rev.id, {})
-            rev_lec_done = bool(t_rev_prog.get("lecture_completed"))
-            is_due_rev = t_rev.id in due_review_ids
-            if is_due_rev or rev_lec_done:
-                today_steps.append({
-                    "id": "step_review",
-                    "kind": "review",
-                    "icon": "🔁",
-                    "category": "Повторение теории",
-                    "topic_id": t_rev.id,
-                    "topic_title": t_rev.title,
-                    "subject": t_rev.subject,
-                    "kim_number": t_rev.kim_number,
-                    "title": f"Повторить «{t_rev.title}»",
-                    "subtitle": "Короткое освежение ключевых формул и ловушек по расписанию" if is_due_rev else "Быстрый повтор опорных правил и примеров темы",
-                    "minutes": 5,
-                    "action": "lecture",
-                    "cta_label": "Повторить лекцию",
-                    "progress_label": "Пора освежить тему" if is_due_rev else "Лекция уже пройдена ✓",
-                    "done": rev_lec_done and not is_due_rev,
-                })
+        if two_subj:
+            if first_active.subject == "math":
+                s1_list, s2_list = math_topics, inf_topics
             else:
-                today_steps.append({
-                    "id": "step_review",
-                    "kind": "lecture",
-                    "icon": "🎬",
-                    "category": "Теория · Лекция",
-                    "topic_id": t_rev.id,
-                    "topic_title": t_rev.title,
-                    "subject": t_rev.subject,
-                    "kim_number": t_rev.kim_number,
-                    "title": f"Изучить тему «{t_rev.title}»",
-                    "subtitle": "Интерактивная лекция с ИИ-репетитором, доской и примерами",
-                    "minutes": 5 if intensity_key == "light" else 10,
-                    "action": "lecture",
-                    "cta_label": "Начать лекцию",
-                    "progress_label": "+25 бонусов за прохождение",
-                    "done": False,
-                })
+                s1_list, s2_list = inf_topics, math_topics
+            s1_due = next((t for t in s1_list if t.id in due_review_ids), None)
+            s1_weak = next((t for t in s1_list if t.id in mock_weak_set or t.id in diag_weak_set), s1_list[0])
+            s1_main = s1_due or s1_list[0]
+            s2_due = next((t for t in s2_list if t.id in due_review_ids), None)
+            s2_weak = next((t for t in s2_list if t.id in mock_weak_set or t.id in diag_weak_set), s2_list[0])
+            s2_main = s2_due or s2_list[0]
 
-        t_prac = _pick_override("step_practice", weak_topic or first_active)
-        if t_prac:
-            n_tasks = cfg["practice_count"]
-            kim_lbl = f"№ {t_prac.kim_number}" if t_prac.kim_number else t_prac.title
-            t_word = _ru_plural(n_tasks, "задание", "задания", "заданий")
-            cta_word = _ru_plural(n_tasks, "задачу", "задачи", "задач")
-            prac_solved = int(prog_by_id.get(t_prac.id, {}).get("solved_tasks") or 0)
-            prac_done = prac_solved >= n_tasks
-            today_steps.append({
-                "id": "step_practice",
-                "kind": "practice",
-                "icon": "✍️",
-                "category": "Практика · Задачи",
-                "topic_id": t_prac.id,
-                "topic_title": t_prac.title,
-                "practice_count": n_tasks,
-                "subject": t_prac.subject,
-                "kim_number": t_prac.kim_number,
-                "title": f"Решить {n_tasks} {t_word} {kim_lbl} ({t_prac.title})",
-                "subtitle": "Целевая практика в банке задач с подсказками",
-                "minutes": cfg["practice_min"],
-                "action": "bank",
-                "cta_label": "Потренироваться ещё" if prac_done else f"Решить {n_tasks} {cta_word}",
-                "progress_label": f"Выполнено: {min(prac_solved, n_tasks)} из {n_tasks} задач",
-                "done": prac_done,
-            })
+            s1_lbl = "Математика" if s1_main.subject == "math" else "Информатика"
+            s2_lbl = "Математика" if s2_main.subject == "math" else "Информатика"
 
-        if intensity_key in ("normal", "intense"):
-            mistake_override = prefs["custom_tasks"].get("step_mistake")
-            if mistake_override and mistake_override in topic_by_id:
-                tm = topic_by_id[mistake_override]
-                today_steps.append({
-                    "id": "step_mistake",
-                    "kind": "mistake",
-                    "icon": "🛠️",
-                    "category": "Разбор ошибок",
-                    "topic_id": tm.id,
-                    "topic_title": tm.title,
-                    "subject": tm.subject,
-                    "kim_number": tm.kim_number,
-                    "title": f"Разобрать ошибки по теме «{tm.title}»",
-                    "subtitle": "Заменено вручную • точечная тренировка",
-                    "minutes": 5,
-                    "action": "bank",
-                    "cta_label": "Разобрать ошибки",
-                    "progress_label": "Точечная проработка ошибок",
-                    "done": sprint_done_today,
-                })
-            elif recent_mistake:
-                when_lbl = "вчерашнюю" if recent_mistake["is_yesterday"] else "недавнюю"
-                today_steps.append({
-                    "id": "step_mistake",
-                    "kind": "mistake",
-                    "icon": "🛠️",
-                    "category": "Разбор ошибок",
-                    "topic_id": recent_mistake["topic_id"],
-                    "topic_title": recent_mistake["topic_title"],
-                    "subject": recent_mistake["subject"],
-                    "kim_number": recent_mistake["kim_number"],
-                    "title": f"Разобрать {when_lbl} ошибку: «{recent_mistake['topic_title']}»",
-                    "subtitle": f"КИМ № {recent_mistake['kim_number']} • спринт закрытия ошибок",
-                    "minutes": 5,
-                    "action": "sprint",
-                    "cta_label": "Разобрать ошибки",
-                    "progress_label": "Точечная проработка ошибок",
-                    "done": sprint_done_today,
-                })
-            else:
-                today_steps.append({
-                    "id": "step_mistake",
-                    "kind": "mistake",
-                    "icon": "⚡",
-                    "category": "Разминка · Спринт",
-                    "topic_id": (weak_topic or first_active).id,
-                    "topic_title": "5 быстрых задач на внимательность",
-                    "subject": (weak_topic or first_active).subject,
-                    "kim_number": (weak_topic or first_active).kim_number,
-                    "title": "Мини-разминка по слабым местам (Спринт)",
-                    "subtitle": "5 коротких задач для проверки внимательности",
-                    "minutes": 5,
-                    "action": "sprint",
-                    "cta_label": "Запустить спринт",
-                    "progress_label": "5 задач · +30 бонусов за 5/5",
-                    "done": sprint_done_today,
-                })
+            t1_lec = _pick_override("step_review", s1_main)
+            if t1_lec:
+                today_steps.append(_make_lecture_step("step_review", t1_lec, f"Теория · {s1_lbl}", 5 if intensity_key == "light" else 8))
 
-        t_chk = _pick_override("step_check", check_topic or first_active)
-        if t_chk:
-            t_chk_prog = prog_by_id.get(t_chk.id, {})
-            chk_passed = bool(t_chk_prog.get("test_passed"))
-            best_pct = t_chk_prog.get("best_test_score_pct")
-            today_steps.append({
-                "id": "step_check",
-                "kind": "check",
-                "icon": "✅",
-                "category": "Проверка знаний",
-                "topic_id": t_chk.id,
-                "topic_title": t_chk.title,
-                "subject": t_chk.subject,
-                "kim_number": t_chk.kim_number,
-                "title": f"Пройти проверку знаний: «{t_chk.title}»",
-                "subtitle": "Контрольная закрепления темы • +40 бонусов за первый зачёт",
-                "minutes": 5,
-                "action": "test",
-                "cta_label": "Пройти ещё раз" if chk_passed else "Начать проверку",
-                "progress_label": f"Зачёт сдан ({best_pct}%) ✓" if chk_passed else "9 задач · порог 70% · +40 бонусов",
-                "done": chk_passed,
-            })
+            t1_prac = _pick_override("step_practice", s1_weak)
+            if t1_prac:
+                p_cnt = cfg["practice_count"]
+                today_steps.append(_make_practice_step("step_practice", t1_prac, p_cnt, 6 if intensity_key == "light" else 8, f"Практика · {s1_lbl}"))
 
-        if intensity_key == "intense":
-            t_next = _pick_override("step_next_lecture", second_active)
-            if t_next:
-                next_lec_done = bool(prog_by_id.get(t_next.id, {}).get("lecture_completed"))
-                today_steps.append({
-                    "id": "step_next_lecture",
-                    "kind": "lecture",
-                    "icon": "🎬",
-                    "category": "Новая тема · Интенсив",
-                    "topic_id": t_next.id,
-                    "topic_title": t_next.title,
-                    "subject": t_next.subject,
-                    "kim_number": t_next.kim_number,
-                    "title": f"Изучить следующую тему: «{t_next.title}»",
-                    "subtitle": "Интерактивная лекция • интенсивный темп",
-                    "minutes": 15,
-                    "action": "lecture",
-                    "cta_label": "Открыть лекцию",
-                    "progress_label": "Лекция пройдена ✓" if next_lec_done else "+25 бонусов за лекцию",
-                    "done": next_lec_done,
-                })
+            if intensity_key == "light":
+                t2 = _pick_override("step_second_subj", s2_main)
+                if t2:
+                    t2_prog = prog_by_id.get(t2.id, {})
+                    if t2_prog.get("lecture_completed"):
+                        today_steps.append(_make_practice_step("step_second_subj", t2, cfg["practice_count"], 6, f"Практика · {s2_lbl}"))
+                    else:
+                        today_steps.append(_make_lecture_step("step_second_subj", t2, f"Теория · {s2_lbl}", 6))
+            elif intensity_key == "normal":
+                t2_lec = _pick_override("step_mistake", s2_main)
+                if t2_lec:
+                    today_steps.append(_make_lecture_step("step_mistake", t2_lec, f"Теория · {s2_lbl}", 8))
+                t2_chk_override = prefs["custom_tasks"].get("step_check")
+                if t2_chk_override and t2_chk_override in topic_by_id:
+                    today_steps.append(_make_check_step("step_check", topic_by_id[t2_chk_override], 6))
+                elif recent_mistake and recent_mistake["subject"] == s2_main.subject:
+                    when_lbl = "вчерашнюю" if recent_mistake["is_yesterday"] else "недавнюю"
+                    today_steps.append({
+                        "id": "step_check",
+                        "kind": "mistake",
+                        "icon": "🛠️",
+                        "category": f"Ошибки · {s2_lbl}",
+                        "topic_id": recent_mistake["topic_id"],
+                        "topic_title": recent_mistake["topic_title"],
+                        "subject": recent_mistake["subject"],
+                        "kim_number": recent_mistake["kim_number"],
+                        "title": f"Разобрать {when_lbl} ошибку: «{recent_mistake['topic_title']}»",
+                        "subtitle": f"КИМ № {recent_mistake['kim_number']} • спринт закрытия ошибок",
+                        "minutes": 5,
+                        "action": "sprint",
+                        "cta_label": "Разобрать ошибки",
+                        "progress_label": "Точечная проработка ошибок",
+                        "done": sprint_done_today,
+                    })
+                else:
+                    t2_prog = prog_by_id.get(s2_main.id, {})
+                    if t2_prog.get("lecture_completed") and int(t2_prog.get("solved_tasks") or 0) >= cfg["practice_count"]:
+                        today_steps.append(_make_check_step("step_check", s2_main, 6))
+                    else:
+                        today_steps.append(_make_practice_step("step_check", s2_weak, cfg["practice_count"], 8, f"Практика · {s2_lbl}"))
+            else:  # intense (5 steps covering both subjects)
+                t2_lec = _pick_override("step_next_lecture", s2_main)
+                if t2_lec:
+                    today_steps.append(_make_lecture_step("step_next_lecture", t2_lec, f"Теория · {s2_lbl}", 10))
+                t2_prac = _pick_override("step_second_practice", s2_weak)
+                if t2_prac:
+                    today_steps.append(_make_practice_step("step_second_practice", t2_prac, cfg["practice_count"], 10, f"Практика · {s2_lbl}"))
+                t_chk = _pick_override("step_check", check_topic or first_active)
+                if t_chk:
+                    today_steps.append(_make_check_step("step_check", t_chk, 5))
+        else:
+            t_rev = _pick_override("step_review", due_topic or first_active)
+            if t_rev:
+                today_steps.append(_make_lecture_step("step_review", t_rev, "Теория · Лекция", 5 if intensity_key == "light" else 10))
+
+            t_prac = _pick_override("step_practice", weak_topic or first_active)
+            if t_prac:
+                today_steps.append(_make_practice_step("step_practice", t_prac, cfg["practice_count"], cfg["practice_min"]))
+
+            if intensity_key in ("normal", "intense"):
+                mistake_override = prefs["custom_tasks"].get("step_mistake")
+                if mistake_override and mistake_override in topic_by_id:
+                    tm = topic_by_id[mistake_override]
+                    today_steps.append({
+                        "id": "step_mistake",
+                        "kind": "mistake",
+                        "icon": "🛠️",
+                        "category": "Разбор ошибок",
+                        "topic_id": tm.id,
+                        "topic_title": tm.title,
+                        "subject": tm.subject,
+                        "kim_number": tm.kim_number,
+                        "title": f"Разобрать ошибки по теме «{tm.title}»",
+                        "subtitle": "Заменено вручную • точечная тренировка",
+                        "minutes": 5,
+                        "action": "bank",
+                        "cta_label": "Разобрать ошибки",
+                        "progress_label": "Точечная проработка ошибок",
+                        "done": sprint_done_today,
+                    })
+                elif recent_mistake:
+                    when_lbl = "вчерашнюю" if recent_mistake["is_yesterday"] else "недавнюю"
+                    today_steps.append({
+                        "id": "step_mistake",
+                        "kind": "mistake",
+                        "icon": "🛠️",
+                        "category": "Разбор ошибок",
+                        "topic_id": recent_mistake["topic_id"],
+                        "topic_title": recent_mistake["topic_title"],
+                        "subject": recent_mistake["subject"],
+                        "kim_number": recent_mistake["kim_number"],
+                        "title": f"Разобрать {when_lbl} ошибку: «{recent_mistake['topic_title']}»",
+                        "subtitle": f"КИМ № {recent_mistake['kim_number']} • спринт закрытия ошибок",
+                        "minutes": 5,
+                        "action": "sprint",
+                        "cta_label": "Разобрать ошибки",
+                        "progress_label": "Точечная проработка ошибок",
+                        "done": sprint_done_today,
+                    })
+                else:
+                    today_steps.append({
+                        "id": "step_mistake",
+                        "kind": "mistake",
+                        "icon": "⚡",
+                        "category": "Разминка · Спринт",
+                        "topic_id": (weak_topic or first_active).id,
+                        "topic_title": "5 быстрых задач на внимательность",
+                        "subject": (weak_topic or first_active).subject,
+                        "kim_number": (weak_topic or first_active).kim_number,
+                        "title": "Мини-разминка по слабым местам (Спринт)",
+                        "subtitle": "5 коротких задач для проверки внимательности",
+                        "minutes": 5,
+                        "action": "sprint",
+                        "cta_label": "Запустить спринт",
+                        "progress_label": "5 задач · +8 бонусов за 5/5 (раз в день)",
+                        "done": sprint_done_today,
+                    })
+
+            t_chk = _pick_override("step_check", check_topic or first_active)
+            if t_chk:
+                today_steps.append(_make_check_step("step_check", t_chk, 5))
+
+            if intensity_key == "intense":
+                t_next = _pick_override("step_next_lecture", second_active)
+                if t_next:
+                    today_steps.append(_make_lecture_step("step_next_lecture", t_next, "Новая тема · Интенсив", 15))
 
     first_current_assigned = False
     for idx_s, s_item in enumerate(today_steps):
@@ -510,6 +579,7 @@ def build_personal_route(
         "total_minutes": sum(s["minutes"] for s in today_steps) if prefs["enabled"] else 0,
         "target_score": target_score,
         "exam_type": exam_type,
+        "subjects": sorted(list(user_subjects)),
         "exam_date": user.exam_date.isoformat() if user.exam_date else None,
         "days_left": days_left,
         "source": source,
@@ -832,7 +902,7 @@ def compute_weekly_challenges(db: Session, user: User) -> dict[str, Any]:
             "description": "Занимайся минимум 5 дней на этой неделе",
             "current": streak_progress,
             "target": 5,
-            "reward": 40,
+            "reward": 10,
         },
         {
             "code": "wk_no_hint_15",
@@ -841,7 +911,7 @@ def compute_weekly_challenges(db: Session, user: User) -> dict[str, Any]:
             "description": "Реши 15 уникальных задач верно без открытия подсказок",
             "current": no_hint_progress,
             "target": 15,
-            "reward": 50,
+            "reward": 15,
         },
         {
             "code": "wk_close_mistakes_5",
@@ -850,7 +920,7 @@ def compute_weekly_challenges(db: Session, user: User) -> dict[str, Any]:
             "description": "Исправь 5 ранее неверно решённых задач",
             "current": mistakes_progress,
             "target": 5,
-            "reward": 45,
+            "reward": 12,
         },
     ]
 

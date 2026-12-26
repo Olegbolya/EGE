@@ -108,7 +108,7 @@ from app.security import (
     require_admin,
     verify_password,
 )
-from app.tts_service import synthesize_speech
+from app.tts_service import synthesize_speech, synthesize_speech_with_timings
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -357,19 +357,26 @@ def tts_synthesize(
     payload: TtsIn,
     _current_user: User = Depends(get_current_user),
 ):
+    import base64
+    import json
+
     if _current_user.role != "admin":
         check_rate_limit(f"tts:{_current_user.id}", 90, 60)
     try:
-        audio, media_type, hit, voice = synthesize_speech(payload.text, payload.mascot)
+        audio, media_type, hit, voice, timings = synthesize_speech_with_timings(payload.text, payload.mascot)
     except (RuntimeError, httpx.HTTPError) as exc:
         logger.warning("TTS unavailable (%s): %s", payload.mascot, exc)
         raise HTTPException(status_code=503, detail="Озвучка временно недоступна.")
+    timings_b64 = base64.urlsafe_b64encode(
+        json.dumps(timings, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
     return Response(
         content=audio,
         media_type=media_type,
         headers={
             "X-TTS-Cache": "HIT" if hit else "MISS",
             "X-TTS-Voice": voice,
+            "X-TTS-Timings": timings_b64,
             "Cache-Control": "private, max-age=86400",
         },
     )

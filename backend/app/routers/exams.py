@@ -372,15 +372,31 @@ def submit_mock_exam(
                 )
             )
 
-    # Award +60 bonus once per completed exam and unlock first_mock_exam
-    bonus_awarded = 60
-    _add_bonus(
-        db,
-        user,
-        bonus_awarded,
-        "mock_exam_finish",
-        f"Пробный экзамен ({exam.exam_type.upper()} {exam.subject}): {correct_count}/{total}",
-    )
+    # Award +15 bonus once per day when accuracy >= 50% (anti-farming) and unlock first_mock_exam
+    bonus_awarded = 0
+    if total > 0 and correct_count * 2 >= total:
+        today_start = datetime.combine(now.date(), datetime.min.time())
+        already_exam_bonus_today = (
+            db.scalar(
+                select(BonusLedger.id)
+                .where(
+                    BonusLedger.user_id == user.id,
+                    BonusLedger.reason == "mock_exam_finish",
+                    BonusLedger.created_at >= today_start,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+        if not already_exam_bonus_today:
+            bonus_awarded = 15
+            _add_bonus(
+                db,
+                user,
+                bonus_awarded,
+                "mock_exam_finish",
+                f"Пробный экзамен ({exam.exam_type.upper()} {exam.subject}): {correct_count}/{total}",
+            )
     _unlock_achievement(db, user.id, "first_mock_exam")
     _touch_streak(user)
 
