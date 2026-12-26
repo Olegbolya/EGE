@@ -126,6 +126,8 @@ const state = {
   lectureLoadingAudio: false,
   lectureAutoplayBlocked: false,
   lectureSubtitles: false,
+  lectureTranscriptOpen: false,
+  lectureResumeIdx: null,
   lectureDurations: [],
   lectureBoardStep: 0,
   mascotState: 'idle',
@@ -215,7 +217,7 @@ const state = {
   examSubmitting: false,
   examResult: null,
   // Bank
-  bankFilters: { exam_type: '', subject: '', topic_id: '', difficulty: '' },
+  bankFilters: { exam_type: '', subject: '', topic_id: '', difficulty: '', status: 'all' },
   bankTasks: [],
   bankHints: {},
   bankAttempts: {},
@@ -567,7 +569,14 @@ function _splitLongCue(sentence, maxLen = 88) {
   return out;
 }
 
-function _buildSubtitleCues(text) {
+function _buildSubtitleCues(text, precomputed = null) {
+  if (Array.isArray(precomputed) && precomputed.length) {
+    return precomputed.map((c) => ({
+      text: String(c.text || ''),
+      startPct: Number(c.start_pct ?? c.startPct ?? 0),
+      endPct: Number(c.end_pct ?? c.endPct ?? 100)
+    })).filter((c) => c.text);
+  }
   const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   const sentences = clean.split(/(?<=[.!?…])\s+/).map((s) => s.trim()).filter(Boolean);
@@ -587,7 +596,7 @@ function _buildSubtitleCues(text) {
 }
 
 function _getActiveSubtitleCue(seg, segPct) {
-  const cues = _buildSubtitleCues(_segSpeechText(seg));
+  const cues = _buildSubtitleCues(_segSpeechText(seg), seg?.subtitle_cues);
   if (!cues.length) return { text: '', idx: 0, total: 0 };
   const pct = Math.max(0, Math.min(100, Number(segPct) || 0));
   for (let i = 0; i < cues.length; i++) {
@@ -596,6 +605,76 @@ function _getActiveSubtitleCue(seg, segPct) {
     }
   }
   return { text: cues[0].text, idx: 0, total: cues.length };
+}
+
+const LEC_POS_KEY = 'bezshpor_lec_pos_v1';
+function _getSavedLecturePos(topicId) {
+  if (!topicId) return 0;
+  try {
+    const map = JSON.parse(localStorage.getItem(LEC_POS_KEY) || '{}');
+    const v = Number(map[String(topicId)] || 0);
+    return Number.isInteger(v) && v > 0 ? v : 0;
+  } catch { return 0; }
+}
+function _saveLecturePos(topicId, segIdx, totalSegs) {
+  if (!topicId) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(LEC_POS_KEY) || '{}');
+    if (segIdx > 0 && segIdx < totalSegs) map[String(topicId)] = segIdx;
+    else delete map[String(topicId)];
+    localStorage.setItem(LEC_POS_KEY, JSON.stringify(map));
+  } catch { /* ignore */ }
+}
+
+function _saveDraftMap(key, obj) {
+  try { sessionStorage.setItem(key, JSON.stringify(obj || {})); } catch { /* ignore */ }
+}
+function _loadDraftMap(key) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) || {}) : {};
+  } catch { return {}; }
+}
+function _clearDraftMap(key) {
+  try { sessionStorage.removeItem(key); } catch { /* ignore */ }
+}
+
+function renderAnswerQuickPad(kind = 'math') {
+  const chips = kind === 'inf'
+    ? [['−', '−'], [',', ','], ['; ', '; ']]
+    : [['−', '−'], [',', ','], ['/', '/'], ['; ', '; '], ['√', '√'], ['π', 'π']];
+  const hint = kind === 'inf'
+    ? 'Числа и строки — без лишних пробелов'
+    : 'Дробь или десятичное: 0,5 или 1/2';
+  return `
+    <div class="ans-quick-pad" data-ans-pad>
+      <div class="ans-qp-chips">
+        ${chips.map(([lbl, val]) => `<button type="button" class="ans-qp-btn" data-insert-sym="${esc(val)}" title="Вставить «${esc(lbl)}»">${esc(lbl)}</button>`).join('')}
+      </div>
+      <span class="ans-qp-hint">${esc(hint)}</span>
+    </div>`;
+}
+
+let _lecSyncRaf = 0;
+function _stopLectureSyncLoop() {
+  if (_lecSyncRaf) {
+    try { cancelAnimationFrame(_lecSyncRaf); } catch { /* ignore */ }
+    _lecSyncRaf = 0;
+  }
+}
+function _startLectureSyncLoop() {
+  _stopLectureSyncLoop();
+  if (typeof requestAnimationFrame !== 'function') return;
+  const tick = () => {
+    if (!currentAudio || currentAudio.paused || currentAudio.ended || !state.lecturePlaying) {
+      _lecSyncRaf = 0;
+      return;
+    }
+    state.lecturePausedAt = currentAudio.currentTime || 0;
+    updateLectureProgressDOM();
+    _lecSyncRaf = requestAnimationFrame(tick);
+  };
+  _lecSyncRaf = requestAnimationFrame(tick);
 }
 const ttsBlobCache = new Map();
 let currentAudio = null;
@@ -636,6 +715,7 @@ function _stopQaAudio() {
 }
 
 function stopSpeech() {
+  _stopLectureSyncLoop();
   if (speechAbort) {
     try { speechAbort.abort(); } catch { /* ignore */ }
     speechAbort = null;
@@ -917,9 +997,11 @@ function _computeBoardTokenPlan(seg, lines, lineCues, inf) {
   const speech = _segSpeechText(seg);
   const wTable = _buildSpeechWeightTable(speech);
   const explicit = Array.isArray(seg?.token_cues) ? seg.token_cues : [];
+  const introEndPct = Math.max(0, Math.min(65, Number(seg?.intro_end_pct || 0)));
 
   return lines.map((line, lineIdx) => {
-    const startPct = Number(lineCues[lineIdx] ?? 0);
+    const rawStart = Number(lineCues[lineIdx] ?? 0);
+    const startPct = lineIdx === 0 ? Math.max(rawStart, introEndPct) : rawStart;
     const endPct = lineIdx + 1 < lineCues.length ? Number(lineCues[lineIdx + 1]) : 98;
     const span = Math.max(2, endPct - startPct);
 
@@ -1026,7 +1108,7 @@ function _computeBoardTokenPlan(seg, lines, lineCues, inf) {
       }
       return { token: c.token || '', label: c.label || c.token || '', pct };
     });
-    return { lineIdx, inf: false, startPct, endPct, rawHints, explicit: lineExp };
+    return { lineIdx, inf: false, startPct, endPct, introEndPct: lineIdx === 0 ? introEndPct : 0, rawHints, explicit: lineExp };
   });
 }
 
@@ -1048,6 +1130,117 @@ function _renderTokenizedCodeLine(line, lineIdx, linePlan) {
   }).join('');
 }
 
+function _buildSemanticMathGroups(baseEls) {
+  const raw = [];
+  baseEls.forEach((base) => {
+    Array.from(base.children).forEach((ch) => {
+      if (ch.classList.contains('mspace') || ch.classList.contains('strut')) return;
+      const txt = (ch.textContent || '').replace(/\s+/g, '').trim();
+      if (!txt) return;
+      raw.push({ el: ch, txt });
+    });
+  });
+  if (!raw.length) return [];
+
+  const isSign = (t) => /^[+−\-±⇒→⇔]$/.test(t);
+  const isRel = (t) => /^[=<>≤≥≠≡]$/.test(t);
+  const isComma = (t) => /^[,;]$/.test(t);
+  const isOpenP = (t) => /^[([{]$/.test(t);
+  const isCloseP = (t) => /^[)\]}]$/.test(t);
+
+  // Merge raw KaTeX atoms into meaningful algebraic terms (never bare "(", ")", or "+")
+  const groups = [];
+  let i = 0;
+  while (i < raw.length) {
+    const cur = raw[i];
+    const bucket = [cur.el];
+    let textAcc = cur.txt;
+
+    // 1. Attach leading arrow/sign to the term following it (e.g., "+ bx", "− 7x", "⇒ a")
+    if (isSign(cur.txt) && i + 1 < raw.length && !isCloseP(raw[i + 1].txt)) {
+      i++;
+      bucket.push(raw[i].el);
+      textAcc += ' ' + raw[i].txt;
+    }
+
+    // 2. Keep parenthesized blocks together, e.g. "(a ≠ 0)", "(−7)²", "sin(α)"
+    if (isOpenP(raw[i].txt) || (bucket.length === 1 && i + 1 < raw.length && isOpenP(raw[i + 1].txt) && /^(sin|cos|tg|ctg|log|f|g|P)$/i.test(raw[i].txt))) {
+      let depth = isOpenP(raw[i].txt) ? 1 : 0;
+      while (i + 1 < raw.length && (depth > 0 || isOpenP(raw[i + 1].txt))) {
+        i++;
+        bucket.push(raw[i].el);
+        textAcc += raw[i].txt;
+        if (isOpenP(raw[i].txt)) depth++;
+        else if (isCloseP(raw[i].txt)) depth = Math.max(0, depth - 1);
+      }
+    } else if (isRel(raw[i].txt)) {
+      // 3. Keep "= 0", "> 0", "≤ 5", "= −7" together as a crisp relation unit
+      if (i + 1 < raw.length && !isOpenP(raw[i + 1].txt) && !isCloseP(raw[i + 1].txt)) {
+        i++;
+        bucket.push(raw[i].el);
+        textAcc += ' ' + raw[i].txt;
+        if (isSign(raw[i].txt) && i + 1 < raw.length && !isRel(raw[i + 1].txt) && !isComma(raw[i + 1].txt)) {
+          i++;
+          bucket.push(raw[i].el);
+          textAcc += raw[i].txt;
+        }
+      }
+    } else {
+      // 4. Keep consecutive algebraic term pieces (e.g. "2" + "x²", "a" + "x²", "4" + "a" + "c")
+      while (
+        i + 1 < raw.length &&
+        !isSign(raw[i + 1].txt) &&
+        !isRel(raw[i + 1].txt) &&
+        !isComma(raw[i + 1].txt) &&
+        !isOpenP(raw[i + 1].txt) &&
+        !isCloseP(raw[i + 1].txt) &&
+        !raw[i].el.querySelector?.('.mfrac') &&
+        !raw[i + 1].el.querySelector?.('.mfrac') &&
+        bucket.length < 4
+      ) {
+        i++;
+        bucket.push(raw[i].el);
+        textAcc += raw[i].txt;
+      }
+      // Attach trailing "= value" when left side is a single variable like "a = 2" / "b = −7" / "c = 3"
+      if (
+        bucket.length === 1 &&
+        /^[a-zA-Zαβxy₁₂]+$/.test(raw[i].txt) &&
+        i + 2 < raw.length &&
+        isRel(raw[i + 1].txt)
+      ) {
+        i++;
+        bucket.push(raw[i].el);
+        textAcc += ' ' + raw[i].txt;
+        i++;
+        bucket.push(raw[i].el);
+        textAcc += ' ' + raw[i].txt;
+        if (isSign(raw[i].txt) && i + 1 < raw.length && !isComma(raw[i + 1].txt) && !isRel(raw[i + 1].txt)) {
+          i++;
+          bucket.push(raw[i].el);
+          textAcc += raw[i].txt;
+        }
+      }
+    }
+
+    // Consume trailing punctuation comma silently into group
+    if (i + 1 < raw.length && isComma(raw[i + 1].txt)) {
+      i++;
+      bucket.push(raw[i].el);
+    }
+
+    // Ignore orphan closing brackets
+    if (bucket.length === 1 && isCloseP(textAcc) && groups.length > 0) {
+      groups[groups.length - 1].els.push(bucket[0]);
+      groups[groups.length - 1].text += textAcc;
+    } else {
+      groups.push({ els: bucket, text: textAcc.replace(/\s+/g, ' ').trim() });
+    }
+    i++;
+  }
+  return groups;
+}
+
 function _ensureMathLineTokensDOM(board) {
   if (!board) return;
   let plan = [];
@@ -1059,33 +1252,33 @@ function _ensureMathLineTokensDOM(board) {
     const expr = lineEl.querySelector('.vb-expr');
     if (!expr || expr.dataset.mtokReady === '1') return;
     const bases = expr.querySelectorAll('.katex-html > .base');
-    const atoms = [];
-    bases.forEach((base) => {
-      Array.from(base.children).forEach((ch) => {
-        if (ch.classList.contains('mspace') || ch.classList.contains('strut')) return;
-        const txt = (ch.textContent || '').replace(/\s+/g, '').trim();
-        if (!txt) return;
-        atoms.push(ch);
-      });
-    });
-    if (!atoms.length) return;
+    const groups = _buildSemanticMathGroups(bases);
+    if (!groups.length) return;
     const startPct = Number(lp.startPct ?? 0);
     const endPct = Number(lp.endPct ?? 98);
     const span = Math.max(2, endPct - startPct);
-    const n = atoms.length;
-    atoms.forEach((el, ai) => {
-      const pct = Math.round((startPct + (ai / Math.max(1, n)) * span * 0.94) * 10) / 10;
-      const rawTxt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      let label = rawTxt.slice(0, 28);
-      if (el.querySelector('.mfrac')) label = `дробь ${rawTxt.slice(0, 22)}`;
-      else if (el.querySelector('.sqrt')) label = `корень ${rawTxt.slice(0, 22)}`;
-      else if (/^=$/.test(rawTxt)) label = 'равно (=)';
-      else if (/^[+\-−]$/.test(rawTxt)) label = `знак «${rawTxt}»`;
-      else if (/^[·×]$/.test(rawTxt)) label = 'умножение';
-      el.classList.add('vb-mtok');
-      el.setAttribute('data-vb-tok', `${lineIdx}:${ai}`);
-      el.setAttribute('data-tok-pct', String(pct));
-      el.setAttribute('data-tok-label', label);
+    const n = groups.length;
+    groups.forEach((g, ai) => {
+      const pct = Math.round((startPct + (ai / Math.max(1, n)) * span * 0.90) * 10) / 10;
+      const rawTxt = g.text.slice(0, 34);
+      const hasFrac = g.els.some((el) => el.querySelector?.('.mfrac'));
+      const hasSqrt = g.els.some((el) => el.querySelector?.('.sqrt'));
+      let label = rawTxt;
+      if (hasFrac) label = `дробь ${rawTxt.slice(0, 26)}`;
+      else if (hasSqrt) label = `корень ${rawTxt.slice(0, 26)}`;
+      else if (/^=\s*0$/.test(rawTxt)) label = 'равно 0';
+      else if (/≠/.test(rawTxt)) label = `условие ${rawTxt}`;
+      const wrap = document.createElement('span');
+      wrap.className = 'vb-mtok';
+      wrap.setAttribute('data-vb-tok', `${lineIdx}:${ai}`);
+      wrap.setAttribute('data-tok-pct', String(pct));
+      wrap.setAttribute('data-tok-label', label);
+      wrap.setAttribute('title', label);
+      const firstEl = g.els[0];
+      if (firstEl && firstEl.parentNode) {
+        firstEl.parentNode.insertBefore(wrap, firstEl);
+        g.els.forEach((el) => wrap.appendChild(el));
+      }
     });
     expr.dataset.mtokReady = '1';
   });
@@ -1099,8 +1292,9 @@ function updateBoardTokenDOM(segPct) {
   const lineEls = board.querySelectorAll('.vb-line');
   const liveEl = document.getElementById('vb-live-tok');
   let activeLabel = '';
+  let inIntro = false;
 
-  lineEls.forEach((lineEl) => {
+  lineEls.forEach((lineEl, lineIdx) => {
     const isFocus = lineEl.classList.contains('is-focus');
     const isDone = lineEl.classList.contains('is-done');
     const toks = lineEl.querySelectorAll('[data-vb-tok]');
@@ -1110,6 +1304,15 @@ function updateBoardTokenDOM(segPct) {
         tk.classList.remove('is-tok-active');
         tk.classList.toggle('is-tok-done', isDone);
       });
+      return;
+    }
+    const firstTokPct = Number(toks[0].getAttribute('data-tok-pct') || 0);
+    // Intro gate: hold spotlight quiet while lecturer speaks verbal introduction before first formula/code token!
+    if (lineIdx === 0 && firstTokPct >= 8 && pct + 0.35 < firstTokPct) {
+      toks.forEach((tk) => {
+        tk.classList.remove('is-tok-active', 'is-tok-done');
+      });
+      inIntro = true;
       return;
     }
     let activeIdx = 0;
@@ -1126,7 +1329,11 @@ function updateBoardTokenDOM(segPct) {
   });
 
   if (liveEl) {
-    if (activeLabel) {
+    liveEl.classList.toggle('is-intro', inIntro);
+    if (inIntro) {
+      liveEl.textContent = '🎙️ Вступление лектора';
+      liveEl.style.visibility = 'visible';
+    } else if (activeLabel) {
       liveEl.textContent = `🔍 ${activeLabel}`;
       liveEl.style.visibility = 'visible';
     } else {
@@ -1235,6 +1442,15 @@ function updateLectureProgressDOM() {
       }
     }
   }
+  if (state.lectureTranscriptOpen && segs[idx]) {
+    const trBox = document.getElementById('lec-transcript-box');
+    if (trBox) {
+      const cue = _getActiveSubtitleCue(segs[idx], tl.segPct);
+      trBox.querySelectorAll('.lec-tr-cue').forEach((btn, ci) => {
+        btn.classList.toggle('active', ci === cue.idx);
+      });
+    }
+  }
 }
 
 function _handleSegmentEnded(idx) {
@@ -1284,6 +1500,7 @@ async function playSegment(idx, resumeSec = 0) {
   } catch { /* ignore */ }
 
   state.activeSegmentIdx = clamped;
+  _saveLecturePos(state.activeTopic.id, clamped, segs.length);
   state.lectureFinished = false;
   state.qaOpen = false;
   state.qaAnswer = null;
@@ -1354,10 +1571,12 @@ async function playSegment(idx, resumeSec = 0) {
     state.mascotState = 'speaking';
     updateMascotDOM();
     _attachLipSync(audio);
+    _startLectureSyncLoop();
   };
   audio.onpause = () => {
     if (currentAudio !== audio) return;
     _stopLipSync();
+    _stopLectureSyncLoop();
     if (!audio.ended) {
       state.speaking = false;
       state.lecturePlaying = false;
@@ -1367,6 +1586,7 @@ async function playSegment(idx, resumeSec = 0) {
   };
   audio.onended = () => {
     if (currentAudio !== audio) return;
+    _stopLectureSyncLoop();
     state.lecturePausedAt = 0;
     _handleSegmentEnded(clamped);
   };
@@ -1398,6 +1618,7 @@ async function playSegment(idx, resumeSec = 0) {
 
 function pauseLecture() {
   _stopLipSync();
+  _stopLectureSyncLoop();
   if (currentAudio && !currentAudio.paused) {
     state.lecturePausedAt = currentAudio.currentTime || state.lecturePausedAt || 0;
     try { currentAudio.pause(); } catch { /* ignore */ }
@@ -1530,12 +1751,12 @@ function updateMascotDOM() {
     statusEl.textContent = state.lectureLoadingAudio
       ? 'Готовим озвучку…'
       : state.lecturePlaying
-        ? 'Идёт лекция'
+        ? '⏸ Идёт лекция'
         : state.qaOpen
-          ? 'Пауза · вопрос'
+          ? '▶ Пауза · вопрос'
           : state.lectureFinished
-            ? 'Лекция завершена'
-            : 'Пауза';
+            ? '↻ Лекция завершена'
+            : '▶ Пауза';
   }
   updateLectureProgressDOM();
 }
@@ -1851,6 +2072,9 @@ async function openTopicLecture(topicId) {
       practice_tasks: data.practice_tasks || []
     });
     state.activeSegmentIdx = 0;
+    const savedPos = _getSavedLecturePos(state.activeTopic.id);
+    const totalSegs = (state.activeTopic.segments || []).length;
+    state.lectureResumeIdx = savedPos > 0 && savedPos < totalSegs ? savedPos : null;
     state.mascotState = 'idle';
     if (isInf(state.activeTopic.subject)) {
       state.pyCode = DEFAULT_PYTHON_SNIPPETS[0].code;
@@ -1887,7 +2111,7 @@ async function startTopicTest(topicId) {
       tasks: data.tasks || data.items || (Array.isArray(data) ? data : []),
       passThreshold: data.threshold_pct || data.pass_threshold || 70
     };
-    state.testAnswers = {};
+    state.testAnswers = _loadDraftMap(`bsp_test_draft_${topicId}`);
     state.testResult = null;
     state.tab = 'lectures';
     render();
@@ -1913,7 +2137,7 @@ async function startMockExam(subject, examType, mode) {
       started_at: data.started_at || new Date().toISOString(),
       tasks: Array.isArray(data.tasks) ? data.tasks : []
     };
-    state.examAnswers = {};
+    state.examAnswers = _loadDraftMap(`bsp_exam_draft_${data.exam_id}`);
     state.examCurrentIdx = 0;
     state.examElapsedSec = 0;
     state.examSubmitting = false;
@@ -1942,6 +2166,7 @@ async function submitActiveExam(auto = false) {
       body: { answers, elapsed_sec: Math.max(0, Math.round(state.examElapsedSec)) }
     });
     state.examResult = res;
+    _clearDraftMap(`bsp_exam_draft_${exam.exam_id}`);
     if (state.dashboard?.stats) {
       if (res.bonus_awarded) {
         state.dashboard.stats.bonus_points = (Number(state.dashboard.stats.bonus_points) || 0) + Number(res.bonus_awarded);
@@ -2938,6 +3163,7 @@ function renderLectureVisualBoard(seg, topic, stepIdx) {
           <span class="vb-callout-dot"></span>
           <span id="vb-callout-text">${esc(tips[focusIdx % tips.length] || tips[0])}</span>
         </div>
+        ${inf ? `<button type="button" class="vb-sandbox-btn" data-board-to-sandbox title="Скопировать код с доски в песочницу Python и запустить">💻 В песочницу</button>` : ''}
         <div class="vb-steps" role="group" aria-label="Акцент на строке">
           ${lines.map((_, s) => `<button type="button" class="vb-step-dot ${s === focusIdx ? 'on' : ''}" data-vb-step="${s}">${s + 1}</button>`).join('')}
         </div>
@@ -2992,12 +3218,13 @@ function renderLecturePlayerView() {
   const statusLabel = state.lectureLoadingAudio
     ? 'Готовим озвучку…'
     : state.lecturePlaying
-      ? 'Идёт лекция'
+      ? '⏸ Идёт лекция'
       : state.qaOpen
-        ? 'Пауза · вопрос'
+        ? '▶ Пауза · вопрос'
         : state.lectureFinished
-          ? 'Лекция завершена'
-          : 'Пауза';
+          ? '↻ Лекция завершена'
+          : '▶ Пауза';
+  const trCues = _buildSubtitleCues(speechText, seg?.subtitle_cues);
 
   return `
   <div class="player-shell cinema-shell">
@@ -3009,6 +3236,16 @@ function renderLecturePlayerView() {
         <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9)</button>
       </div>
     </div>
+
+    ${state.lectureResumeIdx !== null && state.lectureResumeIdx > 0 && state.activeSegmentIdx === 0 ? `
+      <div class="lec-resume-bar">
+        <span>В прошлый раз ты остановился на <b>блоке ${state.lectureResumeIdx + 1}</b> из ${segs.length}.</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary btn-sm" data-resume-saved-seg="${state.lectureResumeIdx}">⏮ Продолжить с блока ${state.lectureResumeIdx + 1}</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-dismiss-resume>С начала</button>
+        </div>
+      </div>
+    ` : ''}
 
     <section class="stage-card cinema ${inf ? 'inf' : ''}" id="lecture-stage">
       <div class="stage-top">
@@ -3026,7 +3263,7 @@ function renderLecturePlayerView() {
           </div>
         </div>
         <div class="stage-controls">
-          <span class="lec-status-pill" id="lec-status-pill">${esc(statusLabel)}</span>
+          <button type="button" class="lec-status-pill" id="lec-status-pill" data-lec-toggle-play title="Пауза / продолжить (Пробел)">${esc(statusLabel)}</button>
           <button type="button" class="btn btn-stop-q btn-sm" data-open-qa>✋ Стоп, есть вопрос!</button>
           <button type="button" class="btn btn-dark-ghost btn-sm" id="btn-lec-fs" data-lec-fullscreen title="На весь экран (F)">
             ${isFs ? '🗗 Выйти' : '⛶ На весь экран'}
@@ -3097,6 +3334,7 @@ function renderLecturePlayerView() {
             <span class="yt-time"><span id="lec-time-cur">${_fmtTime(tl.globalSec)}</span> / <span id="lec-time-dur">${_fmtTime(tl.total)}</span></span>
           </div>
           <div class="yt-bar-right">
+            <button type="button" class="yt-btn yt-btn-text ${state.lectureTranscriptOpen ? 'active' : ''}" data-lec-transcript title="Интерактивный текст блока (клик по фразе перематывает)">📜 Текст</button>
             <button type="button" class="yt-btn yt-btn-text ${state.lectureSubtitles ? 'active' : ''}" data-lec-subtitles title="Субтитры (C)">CC</button>
             <div class="yt-speed-wrap">
               <button type="button" id="btn-lec-speed" class="yt-btn yt-btn-text ${state.lectureSpeedOpen ? 'active' : ''}" data-lec-speed-toggle title="Скорость воспроизведения (шаг 0.05×, клавиши < / >)">${_fmtSpeed(state.lectureSpeed)}</button>
@@ -3126,6 +3364,18 @@ function renderLecturePlayerView() {
         </div>
       </div>
     </section>
+
+    ${state.lectureTranscriptOpen && trCues.length ? `
+      <section class="lec-transcript-box" id="lec-transcript-box">
+        <div class="lec-tr-head">
+          <b>📜 Текст блока ${idx + 1} · кликни по любой фразе, чтобы перемотать</b>
+          <button type="button" class="btn btn-ghost btn-sm" data-lec-transcript>Скрыть</button>
+        </div>
+        <div class="lec-tr-list">
+          ${trCues.map((c, ci) => `<button type="button" class="lec-tr-cue ${ci === activeCue.idx ? 'active' : ''}" data-seek-seg-pct="${c.startPct.toFixed(1)}">${esc(c.text)}</button>`).join('')}
+        </div>
+      </section>
+    ` : ''}
 
     ${state.qaOpen ? `
       <section class="qa-drawer" id="qa-drawer">
@@ -3172,6 +3422,7 @@ function renderLecturePlayerView() {
             <input name="ans" type="text" required placeholder="Твой ответ">
             <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
           </form>
+          ${renderAnswerQuickPad(inf ? 'inf' : 'math')}
         `}
         ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${fmtMd(state.segCheckResult.msg)}</div>` : ''}
         <div class="signal-row">
@@ -3591,6 +3842,7 @@ function renderLecturePlayerView() {
                   ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки'}
                 </button>
               </form>
+              ${renderAnswerQuickPad(isInf(task.subject || topic.subject) ? 'inf' : 'math')}
               ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
               ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${fmtMd(attempt.msg)}</div>` : ''}
             </article>`;
@@ -3681,6 +3933,7 @@ function renderControlTestView() {
           </div>
           <p style="font-size:.95rem;margin-bottom:10px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.question)}</p>
           <input type="text" class="field-input" data-test-task="${esc(task.id)}" value="${esc(state.testAnswers[task.id] || '')}" placeholder="Введи ответ" style="width:100%;max-width:340px;background:var(--bg);border:1.5px solid var(--line2);border-radius:11px;padding:10px 13px">
+          ${renderAnswerQuickPad(inf ? 'inf' : 'math')}
         </div>
       `).join('')}
       <button type="submit" class="btn btn-lime btn-lg">Сдать контрольную на проверку →</button>
@@ -3844,6 +4097,7 @@ function renderActiveExamView() {
         <label for="exam-answer-input">Твой ответ</label>
         <input id="exam-answer-input" type="text" data-exam-answer="${esc(task.id)}" value="${esc(state.examAnswers[task.id] || '')}" placeholder="Введи ответ" autocomplete="off">
       </div>
+      ${renderAnswerQuickPad(isInf(exam.subject) ? 'inf' : 'math')}
     </article>
     ` : `<div class="empty-state"><b>Задания не загружены</b></div>`}
 
@@ -3944,7 +4198,15 @@ function renderBankTab() {
   const series = state.bankSeries && state.bankSeries.topicId === state.bankFilters.topic_id ? state.bankSeries : null;
   const solvedInSeries = series ? (series.solvedIds || []).length : 0;
   const targetN = series ? Number(series.targetCount || 5) : 0;
-  const tasks = series && !series.showAll && allTasks.length > targetN ? allTasks.slice(0, targetN) : allTasks;
+  const baseTasks = series && !series.showAll && allTasks.length > targetN ? allTasks.slice(0, targetN) : allTasks;
+  const statusFilter = state.bankFilters.status || 'all';
+  const solvedCount = baseTasks.filter((t) => Boolean(state.bankAttempts[t.id]?.ok)).length;
+  const unsolvedCount = Math.max(0, baseTasks.length - solvedCount);
+  const tasks = statusFilter === 'solved'
+    ? baseTasks.filter((t) => Boolean(state.bankAttempts[t.id]?.ok))
+    : statusFilter === 'unsolved'
+      ? baseTasks.filter((t) => !state.bankAttempts[t.id]?.ok)
+      : baseTasks;
   const srcLabel = (s) => {
     const k = String(s || '').toLowerCase();
     if (!k || k === 'generated' || k === 'own' || k === 'seed') return 'Авторская';
@@ -3988,6 +4250,16 @@ function renderBankTab() {
     <button type="button" class="btn btn-ghost" data-reset-bank-filters>Сбросить</button>
   </div>
 
+  ${baseTasks.length > 0 ? `
+    <div class="bank-status-row">
+      <div class="seg-filter" role="group" aria-label="Статус задач">
+        <button type="button" class="${statusFilter === 'all' ? 'on' : ''}" data-bank-status="all">Все (${baseTasks.length})</button>
+        <button type="button" class="${statusFilter === 'unsolved' ? 'on' : ''}" data-bank-status="unsolved">Нерешённые (${unsolvedCount})</button>
+        <button type="button" class="${statusFilter === 'solved' ? 'on' : ''}" data-bank-status="solved">Решённые (${solvedCount})</button>
+      </div>
+    </div>
+  ` : ''}
+
   ${series && allTasks.length > 0 ? `
     <div class="card" style="margin-bottom:14px;padding:12px 16px;border:1.5px solid #A5B4FC;background:#EEF2FF">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -4030,6 +4302,7 @@ function renderBankTab() {
           ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки открыты'}
         </button>
       </form>
+      ${renderAnswerQuickPad(isInf(task.subject) ? 'inf' : 'math')}
       ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
       ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${fmtMd(attempt.msg)}</div>` : ''}
     </article>`;
@@ -6332,6 +6605,7 @@ document.addEventListener('click', async (e) => {
   }
   if (target.closest('[data-exam-exit]')) {
     stopExamTimer();
+    if (state.activeExam?.exam_id) _clearDraftMap(`bsp_exam_draft_${state.activeExam.exam_id}`);
     state.activeExam = null;
     state.examAnswers = {};
     state.examCurrentIdx = 0;
@@ -6407,6 +6681,80 @@ document.addEventListener('click', async (e) => {
     state.lectureSubtitles = !state.lectureSubtitles;
     render();
     updateBoardStepDOM(state.lectureBoardStep);
+    return;
+  }
+  if (target.closest('[data-lec-transcript]')) {
+    state.lectureTranscriptOpen = !state.lectureTranscriptOpen;
+    render();
+    updateBoardStepDOM(state.lectureBoardStep);
+    return;
+  }
+  const resumeSegBtn = target.closest('[data-resume-saved-seg]');
+  if (resumeSegBtn && state.activeTopic) {
+    const rIdx = Number(resumeSegBtn.getAttribute('data-resume-saved-seg')) || 0;
+    state.lectureResumeIdx = null;
+    await playSegment(rIdx, 0);
+    return;
+  }
+  if (target.closest('[data-dismiss-resume]')) {
+    state.lectureResumeIdx = null;
+    if (state.activeTopic) _saveLecturePos(state.activeTopic.id, 0, getSegments(state.activeTopic).length);
+    render();
+    return;
+  }
+  const seekSegBtn = target.closest('[data-seek-seg-pct]');
+  if (seekSegBtn && state.activeTopic) {
+    const pct = Math.max(0, Math.min(99.5, Number(seekSegBtn.getAttribute('data-seek-seg-pct')) || 0));
+    if (currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0.5) {
+      currentAudio.currentTime = Math.min(currentAudio.duration - 0.1, (pct / 100) * currentAudio.duration);
+      state.lecturePausedAt = currentAudio.currentTime;
+    } else {
+      const tl = getLectureTimeline();
+      state.lecturePausedAt = (pct / 100) * tl.segDur;
+    }
+    updateLectureProgressDOM();
+    return;
+  }
+  if (target.closest('[data-board-to-sandbox]') && state.activeTopic) {
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    const raw = String(seg?.formula_or_code || seg?.code || '').trim();
+    const codeLines = raw.split('\n').filter((ln) => {
+      const tr = ln.trim();
+      return tr && !/^[а-яёА-ЯЁ]/.test(tr);
+    });
+    if (codeLines.length) {
+      state.pyCode = codeLines.join('\n');
+      const ed = document.getElementById('py-editor');
+      if (ed) ed.value = state.pyCode;
+      document.getElementById('py-editor')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const runBtn = document.querySelector('[data-run-python]');
+      if (runBtn) runBtn.click();
+      toast('Код с доски скопирован в песочницу и запущен!', 'success');
+    } else {
+      toast('На этом блоке нет запускаемого Python-кода.', 'info');
+    }
+    return;
+  }
+  const insertSymBtn = target.closest('[data-insert-sym]');
+  if (insertSymBtn) {
+    const sym = insertSymBtn.getAttribute('data-insert-sym') || '';
+    const pad = insertSymBtn.closest('[data-ans-pad]');
+    const prev = pad?.previousElementSibling;
+    const inp = prev?.matches?.('input[type="text"]') ? prev : prev?.querySelector?.('input[type="text"]');
+    if (inp) {
+      const st = typeof inp.selectionStart === 'number' ? inp.selectionStart : inp.value.length;
+      const en = typeof inp.selectionEnd === 'number' ? inp.selectionEnd : inp.value.length;
+      inp.value = inp.value.slice(0, st) + sym + inp.value.slice(en);
+      try { inp.setSelectionRange(st + sym.length, st + sym.length); } catch { /* ignore */ }
+      inp.focus();
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return;
+  }
+  const bankStatusBtn = target.closest('[data-bank-status]');
+  if (bankStatusBtn) {
+    state.bankFilters.status = bankStatusBtn.getAttribute('data-bank-status') || 'all';
+    render();
     return;
   }
   const vbTokEl = target.closest('[data-vb-tok]');
@@ -6781,7 +7129,8 @@ document.addEventListener('click', async (e) => {
       exam_type: document.getElementById('bank-filter-exam')?.value || '',
       subject: document.getElementById('bank-filter-subject')?.value || '',
       topic_id: newTopicId,
-      difficulty: document.getElementById('bank-filter-diff')?.value || ''
+      difficulty: document.getElementById('bank-filter-diff')?.value || '',
+      status: state.bankFilters.status || 'all'
     };
     if (state.bankSeries && state.bankSeries.topicId !== newTopicId) {
       state.bankSeries = null;
@@ -6796,7 +7145,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (target.closest('[data-reset-bank-filters]')) {
-    state.bankFilters = { exam_type: '', subject: '', topic_id: '', difficulty: '' };
+    state.bankFilters = { exam_type: '', subject: '', topic_id: '', difficulty: '', status: 'all' };
     state.bankSeries = null;
     saveBankSeries();
     try {
@@ -7108,11 +7457,13 @@ document.addEventListener('input', (e) => {
   }
   if (t.matches('[data-test-task]')) {
     state.testAnswers[t.getAttribute('data-test-task')] = t.value;
+    if (state.activeTest?.topicId) _saveDraftMap(`bsp_test_draft_${state.activeTest.topicId}`, state.testAnswers);
     return;
   }
   if (t.matches('[data-exam-answer]')) {
     const tid = t.getAttribute('data-exam-answer');
     state.examAnswers[tid] = t.value;
+    if (state.activeExam?.exam_id) _saveDraftMap(`bsp_exam_draft_${state.activeExam.exam_id}`, state.examAnswers);
     const isAnswered = String(t.value || '').trim().length > 0;
     const navBtns = document.querySelectorAll('[data-exam-q]');
     navBtns.forEach((btn) => {
@@ -7435,6 +7786,7 @@ document.addEventListener('submit', async (e) => {
         body: { answers }
       });
       state.testResult = res;
+      _clearDraftMap(`bsp_test_draft_${state.activeTest.topicId}`);
       if (res.passed) fireConfetti();
       toast(res.passed ? 'Контрольная сдана! 🎉' : 'Контрольная проверена — посмотри разбор ошибок', res.passed ? 'success' : 'warning');
       render();

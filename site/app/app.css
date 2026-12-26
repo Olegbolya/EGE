@@ -289,7 +289,24 @@ code,pre{font-family:var(--fm)}
 .cinema-mascot-pip-meta{display:flex;flex-direction:column;gap:2px;line-height:1.1}
 .cinema-mascot-pip-meta b{font-family:var(--fd);font-size:.78rem;color:#fff;white-space:nowrap}
 .cinema-mascot-pip-meta .speech-eq{margin-left:0}
-.lec-status-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:rgba(197,244,103,.14);border:1px solid rgba(197,244,103,.32);color:var(--lime);font-size:.73rem;font-weight:800}
+.lec-status-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:rgba(197,244,103,.14);border:1px solid rgba(197,244,103,.36);color:var(--lime);font-size:.74rem;font-weight:800;cursor:pointer;transition:background .15s,border-color .15s,transform .12s;font-family:inherit;white-space:nowrap}
+.lec-status-pill:hover{background:rgba(197,244,103,.24);border-color:rgba(197,244,103,.65);transform:translateY(-1px)}
+.lec-resume-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:14px;background:#EEF2FF;border:1.5px solid #A5B4FC;font-size:.86rem;color:var(--ink)}
+.lec-transcript-box{background:var(--sur);border:1.5px solid var(--line2);border-radius:16px;padding:14px 16px;box-shadow:var(--sh1)}
+.lec-tr-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:.84rem;color:var(--ink)}
+.lec-tr-list{display:flex;flex-wrap:wrap;gap:6px}
+.lec-tr-cue{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:.82rem;line-height:1.4;color:var(--txt);text-align:left;cursor:pointer;transition:background .14s,border-color .14s,color .14s}
+.lec-tr-cue:hover{border-color:var(--blue);background:#EEF2FF}
+.lec-tr-cue.active{background:var(--lime);border-color:var(--lime2);color:var(--lime-ink);font-weight:700}
+.vb-sandbox-btn{background:rgba(112,84,246,.22);border:1px solid rgba(156,136,255,.52);color:#EDE9FE;border-radius:9px;padding:5px 11px;font-size:.74rem;font-weight:800;cursor:pointer;transition:background .14s,transform .12s;white-space:nowrap}
+.vb-sandbox-btn:hover{background:rgba(112,84,246,.38);transform:translateY(-1px)}
+.vb-live-tok.is-intro{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22);color:#D9E0FF}
+.ans-quick-pad{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px}
+.ans-qp-chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.ans-qp-btn{min-width:30px;height:28px;padding:0 8px;border-radius:8px;border:1px solid var(--line2);background:var(--sur);color:var(--ink);font-family:var(--fm);font-size:.82rem;font-weight:700;cursor:pointer;transition:border-color .12s,background .12s}
+.ans-qp-btn:hover{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.ans-qp-hint{font-size:.73rem;color:var(--mut);font-weight:600}
+.bank-status-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .cinema-body{flex:1;display:block;padding:2px 0;min-width:0}
 .cinema-content-col{display:flex;flex-direction:column;gap:12px;min-width:0;width:100%}
 
@@ -363,7 +380,8 @@ code,pre{font-family:var(--fm)}
 .vb-prob-body{white-space:pre-wrap;word-break:break-word}
 .vb-prob-body pre{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:rgba(6,10,28,.65);overflow-x:auto;font-family:var(--fm);font-size:.82rem;color:#E5EBFF}
 .vb-prob-body code{font-family:var(--fm);background:rgba(255,255,255,.1);padding:1px 5px;border-radius:5px;font-size:.88em}
-.vb-tok,.vb-mtok{display:inline-block;border-radius:6px;padding:1px 3px;margin:0 -1px;cursor:pointer;transition:background .16s ease,box-shadow .16s ease,color .16s ease}
+.vb-tok{display:inline-block;border-radius:6px;padding:1px 3px;margin:0 -1px;cursor:pointer;transition:background .16s ease,box-shadow .16s ease,color .16s ease}
+.vb-mtok{display:inline;border-radius:6px;padding:2px 4px;margin:0 1px;cursor:pointer;box-decoration-break:clone;-webkit-box-decoration-break:clone;transition:background .16s ease,box-shadow .16s ease,color .16s ease}
 .vb-tok.vb-fn{color:#67E8F9;font-weight:700}
 .vb-tok.vb-str{color:#FCD34D}
 .vb-tok.vb-num{color:#FDA4AF;font-weight:700}

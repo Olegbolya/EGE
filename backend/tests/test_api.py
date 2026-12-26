@@ -1553,6 +1553,64 @@ def test_worked_examples_by_complexity_and_token_cues():
         assert exact == int(exact) == int(t["answer"]), f"Non-exact math-13: {s_val}, {r_val}%, {years}y"
 
 
+def test_tts_normalization_and_52_lecture_sync():
+    """Verify TTS v4 normalization (0 unpronounced symbols, preserved stress '+') & 52-lecture sync cues."""
+    import re
+
+    from app import tts_service
+    from app.lectures import LECTURES
+
+    # Python power '**' must be converted BEFORE Markdown bold stripping
+    n_pow = tts_service.normalize_speech_text("int(n**0.5) + 1 и n % d == 0", mascot="bayt")
+    assert "в степени" in n_pow
+    assert "плюс" in n_pow
+    assert "процент" in n_pow
+    assert "двойное равно" in n_pow
+
+    # Stress '+' before Russian vowels must NOT be converted into 'плюс'
+    n_stress = tts_service.normalize_speech_text("дискриминант равен b² - 4ac, $\\dfrac{1}{3}$", mascot="pifagor")
+    assert "дискримин+ант" in n_stress
+    assert "дискриминплюс" not in n_stress
+    assert "делить на" in n_stress
+
+    sym_re = re.compile(r"[=/*^%\\_{}\[\]<>|≈≠≤≥²³⁴√±×÷∑∏∫¬≡∧∨&]")
+    total_segs = 0
+    for lid, lec in LECTURES.items():
+        mascot = lec.get("mascot", "pifagor")
+        for seg in lec["segments"]:
+            total_segs += 1
+            norm = tts_service.normalize_speech_text(seg.get("speech", ""), mascot=mascot)
+            ns = re.sub(r"\+(?=[аеёиоуыэюяАЕЁИОУЫЭЮЯ])", "", norm)
+            assert not sym_re.findall(ns) and "+" not in ns, f"{lid}/{seg['id']} leftover symbol: {ns[:160]}"
+            if mascot == "pifagor":
+                assert not re.findall(r"\b[A-Za-z]+\b", ns), f"{lid}/{seg['id']} leftover Latin: {ns[:160]}"
+
+            lc = seg.get("line_cues") or []
+            foc = str(seg.get("formula_or_code") or "").strip()
+            lines = [ln for ln in foc.splitlines() if ln.strip()][:10]
+            if lines:
+                assert len(lc) == len(lines), f"{lid}/{seg['id']} line_cues len mismatch"
+                assert all(lc[i] >= lc[i - 1] for i in range(1, len(lc))), f"{lid}/{seg['id']} non-monotonic line_cues"
+            sc = seg.get("subtitle_cues") or []
+            assert sc, f"{lid}/{seg['id']} missing subtitle_cues"
+            assert all(sc[i]["start_pct"] >= sc[i - 1]["start_pct"] for i in range(1, len(sc)))
+
+    assert total_segs == 484
+
+    # Video regression check (math-1-s1): intro gate holds spotlight quiet until ~27%, Line 2 waits until ~73%
+    m1s1 = LECTURES["math-1"]["segments"][0]
+    assert m1s1["intro_end_pct"] >= 20.0
+    assert m1s1["line_cues"][1] >= 65.0
+    assert m1s1["line_cues"][2] > m1s1["line_cues"][1]
+
+    # Multi-step example check (math-1-s3): D, x1, x2 align with spoken transitions
+    m1s3 = LECTURES["math-1"]["segments"][2]
+    assert 22.0 <= m1s3["line_cues"][1] <= 34.0
+    assert 65.0 <= m1s3["line_cues"][2] <= 80.0
+    assert m1s3["line_cues"][3] > m1s3["line_cues"][2]
+
+
+
 
 
 

@@ -112,6 +112,17 @@ def _build_worked_board(task: dict[str, Any], is_inf_topic: bool) -> str:
     return "\n".join(lines[:9])
 
 
+def _clean_spoken_literals(text: str) -> str:
+    s = str(text or "")
+    # Replace long cipher/uppercase/binary strings with natural spoken phrase
+    s = re.sub(r"\b[01]{6,}\b", "двоичной цепочки из условия", s)
+    s = re.sub(r"\b[A-ZА-ЯЁ]{6,}\b", lambda m: m.group(0) if re.fullmatch(r"[А-ЯЁ]+", m.group(0)) else "заданной строки из условия", s)
+    # Replace comma-separated glob/file-name lists like x9y.dat, c2d.dat, c3de.dat
+    s = re.sub(r"(?:\b[\w*?.]+\.(?:txt|dat|pdf|docx|rtf|bak|txtx|csv|jpg|png)\b[\s,;]*){2,}", "списка файлов с экрана ", s, flags=re.IGNORECASE)
+    s = re.sub(r"\b[\w*?.]+\.(txt|dat|pdf|docx|rtf|bak|txtx|csv|jpg|png)\b", lambda m: f"файл с расширением {m.group(1)}", s, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def _build_worked_speech(
     task: dict[str, Any],
     k: int,
@@ -125,11 +136,11 @@ def _build_worked_speech(
     kim = str(task.get("kim_number") or "").strip()
     kim_phrase = f"номер {kim}" if kim else "по текущей теме"
     diff_lbl = _DIFF_LABEL[diff].lower()
-    ans = _strip_md_inline(task.get("answer", ""))
+    ans = _clean_spoken_literals(_strip_md_inline(task.get("answer", "")))
     hints = task.get("hints") or []
-    hint_1 = _strip_md_inline(hints[0]) if hints else ""
-    sol_text = _strip_md_inline(task.get("solution_md", ""))
-    stmt_text = _strip_md_inline(task.get("statement_md", ""))
+    hint_1 = _clean_spoken_literals(_strip_md_inline(hints[0])) if hints else ""
+    sol_text = _clean_spoken_literals(_strip_md_inline(task.get("solution_md", "")))
+    stmt_text = _clean_spoken_literals(_strip_md_inline(task.get("statement_md", "")))
     if len(stmt_text) > 180:
         stmt_text = stmt_text[:177].rsplit(" ", 1)[0] + "…"
     # Remove duplicate "Ответ: ..." tail from spoken solution text
@@ -193,8 +204,6 @@ def _make_worked_segment(
     hints = list(task.get("hints") or [])
     twin_hints = list(twin.get("hints") or [])
     board_code = _build_worked_board(task, is_inf_topic)
-    n_lines = max(1, len([ln for ln in board_code.splitlines() if ln.strip()]))
-    line_cues = [0] + [round(10 + (i / max(1, n_lines - 1)) * 78) for i in range(1, n_lines)]
 
     return {
         "id": f"{topic_id}-ex{k}",
@@ -207,7 +216,6 @@ def _make_worked_segment(
         "problem_statement": str(task.get("statement_md") or "").strip(),
         "speech": _build_worked_speech(task, k, total_k, tier, diff, exam_type, is_inf_topic),
         "formula_or_code": board_code,
-        "line_cues": line_cues,
         "kind": "inf" if is_inf_topic else "math",
         "widget": {"type": "python_sandbox" if is_inf_topic else "worked_example", "params": {"kim": kim}},
         "alt_simpler": _strip_md_inline(hints[0]) if hints else "Выпиши данные и выполняй вычисления по одному действию.",
