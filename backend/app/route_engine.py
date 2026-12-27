@@ -749,7 +749,7 @@ def generate_transition_advice(
     return {
         "mascot": mascot,
         "mascot_name": mascot_name,
-        "headline": "Перейти к другой теме сейчас?",
+        "headline": "Ты уверен, что хочешь перейти к другой теме сейчас?",
         "subheadline": "Вы можете менять порядок тем в любой момент — это лишь дружеская рекомендация",
         "advice_md": advice_md,
         "science_bullets": [

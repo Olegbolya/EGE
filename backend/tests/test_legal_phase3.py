@@ -61,6 +61,7 @@ def _login_demo(client: TestClient, role: str) -> str:
 def test_nine_legal_bases_and_self_created_without_agreement():
     expected = {
         "self_created",
+        "editorial_rework",
         "employee_work",
         "commissioned_work",
         "licensed_content",
@@ -414,7 +415,7 @@ def test_frozen_tariff_snapshot_and_no_20pct_refund_cap(client: TestClient):
     assert r_ord.status_code == 200, r_ord.text
     ord_data = r_ord.json()["order"]
     assert ord_data["tariff_version"] == "2026-03"
-    assert ord_data["terms_version"] == "draft-2026-03"
+    assert ord_data["terms_version"] == settings.LEGAL_DOCS_VERSION
     assert ord_data["terms_snapshot"]["refund_policy"] == "russian_law_no_20pct_cap"
 
     r_pay = client.post(f"/api/orders/{ord_data['id']}/confirm-demo", headers=_auth(tok))
@@ -427,7 +428,7 @@ def test_frozen_tariff_snapshot_and_no_20pct_refund_cap(client: TestClient):
         sub = db.get(Subscription, o.subscription_id)
         assert sub
         assert sub.tariff_version == "2026-03"
-        assert sub.terms_version == "draft-2026-03"
+        assert sub.terms_version == settings.LEGAL_DOCS_VERSION
         sub.messages_used = sub.messages_limit
         sub.part2_used = sub.part2_limit
         sub.voice_minutes_used = sub.voice_minutes_limit

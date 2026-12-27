@@ -147,7 +147,7 @@ def test_register_requires_consent_and_referral_flow(client: TestClient):
     confirm_r = client.post(f"/api/orders/{order['id']}/confirm-demo", headers=_auth(t2))
     assert confirm_r.status_code == 200
     assert confirm_r.json()["order"]["status"] == "paid"
-    assert confirm_r.json()["receipt_demo"]["fiscal_mode"] == "54-FZ-DEMO"
+    assert confirm_r.json()["receipt_demo"]["fiscal_mode"] == "NPD-422FZ-DEMO"
 
     # Friend: 15 - 15 + 15 (sbp) + 80 (referral) = 95
     me2 = client.get("/api/auth/me", headers=_auth(t2)).json()
@@ -1349,7 +1349,7 @@ def test_external_audit_fixes_bs05_bs21_bs23_bs24(client: TestClient):
     assert pace["code"] != "great"
     assert "SM-2" not in pace["hint"]
     wr_text = child["weekly_report"]["summary_text"]
-    assert "1 оценённая контрольная" in wr_text
+    assert "1 проверка знаний" in wr_text
     assert "1 контрольных" not in wr_text
 
 
