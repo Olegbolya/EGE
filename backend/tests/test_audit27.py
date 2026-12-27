@@ -360,32 +360,27 @@ def test_g05_incomplete_test_ungraded_no_div_by_9(client: TestClient):
 
     with SessionLocal() as db:
         rows = db.query(Task).filter(Task.topic_id == "inf-14").order_by(Task.difficulty.asc(), Task.id.asc()).all()
-        practice_kept = 0
+        non_withdrawn = [r for r in rows if r.publish_status != "withdrawn"]
+        for row in non_withdrawn[:3]:
+            row.is_active = True
+            row.publish_status = "staged"
         disjoint_kept = 0
-        for row in rows:
-            if row.publish_status == "withdrawn":
-                continue
+        for row in non_withdrawn[3:]:
             fid = compute_structural_family_id("inf-14", row.statement_md)
-            if practice_kept < 3 and fid in lec_fams_14:
-                row.is_active = True
-                row.publish_status = "staged"
-                practice_kept += 1
-            elif disjoint_kept < 2 and fid not in lec_fams_14:
+            if disjoint_kept < 4 and fid not in lec_fams_14:
                 row.is_active = True
                 row.publish_status = "staged"
                 disjoint_kept += 1
             else:
                 row.is_active = False
                 row.publish_status = "blocked"
-        # Guarantee at least 1 disjoint task if first 3 weren't in lec_fams_14
         if disjoint_kept == 0:
-            for row in rows:
-                if row.publish_status == "withdrawn":
-                    continue
-                if compute_structural_family_id("inf-14", row.statement_md) not in lec_fams_14:
-                    row.is_active = True
-                    row.publish_status = "staged"
-                    break
+            for s_idx in range(2):
+                item = generate_task("inf-14", 2, seed=888100 + s_idx, exclude_family_ids=lec_fams_14)
+                nt = Task(**item)
+                db.add(nt)
+                db.flush()
+                register_task_governance(db, nt)
         db.commit()
 
     get_r = client.get("/api/topics/inf-14/test", headers=_auth(stu_t))
