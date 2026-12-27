@@ -736,12 +736,23 @@ def seed_database(db: Session) -> None:
         tid = tdata["id"]
         if is_family_withdrawn(db, tid):
             continue
-        total_records = db.scalar(select(func.count(Task.id)).where(Task.topic_id == tid)) or 0
+        total_records = db.scalar(
+            select(func.count(Task.id)).where(
+                Task.topic_id == tid,
+                Task.is_active.is_(True),
+                Task.publish_status != "withdrawn",
+            )
+        ) or 0
         if total_records < 12:
             counts_by_diff = {}
             for diff, target in ((1, 5), (2, 4), (3, 3)):
                 existing_d = db.scalar(
-                    select(func.count(Task.id)).where(Task.topic_id == tid, Task.difficulty == diff)
+                    select(func.count(Task.id)).where(
+                        Task.topic_id == tid,
+                        Task.difficulty == diff,
+                        Task.is_active.is_(True),
+                        Task.publish_status != "withdrawn",
+                    )
                 ) or 0
                 if existing_d < target:
                     counts_by_diff[diff] = target - existing_d

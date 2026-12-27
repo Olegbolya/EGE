@@ -459,6 +459,8 @@ class RightsBasis(Base):
     valid_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     valid_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    approved_version_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list)
+    scope_meta: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     reviewed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -604,6 +606,12 @@ class ParentConsentRequest(Base):
     authority_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     authority_basis: Mapped[str | None] = mapped_column(String(64), nullable=True)  # parent | guardian | adoptive_parent
     delivery_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="demo_test")  # demo_test | email
+    delivery_status: Mapped[str] = mapped_column(String(24), nullable=False, default="demo_link")  # demo_link | sent | failed | not_configured
+    email_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    parent_action_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    authority_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    authority_verification_method: Mapped[str | None] = mapped_column(String(48), nullable=True)
     is_demo_verification: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

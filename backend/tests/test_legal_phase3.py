@@ -142,8 +142,15 @@ def test_family_batch_review_and_five_check_gate(client: TestClient):
     assert len(det["sample_generations"]) == 10
     assert len(det["approval_checklist_required"]) == 5
 
-    # 3. Reject approval if any checklist item is unchecked
+    # 3. Reject approval if any checklist item is unchecked (pass explicit scoped content_version_ids — Phase 3.3 forbids blanket topic approval!)
+    scoped_vids = [
+        vid
+        for sub in det.get("subfamilies_in_db", [])
+        for vid in (sub.get("content_version_ids") or [])
+    ]
+    assert scoped_vids
     payload = {
+        "content_version_ids": scoped_vids,
         "basis_type": "self_created",
         "holder": "Тестовый Правообладатель",
         "owner_declaration_ref": "DECL-TEST-001",

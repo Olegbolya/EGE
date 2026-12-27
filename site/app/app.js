@@ -5809,11 +5809,24 @@ function renderAdminNpdFinancePanel() {
     ` : ''}
 
     <div class="kpi-grid" style="margin-bottom:10px">
-      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Доход за месяц</span><b class="kpi-val">${fmtRub(f.current_month_income_rub)}</b></div>
-      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Доход за год (всего)</span><b class="kpi-val blue">${fmtRub(f.calendar_year_income_rub)}</b><span class="xs muted">Платформа: ${fmtRub(f.platform_year_income_rub)} · Другое: ${fmtRub(f.external_year_income_rub)}</span></div>
-      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Возвраты</span><b class="kpi-val coral">${fmtRub(f.refunds_total_rub)}</b></div>
+      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Налоговый доход НПД (мес.)</span><b class="kpi-val">${fmtRub(f.current_month_income_rub)}</b><span class="xs muted">422-ФЗ, ст. 8 ч. 3</span></div>
+      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Доход НПД за год (нетто)</span><b class="kpi-val blue">${fmtRub(f.net_year_income_rub)}</b><span class="xs muted">Платформа: ${fmtRub(f.platform_year_income_rub)} · Другое: ${fmtRub(f.external_year_income_rub)}</span></div>
+      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Корректировки возвратов</span><b class="kpi-val coral">${fmtRub(f.refunds_total_rub)}</b><span class="xs muted">в исходный период оплаты</span></div>
       <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Остаток лимита НПД (${f.limit_used_pct}%)</span><b class="kpi-val teal">${fmtRub(f.remaining_limit_rub)}</b><span class="xs muted">из ${fmtRub(f.npd_annual_limit_rub)}</span></div>
     </div>
+    ${f.cash_flow ? `
+      <div class="xs muted" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line)">
+        <b>Cash Flow (фактическое движение денег, МСК):</b>
+        Месяц: приход <b>${fmtRub(f.cash_flow.month_inflow_rub)}</b> · возврат <b>${fmtRub(f.cash_flow.month_outflow_rub)}</b> · нетто <b>${fmtRub(f.cash_flow.month_net_rub)}</b> |
+        Год: приход <b>${fmtRub(f.cash_flow.year_inflow_rub)}</b> · возврат <b>${fmtRub(f.cash_flow.year_outflow_rub)}</b> · нетто <b>${fmtRub(f.cash_flow.year_net_rub)}</b>
+        ${f.cash_flow.cross_year_refund_outflows_rub ? ` · Возвраты прошлых лет: <b>${fmtRub(f.cash_flow.cross_year_refund_outflows_rub)}</b>` : ''}
+      </div>
+    ` : ''}
+    ${f.npd_status_lost ? `
+      <div class="notice notice-warn" style="margin-bottom:10px;border-color:var(--coral)">
+        🚫 <b>Зафиксирована утрата права на НПД</b> (${esc(f.npd_status_lost_info?.year || f.year)}). Автоматическое восстановление при возвратах запрещено.
+      </div>
+    ` : ''}
     <div class="xs muted" style="margin-bottom:8px">
       Контур расчёта: <b>только production</b> · Часовой пояс: <b>${esc(f.timezone || 'Europe/Moscow (UTC+3)')}</b> ·
       Платежей: <b>${f.payments_count}</b> · Ошибок оплаты: <b>${f.failed_payments_count || 0}</b> · Чеков сформировано: <b>${f.receipts_issued_count}</b> · Оплат без подтверждённого чека: <b>${f.payments_without_receipt_count}</b> · Ошибок чеков: <b>${f.receipt_errors_count}</b>

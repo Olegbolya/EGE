@@ -215,6 +215,12 @@ class NpdPauseIn(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+class NpdStatusLostIn(BaseModel):
+    lost: bool
+    year: int | None = Field(default=None, ge=2019, le=2100)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class NpdReceiptStatusIn(BaseModel):
     status: Literal["pending_manual_or_partner", "issued", "cancelled", "corrected", "error"]
     receipt_number: str | None = Field(default=None, max_length=64)
@@ -248,11 +254,18 @@ class ParentConsentRequestIn(BaseModel):
     expires_hours: int = Field(default=72, ge=1, le=720)
 
 
+class ParentEmailVerifyIn(BaseModel):
+    verification_code: str = Field(min_length=4, max_length=16)
+
+
 class ParentConsentConfirmIn(BaseModel):
     email_confirmed: bool = False
     authority_confirmed: bool = False
     authority_basis: Literal["parent", "guardian", "adoptive_parent"] = "parent"
     parent_name: str | None = Field(default=None, max_length=120)
+    student_id: int | None = None
+    consent_version: str | None = Field(default=None, max_length=40)
+    email_verification_code: str | None = Field(default=None, max_length=16)
 
 
 class ParentConsentRejectIn(BaseModel):
@@ -326,7 +339,24 @@ class AdminTaskRightsIn(BaseModel):
     reason: str | None = None
 
 
+class AdminFamilyPreviewIn(BaseModel):
+    family_id: str | None = Field(default=None, max_length=80)
+    template_version: str | None = Field(default=None, max_length=32)
+    content_version_ids: list[int] | None = None
+    basis_type: str = Field(default="unknown", max_length=40)
+    allowed_channels: list[str] = Field(default_factory=lambda: ["free_practice", "paid_practice", "assessment", "exam", "parent"])
+    commercial_publish_allowed: bool = False
+    external_ai_allowed: bool = False
+
+
+class AdminBatchRevokeIn(BaseModel):
+    reason: str = Field(default="Отзыв пакета одобрения прав администратором", min_length=3, max_length=500)
+
+
 class AdminFamilyApproveIn(BaseModel):
+    family_id: str | None = Field(default=None, max_length=80)
+    template_version: str | None = Field(default=None, max_length=32)
+    content_version_ids: list[int] | None = None
     basis_type: str = Field(default="unknown", max_length=40)
     holder: str = Field(default="unknown", max_length=160)
     agreement_ref: str | None = Field(default=None, max_length=160)

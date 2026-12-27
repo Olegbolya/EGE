@@ -90,7 +90,9 @@ from app.models import (
     utcnow,
 )
 from app.schemas import (
+    AdminBatchRevokeIn,
     AdminFamilyApproveIn,
+    AdminFamilyPreviewIn,
     AdminGenerateIn,
     AdminRefundCompleteIn,
     AdminTaskCreateIn,
@@ -117,6 +119,7 @@ from app.schemas import (
     NotificationReadIn,
     NpdPauseIn,
     NpdReceiptStatusIn,
+    NpdStatusLostIn,
     OrderCreateIn,
     PROMO_CODES,
     ParentLinkIn,
@@ -753,6 +756,45 @@ def admin_set_npd_pause(
     return {"ok": True, "setting": res, "summary": build_npd_finance_summary(db)}
 
 
+@router.post("/api/admin/finance/npd-status-lost")
+def admin_set_npd_status_lost(
+    payload: NpdStatusLostIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.npd_finance import build_npd_finance_summary, set_npd_status_lost
+
+    res = set_npd_status_lost(db, payload.lost, year=payload.year, actor_id=_admin.id, reason=payload.reason)
+    db.commit()
+    return {"ok": True, "npd_status_lost_info": res, "summary": build_npd_finance_summary(db, year=payload.year)}
+
+
+@router.post("/api/admin/finance/refunds/{refund_id}/cancel")
+def admin_cancel_order_refund(
+    refund_id: int,
+    payload: AdminBatchRevokeIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.npd_finance import build_npd_finance_summary, cancel_order_refund
+
+    info = cancel_order_refund(db, refund_id, actor_id=_admin.id, reason=payload.reason)
+    if not info:
+        raise HTTPException(status_code=404, detail="Запись возврата не найдена.")
+    db.commit()
+    return {"ok": True, **info, "summary": build_npd_finance_summary(db, year=info.get("original_payment_year"), month=info.get("original_payment_month"))}
+
+
+@router.get("/api/admin/content-migration/audit")
+def admin_content_migration_audit(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.content_migration_p33 import audit_database_tasks
+
+    return audit_database_tasks(db)
+
+
 @router.post("/api/admin/finance/receipts/{receipt_id}/status")
 def admin_update_npd_receipt_status(
     receipt_id: int,
@@ -846,6 +888,68 @@ def admin_inspect_family(
     return report
 
 
+@router.post("/api/admin/families/{topic_id}/approve-preview")
+def admin_approve_family_preview(
+    topic_id: str,
+    payload: AdminFamilyPreviewIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.family_review import select_scoped_family_tasks
+
+    topic = db.get(Topic, topic_id)
+    if not topic:
+        raise HTTPException(status_code=404, detail="Семейство генератора (тема) не найдено.")
+    try:
+        eligible, excluded = select_scoped_family_tasks(
+            db,
+            topic_id,
+            family_id=payload.family_id,
+            template_version=payload.template_version,
+            content_version_ids=payload.content_version_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    affected_items = [
+        {
+            "task_id": t.id,
+            "content_version_id": t.content_version_id,
+            "family_id": t.family_id,
+            "template_version": t.template_version,
+            "origin": t.origin,
+            "provenance_category": "generator_template",
+            "current_rights_status": t.rights_status,
+            "new_rights_status": "approved",
+            "restrictions": {
+                "channels": [c for c in payload.allowed_channels if c in VALID_CHANNELS],
+                "commercial_publish_allowed": bool(payload.commercial_publish_allowed),
+                "external_ai_allowed": bool(payload.external_ai_allowed and ("external_ai" in payload.allowed_channels)),
+            },
+        }
+        for t in eligible
+    ]
+    source_templates = sorted({str(t.family_id or "none") for t in eligible})
+    return {
+        "topic_id": topic_id,
+        "scope": {
+            "family_id": payload.family_id,
+            "template_version": payload.template_version,
+            "content_version_ids": payload.content_version_ids,
+        },
+        "affected_count": len(affected_items),
+        "excluded_count": len(excluded),
+        "source_templates": source_templates,
+        "affected_items": affected_items,
+        "excluded_items": excluded,
+        "status_changes_summary": {
+            "rights_status": {"from": sorted({str(t.rights_status) for t in eligible}), "to": "approved"},
+            "subject_review_status": "не изменяется (отдельный этап)",
+            "editorial_review_status": "не изменяется (отдельный этап)",
+        },
+    }
+
+
 @router.post("/api/admin/families/{topic_id}/approve")
 def admin_approve_family(
     topic_id: str,
@@ -853,9 +957,28 @@ def admin_approve_family(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    from app.family_review import select_scoped_family_tasks
+
     topic = db.get(Topic, topic_id)
     if not topic:
         raise HTTPException(status_code=404, detail="Семейство генератора (тема) не найдено.")
+
+    try:
+        tasks, excluded_items = select_scoped_family_tasks(
+            db,
+            topic_id,
+            family_id=payload.family_id,
+            template_version=payload.template_version,
+            content_version_ids=payload.content_version_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not tasks:
+        raise HTTPException(
+            status_code=400,
+            detail="В указанной области не найдено ни одной допустимой версии задания для пакетного одобрения.",
+        )
 
     checklist_flags = {
         "checked_template": payload.checked_template,
@@ -901,6 +1024,22 @@ def admin_approve_family(
     eff_commercial = bool(payload.commercial_publish_allowed)
     eff_external_ai = bool(payload.external_ai_allowed and ("external_ai" in channels))
 
+    for task in tasks:
+        if not task.content_version_id:
+            register_task_governance(db, task, actor_id=_admin.id)
+
+    approved_version_ids = sorted({int(t.content_version_id) for t in tasks if t.content_version_id is not None})
+    updated_ids = [t.id for t in tasks]
+    scope_meta = {
+        "topic_id": topic_id,
+        "family_id": payload.family_id,
+        "template_version": payload.template_version,
+        "requested_content_version_ids": payload.content_version_ids,
+        "approved_task_ids": updated_ids,
+        "approved_version_ids": approved_version_ids,
+        "channels": channels,
+    }
+
     basis = RightsBasis(
         type=norm_basis_type,
         holder=payload.holder,
@@ -914,7 +1053,7 @@ def admin_approve_family(
         review_date=payload.review_date,
         reviewer_id=payload.reviewer_id,
         evidence_hash=compute_raw_hash(
-            f"family:{topic_id}:{norm_basis_type}:{payload.holder}:{payload.agreement_ref or ''}:{payload.owner_declaration_ref or ''}:{payload.evidence_ref or ''}"
+            f"family:{topic_id}:{payload.family_id or ''}:{payload.template_version or ''}:{','.join(str(v) for v in approved_version_ids)}:{norm_basis_type}:{payload.holder}"
         ),
         attribution=payload.attribution_text,
         territory=payload.territory,
@@ -922,22 +1061,16 @@ def admin_approve_family(
         valid_from=None,
         valid_until=valid_until_dt,
         status="approved",
+        approved_version_ids=approved_version_ids,
+        scope_meta=scope_meta,
         reviewed_by=_admin.id,
         reviewed_at=utcnow(),
-        reason=payload.reason or f"Пакетное одобрение семейства {topic_id} после проверки 5/5 пунктов.",
+        reason=payload.reason or f"Пакетное одобрение ограниченной области в {topic_id} ({len(updated_ids)} задач).",
     )
     db.add(basis)
     db.flush()
 
-    tasks = list(
-        db.scalars(
-            select(Task).where(Task.topic_id == topic_id, Task.publish_status != "withdrawn")
-        )
-    )
-    updated_ids: list[int] = []
     for task in tasks:
-        if not task.content_version_id:
-            register_task_governance(db, task, actor_id=_admin.id)
         task.rights_status = "approved"
         task.rights_basis_id = basis.id
         task.license = norm_basis_type
@@ -957,7 +1090,6 @@ def admin_approve_family(
                 allowed=True,
                 restrictions=None,
             ))
-        updated_ids.append(task.id)
 
     log_audit_event(
         db,
@@ -970,8 +1102,9 @@ def admin_approve_family(
         meta={
             "rights_basis_id": basis.id,
             "basis_type": norm_basis_type,
+            "scope": scope_meta,
             "updated_tasks_count": len(updated_ids),
-            "channels": channels,
+            "excluded_count": len(excluded_items),
             "commercial_publish_allowed": eff_commercial,
             "external_ai_allowed": eff_external_ai,
             "checklist": checklist_flags,
@@ -983,9 +1116,68 @@ def admin_approve_family(
         "topic_id": topic_id,
         "rights_basis_id": basis.id,
         "basis_type": norm_basis_type,
+        "scope": scope_meta,
         "updated_tasks_count": len(updated_ids),
         "updated_task_ids": updated_ids,
-        "note": "Обновлены только не отозванные задачи данного семейства. Предметная и редакционная проверки остаются отдельными этапами.",
+        "approved_version_ids": approved_version_ids,
+        "excluded_count": len(excluded_items),
+        "excluded_items": excluded_items,
+        "note": "Обновлены ТОЛЬКО задания из явно указанной области проверки (без неизвестных/сторонних/ручных/отозванных версий).",
+    }
+
+
+@router.post("/api/admin/rights-batches/{basis_id}/revoke")
+def admin_revoke_rights_batch(
+    basis_id: int,
+    payload: AdminBatchRevokeIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    basis = db.get(RightsBasis, basis_id)
+    if not basis:
+        raise HTTPException(status_code=404, detail="Пакет правового основания не найден.")
+    old_basis_status = basis.status
+    basis.status = "revoked"
+    basis.reason = payload.reason
+
+    version_ids = set(int(v) for v in (getattr(basis, "approved_version_ids", None) or []))
+    tasks = list(
+        db.scalars(
+            select(Task).where(
+                (Task.rights_basis_id == basis.id)
+                | (Task.content_version_id.in_(version_ids) if version_ids else False)
+            )
+        )
+    )
+    revoked_task_ids: list[int] = []
+    for t in tasks:
+        if t.rights_basis_id == basis.id:
+            t.rights_status = "revoked"
+            t.commercial_publish_allowed = False
+            t.external_ai_allowed = False
+            t.allowed_channels = []
+            revoked_task_ids.append(t.id)
+
+    for perm in db.scalars(select(ContentPermission).where(ContentPermission.basis_id == basis.id)):
+        perm.allowed = False
+
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="rights_batch",
+        object_id=basis.id,
+        old_status=old_basis_status,
+        new_status="revoked",
+        reason=payload.reason,
+        meta={"revoked_task_ids": revoked_task_ids, "approved_version_ids": sorted(version_ids)},
+    )
+    db.commit()
+    return {
+        "ok": True,
+        "basis_id": basis.id,
+        "status": "revoked",
+        "revoked_tasks_count": len(revoked_task_ids),
+        "revoked_task_ids": revoked_task_ids,
     }
 
 

@@ -161,6 +161,9 @@ def _recompute_order_refund_totals(db: Session, order: Order, *, effective_at: d
     elif pending_sum > 0:
         order.refund_amount_rub = pending_sum
         order.refund_status = "requested"
+    else:
+        order.refund_amount_rub = 0
+        order.refund_status = None
 
     receipt = db.scalar(select(NpdReceipt).where(NpdReceipt.order_id == order.id))
     if receipt:
@@ -171,8 +174,106 @@ def _recompute_order_refund_totals(db: Session, order: Order, *, effective_at: d
             order.npd_receipt_status = receipt.status
         elif completed_sum > 0:
             receipt.status = "corrected"
+            receipt.cancelled_at = None
+            order.npd_receipt_status = receipt.status
+        elif receipt.status in ("cancelled", "corrected"):
+            receipt.status = "issued" if receipt.issued_at else "pending_manual_or_partner"
+            receipt.cancelled_at = None
             order.npd_receipt_status = receipt.status
     return completed_sum, total_effective, is_full
+
+
+NPD_STATUS_LOST_KEY = "npd_status_lost"
+
+
+def get_npd_status_lost_info(db: Session) -> dict[str, Any]:
+    row = db.get(PlatformSetting, NPD_STATUS_LOST_KEY)
+    if row and isinstance(row.value, dict):
+        return {
+            "lost": bool(row.value.get("lost", False)),
+            "year": row.value.get("year"),
+            "reason": row.value.get("reason"),
+            "recorded_at": row.value.get("recorded_at"),
+            "manual_restore_required": True,
+        }
+    return {"lost": False, "year": None, "reason": None, "recorded_at": None, "manual_restore_required": True}
+
+
+def set_npd_status_lost(
+    db: Session,
+    lost: bool,
+    *,
+    year: int | None = None,
+    actor_id: int | None = None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    row = db.get(PlatformSetting, NPD_STATUS_LOST_KEY)
+    old_lost = bool(row.value.get("lost", False)) if (row and isinstance(row.value, dict)) else False
+    payload = {
+        "lost": bool(lost),
+        "year": year,
+        "reason": reason or ("Превышен годовой лимит НПД — право на НПД считается утраченным до ручного подтверждения статуса." if lost else "Ручной пересмотр статуса НПД администратором."),
+        "recorded_at": utcnow().isoformat(),
+        "updated_by": actor_id,
+        "manual_restore_required": True,
+    }
+    if row:
+        row.value = payload
+        row.updated_at = utcnow()
+    else:
+        db.add(PlatformSetting(key=NPD_STATUS_LOST_KEY, value=payload, updated_at=utcnow()))
+    log_audit_event(
+        db,
+        actor_id=actor_id,
+        object_type="npd_status_lost",
+        object_id=NPD_STATUS_LOST_KEY,
+        old_status="lost" if old_lost else "active",
+        new_status="lost" if lost else "active",
+        reason=payload["reason"],
+    )
+    return payload
+
+
+def cancel_order_refund(
+    db: Session,
+    refund_id: int,
+    *,
+    actor_id: int | None = None,
+    reason: str = "Отмена возврата администратором",
+) -> dict[str, Any] | None:
+    """Cancel a refund entry, recompute order & receipt state, and restore original-period NPD income."""
+    row = db.get(OrderRefund, refund_id)
+    if not row:
+        return None
+    order = db.get(Order, row.order_id)
+    if not order:
+        return None
+    old_st = row.status
+    row.status = "cancelled"
+    completed_sum, _, is_full = _recompute_order_refund_totals(db, order)
+    receipt = db.scalar(select(NpdReceipt).where(NpdReceipt.order_id == order.id))
+    orig_msk = to_msk(order.paid_at or order.created_at)
+    log_audit_event(
+        db,
+        actor_id=actor_id,
+        object_type="order_refund",
+        object_id=order.id,
+        old_status=old_st,
+        new_status="cancelled",
+        reason=reason,
+        meta={"refund_id": row.id, "amount_rub": int(row.amount_rub or 0), "total_refunded_rub": completed_sum},
+    )
+    return {
+        "refund_id": row.id,
+        "order_id": order.id,
+        "refund_status": row.status,
+        "order_refund_status": order.refund_status,
+        "total_refunded_rub": completed_sum,
+        "is_full_refund": is_full,
+        "npd_receipt_status": receipt.status if receipt else None,
+        "original_payment_year": orig_msk.year,
+        "original_payment_month": orig_msk.month,
+    }
 
 
 def apply_order_refund(
@@ -373,24 +474,40 @@ def build_npd_finance_summary(db: Session, year: int | None = None, month: int |
         elif rec.status == "pending_manual_or_partner":
             payments_without_receipt_count += 1
 
-    # Production refunds bucketed by Moscow TZ completion year/month (supports multiple partial & cross-year)
+    # Separate Cash Flow (actual cash movement date) vs NPD Income (422-ФЗ ст. 8 ч. 3: original payment tax period!)
+    cash_month_outflow = 0
+    cash_year_outflow = 0
+    cross_year_refund_outflows = 0
+
+    npd_month_refund_adj = 0
+    npd_year_refund_adj = 0
+    subsequent_period_refund_adj = 0
+
     for r in all_refunds:
         if r.status != "completed":
             continue
         if normalize_payment_env(getattr(r, "payment_env", "demo"), default="demo") != "production":
             continue
-        r_msk = to_msk(r.completed_at or r.created_at)
-        if r_msk.year != eff_year:
-            continue
         r_amt = int(r.amount_rub or 0)
-        refunds_year += r_amt
-        if r_msk.month == eff_month:
-            refunds_month += r_amt
+        r_msk = to_msk(r.completed_at or r.created_at)
         parent_order = order_by_id.get(r.order_id)
-        if parent_order:
-            o_msk = to_msk(parent_order.paid_at or parent_order.created_at)
-            if o_msk.year < eff_year:
-                cross_year_refunds_rub += r_amt
+        orig_msk = to_msk(parent_order.paid_at or parent_order.created_at) if parent_order else r_msk
+
+        # Cash Flow: attributed to actual refund completion date (Europe/Moscow)
+        if r_msk.year == eff_year:
+            cash_year_outflow += r_amt
+            if r_msk.month == eff_month:
+                cash_month_outflow += r_amt
+            if orig_msk.year < eff_year:
+                cross_year_refund_outflows += r_amt
+
+        # NPD Income (422-ФЗ, ст. 8, ч. 3): reduces income of the ORIGINAL payment tax period!
+        if orig_msk.year == eff_year:
+            npd_year_refund_adj += r_amt
+            if orig_msk.month == eff_month:
+                npd_month_refund_adj += r_amt
+            if (r_msk.year, r_msk.month) > (orig_msk.year, orig_msk.month):
+                subsequent_period_refund_adj += r_amt
 
     prod_ext_rows = [
         e for e in all_ext_rows
@@ -399,11 +516,22 @@ def build_npd_finance_summary(db: Session, year: int | None = None, month: int |
     external_month = sum(int(e.amount_rub or 0) for e in prod_ext_rows if e.month == eff_month)
     external_year = sum(int(e.amount_rub or 0) for e in prod_ext_rows)
 
-    current_month_income = max(0, platform_month - refunds_month + external_month)
+    current_month_income = max(0, platform_month - npd_month_refund_adj + external_month)
     calendar_year_income = platform_year + external_year
-    net_year_income = max(0, calendar_year_income - refunds_year)
+    net_year_income = max(0, calendar_year_income - npd_year_refund_adj)
     remaining_limit = max(0, annual_limit - net_year_income)
     limit_used_pct = round((net_year_income / annual_limit) * 100, 2) if annual_limit > 0 else 0.0
+
+    # NEVER automatically clear npd_status_lost when a later refund brings internal net income back under limit!
+    lost_info = get_npd_status_lost_info(db)
+    if net_year_income > annual_limit and not lost_info["lost"]:
+        lost_info = set_npd_status_lost(
+            db,
+            True,
+            year=eff_year,
+            reason=f"Превышение годового лимита НПД ({net_year_income} > {annual_limit} ₽). Требуется ручная проверка статуса в ФНС.",
+        )
+        db.flush()
 
     triggered_thresholds = [th for th in NPD_WARNING_THRESHOLDS if limit_used_pct >= th]
     limit_warnings = [
@@ -418,13 +546,43 @@ def build_npd_finance_summary(db: Session, year: int | None = None, month: int |
         }
         for th in triggered_thresholds
     ]
+    if lost_info.get("lost"):
+        limit_warnings.insert(0, {
+            "threshold_pct": 100,
+            "severity": "critical",
+            "message": (
+                "Зафиксирована утрата права на применение НПД. Автоматическое восстановление статуса "
+                "при возвратах запрещено — требуется ручное подтверждение после проверки в ФНС."
+            ),
+        })
 
     demo_summary = _env_bucket_summary(all_orders, all_refunds, all_ext_rows, "demo", eff_year)
     sandbox_summary = _env_bucket_summary(all_orders, all_refunds, all_ext_rows, "sandbox", eff_year)
 
+    cash_flow_block = {
+        "month_inflow_rub": platform_month + external_month,
+        "month_outflow_rub": cash_month_outflow,
+        "month_net_rub": (platform_month + external_month) - cash_month_outflow,
+        "year_inflow_rub": calendar_year_income,
+        "year_outflow_rub": cash_year_outflow,
+        "year_net_rub": calendar_year_income - cash_year_outflow,
+        "cross_year_refund_outflows_rub": cross_year_refund_outflows,
+    }
+    npd_income_block = {
+        "legal_basis": "Федеральный закон № 422-ФЗ, статья 8, часть 3",
+        "month_gross_rub": platform_month + external_month,
+        "month_refund_adjustments_rub": npd_month_refund_adj,
+        "month_net_rub": current_month_income,
+        "year_gross_rub": calendar_year_income,
+        "year_refund_adjustments_rub": npd_year_refund_adj,
+        "subsequent_period_refund_adjustments_rub": subsequent_period_refund_adj,
+        "year_net_rub": net_year_income,
+    }
+
     return {
         "environment_scope": "production_only",
         "timezone": "Europe/Moscow (UTC+3)",
+        "npd_refund_legal_basis": "422-ФЗ, ст. 8, ч. 3",
         "official_fns_disclaimer": OFFICIAL_FNS_DISCLAIMER,
         "year": eff_year,
         "month": eff_month,
@@ -434,10 +592,14 @@ def build_npd_finance_summary(db: Session, year: int | None = None, month: int |
         "calendar_year_income_rub": calendar_year_income,
         "platform_year_income_rub": platform_year,
         "external_year_income_rub": external_year,
-        "refunds_total_rub": refunds_year,
-        "refunds_month_rub": refunds_month,
-        "cross_year_refunds_rub": cross_year_refunds_rub,
+        "refunds_total_rub": npd_year_refund_adj,
+        "refunds_month_rub": npd_month_refund_adj,
+        "cross_year_refunds_rub": cross_year_refund_outflows,
         "net_year_income_rub": net_year_income,
+        "cash_flow": cash_flow_block,
+        "npd_income": npd_income_block,
+        "npd_status_lost": bool(lost_info.get("lost", False)),
+        "npd_status_lost_info": lost_info,
         "payments_count": payments_year_count,
         "failed_payments_count": failed_payments_count,
         "receipts_issued_count": receipts_issued_count,

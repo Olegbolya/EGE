@@ -55,6 +55,17 @@ class Settings(BaseSettings):
     )
     MEDIA_DIR: str = "/app/media"
 
+    # Real email delivery for legal-representative verification (empty = NOT configured; never fake!)
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+
+    @property
+    def email_delivery_configured(self) -> bool:
+        return bool(self.SMTP_HOST.strip() and self.SMTP_FROM.strip())
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]

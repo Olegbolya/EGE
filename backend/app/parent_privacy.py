@@ -69,8 +69,22 @@ def is_parent_consent_valid(
     if latest_verified is None:
         # Legacy verified flag without traceable confirmation record cannot pass commercial mode
         return not is_comm
-    if is_comm and bool(latest_verified.is_demo_verification):
-        return False
+    if is_comm:
+        if bool(latest_verified.is_demo_verification):
+            return False
+        if (getattr(latest_verified, "delivery_status", "demo_link") or "demo_link") != "sent":
+            return False
+        if getattr(latest_verified, "email_verified_at", None) is None:
+            return False
+        if getattr(latest_verified, "parent_action_at", None) is None:
+            return False
+        if getattr(latest_verified, "authority_checked_at", None) is None:
+            return False
+        if latest_verified.student_id != user.id:
+            return False
+        user_ver = getattr(user, "parent_consent_version", None)
+        if user_ver and latest_verified.consent_version != user_ver:
+            return False
     return True
 
 

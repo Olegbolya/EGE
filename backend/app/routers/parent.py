@@ -91,6 +91,7 @@ from app.schemas import (
     ParentConsentRejectIn,
     ParentConsentRequestIn,
     ParentConsentRevokeIn,
+    ParentEmailVerifyIn,
     ParentLinkIn,
     Part2CheckIn,
     ProfilePatchIn,
@@ -131,11 +132,23 @@ def _serialize_consent_request(req: ParentConsentRequest, *, include_token: bool
         "consent_version": req.consent_version,
         "declared_by_student": bool(req.declared_by_student),
         "email_confirmed": bool(req.email_confirmed),
+        "email_verified_at": req.email_verified_at.isoformat() if getattr(req, "email_verified_at", None) else None,
         "authority_confirmed": bool(req.authority_confirmed),
         "authority_basis": req.authority_basis,
+        "parent_action_at": req.parent_action_at.isoformat() if getattr(req, "parent_action_at", None) else None,
+        "authority_checked_at": req.authority_checked_at.isoformat() if getattr(req, "authority_checked_at", None) else None,
+        "authority_verification_method": getattr(req, "authority_verification_method", None),
         "delivery_mode": req.delivery_mode,
+        "delivery_status": getattr(req, "delivery_status", "demo_link") or "demo_link",
         "is_demo_verification": bool(req.is_demo_verification),
-        "commercial_valid": req.status == "verified" and not bool(req.is_demo_verification),
+        "commercial_valid": (
+            req.status == "verified"
+            and not bool(req.is_demo_verification)
+            and (getattr(req, "delivery_status", "demo_link") or "demo_link") == "sent"
+            and getattr(req, "email_verified_at", None) is not None
+            and getattr(req, "parent_action_at", None) is not None
+            and getattr(req, "authority_checked_at", None) is not None
+        ),
         "expires_at": req.expires_at.isoformat() if req.expires_at else None,
         "verified_at": req.verified_at.isoformat() if req.verified_at else None,
         "rejected_at": req.rejected_at.isoformat() if req.rejected_at else None,
@@ -146,6 +159,43 @@ def _serialize_consent_request(req: ParentConsentRequest, *, include_token: bool
         data["token"] = req.token
         data["confirm_url"] = f"/app/#/parent-confirm?token={req.token}"
     return data
+
+
+def send_parent_consent_email(
+    *,
+    to_email: str,
+    student_name: str,
+    confirm_url: str,
+    verification_code: str,
+    consent_version: str,
+) -> bool:
+    """Real SMTP delivery hook for legal-representative verification.
+
+    Returns False if SMTP_HOST/SMTP_FROM are not configured — NEVER fakes delivery.
+    """
+    if not settings.email_delivery_configured:
+        return False
+    import smtplib
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg["Subject"] = "без Шпор — подтверждение согласия законного представителя"
+    msg["From"] = settings.SMTP_FROM
+    msg["To"] = to_email
+    msg.set_content(
+        f"Здравствуйте!\n\n"
+        f"Ученик {student_name} указал ваш адрес для подтверждения согласия законного представителя "
+        f"(версия документов: {consent_version}).\n\n"
+        f"Код подтверждения email: {verification_code}\n"
+        f"Ссылка подтверждения: {confirm_url}\n\n"
+        f"Если вы не запрашивали это письмо, просто отклоните запрос или проигнорируйте сообщение."
+    )
+    with smtplib.SMTP(settings.SMTP_HOST, int(settings.SMTP_PORT or 587), timeout=10) as smtp:
+        smtp.starttls()
+        if settings.SMTP_USER and settings.SMTP_PASSWORD:
+            smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+        smtp.send_message(msg)
+    return True
 
 
 def _expire_stale_consent_requests(db: Session, student: User) -> bool:
@@ -182,13 +232,55 @@ def create_parent_consent_request(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    import hashlib
     from app.content_governance import log_audit_event
 
     email_norm = payload.parent_email.strip().lower()
     if "@" not in email_norm or "." not in email_norm.split("@")[-1]:
         raise HTTPException(status_code=400, detail="Укажите корректный email родителя / законного представителя.")
+
+    is_commercial = settings.PUBLICATION_MODE == "commercial"
+    if is_commercial and payload.delivery_mode == "demo_test":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Демонстрационная доставка подтверждения родителя запрещена в коммерческом режиме.",
+        )
+    if is_commercial and not settings.email_delivery_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Реальная доставка email законному представителю не настроена (SMTP_HOST/SMTP_FROM). Коммерческая верификация невозможна.",
+        )
+
     now = utcnow()
     token = secrets.token_urlsafe(32)
+    confirm_url = f"/app/#/parent-confirm?token={token}"
+    email_code_hash: str | None = None
+    delivery_status = "demo_link"
+
+    if payload.delivery_mode == "email":
+        otp = f"{secrets.randbelow(900000) + 100000}"
+        email_code_hash = hashlib.sha256(otp.encode("utf-8")).hexdigest()
+        if settings.email_delivery_configured:
+            try:
+                sent_ok = send_parent_consent_email(
+                    to_email=email_norm,
+                    student_name=user.name,
+                    confirm_url=confirm_url,
+                    verification_code=otp,
+                    consent_version=settings.LEGAL_DOCS_VERSION,
+                )
+                delivery_status = "sent" if sent_ok else "not_configured"
+            except Exception as exc:
+                logger.warning("Parent consent SMTP delivery failed: %s", exc)
+                delivery_status = "failed"
+                if is_commercial:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="Не удалось отправить письмо подтверждения законному представителю.",
+                    ) from exc
+        else:
+            delivery_status = "not_configured"
+
     req = ParentConsentRequest(
         token=token,
         student_id=user.id,
@@ -200,6 +292,8 @@ def create_parent_consent_request(
         email_confirmed=False,
         authority_confirmed=False,
         delivery_mode=payload.delivery_mode,
+        delivery_status=delivery_status,
+        email_code_hash=email_code_hash,
         is_demo_verification=False,
         expires_at=now + timedelta(hours=payload.expires_hours),
     )
@@ -216,19 +310,27 @@ def create_parent_consent_request(
         object_id=req.id,
         old_status=old_st,
         new_status="pending",
-        reason=f"Запрос подтверждения законного представителя ({payload.delivery_mode})",
+        reason=f"Запрос подтверждения законного представителя (mode={payload.delivery_mode}, delivery={delivery_status})",
     )
     db.commit()
     db.refresh(req)
+
+    # NEVER expose token or confirmation link to the initiator in commercial mode or for real email delivery!
+    expose_demo_link = (not is_commercial) and (payload.delivery_mode == "demo_test")
     notice = (
         "Тестовый режим доставки: подтверждение по этой ссылке помечается как демо-подтверждение "
         "и НЕ действительно в коммерческом режиме."
-        if payload.delivery_mode == "demo_test"
-        else "Запрос создан для отправки по email законному представителю."
+        if expose_demo_link
+        else (
+            "Запрос направлен законному представителю на указанный email. Ссылка и код подтверждения инициатору не раскрываются."
+            if delivery_status == "sent"
+            else "Почтовая доставка SMTP не настроена — коммерческая верификация по этому запросу невозможна."
+        )
     )
     return {
-        "request": _serialize_consent_request(req, include_token=True),
+        "request": _serialize_consent_request(req, include_token=expose_demo_link),
         "delivery_mode": payload.delivery_mode,
+        "delivery_status": delivery_status,
         "test_mode_notice": notice,
         "parent_consent_status": user.parent_consent_status,
     }
@@ -252,13 +354,21 @@ def get_parent_consent_status(
             .limit(20)
         )
     )
+    is_comm = settings.PUBLICATION_MODE == "commercial"
     return {
         "parent_consent_status": getattr(user, "parent_consent_status", "not_required") or "not_required",
         "parent_consent_version": getattr(user, "parent_consent_version", None),
         "parent_confirmed_at": user.parent_confirmed_at.isoformat() if user.parent_confirmed_at else None,
         "commercial_valid": is_parent_consent_valid(db, user, commercial_mode=True),
         "development_valid": is_parent_consent_valid(db, user, commercial_mode=False),
-        "requests": [_serialize_consent_request(r, include_token=(r.status == "pending" and r.delivery_mode == "demo_test")) for r in rows],
+        "email_delivery_configured": settings.email_delivery_configured,
+        "requests": [
+            _serialize_consent_request(
+                r,
+                include_token=(not is_comm and r.status == "pending" and r.delivery_mode == "demo_test"),
+            )
+            for r in rows
+        ],
     }
 
 
@@ -349,8 +459,48 @@ def get_parent_consent_by_token(token: str, db: Session = Depends(get_db)):
     }
 
 
+@router.post("/api/parent-consent/{token}/verify-email")
+def verify_parent_consent_email(token: str, payload: ParentEmailVerifyIn, db: Session = Depends(get_db)):
+    import hashlib
+    import hmac
+    from app.content_governance import log_audit_event
+
+    req = db.scalar(select(ParentConsentRequest).where(ParentConsentRequest.token == token))
+    if not req:
+        raise HTTPException(status_code=404, detail="Запрос подтверждения не найден.")
+    if req.status == "expired" or (req.status == "pending" and req.expires_at <= utcnow()):
+        if req.status != "expired":
+            req.status = "expired"
+            db.commit()
+        raise HTTPException(status_code=410, detail="Срок действия ссылки подтверждения истёк.")
+    if req.status != "pending":
+        raise HTTPException(status_code=400, detail=f"Запрос уже в статусе «{req.status}».")
+    if not req.email_code_hash:
+        raise HTTPException(status_code=400, detail="Для данного режима не выпущен одноразовый код подтверждения email.")
+    cand_hash = hashlib.sha256(payload.verification_code.strip().encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(cand_hash, req.email_code_hash):
+        raise HTTPException(status_code=400, detail="Неверный код подтверждения email.")
+    now = utcnow()
+    req.email_confirmed = True
+    req.email_verified_at = now
+    log_audit_event(
+        db,
+        actor_id=None,
+        object_type="parent_consent_email",
+        object_id=req.id,
+        old_status="unverified",
+        new_status="email_verified",
+        reason="Подтверждение владения email одноразовым кодом",
+    )
+    db.commit()
+    db.refresh(req)
+    return {"ok": True, "email_verified_at": now.isoformat(), "request": _serialize_consent_request(req, include_token=False)}
+
+
 @router.post("/api/parent-consent/{token}/confirm")
 def confirm_parent_consent(token: str, payload: ParentConsentConfirmIn, db: Session = Depends(get_db)):
+    import hashlib
+    import hmac
     from app.content_governance import log_audit_event
 
     req = db.scalar(select(ParentConsentRequest).where(ParentConsentRequest.token == token))
@@ -366,18 +516,60 @@ def confirm_parent_consent(token: str, payload: ParentConsentConfirmIn, db: Sess
         raise HTTPException(status_code=410, detail="Срок действия ссылки подтверждения истёк.")
     if req.status != "pending":
         raise HTTPException(status_code=400, detail=f"Запрос уже в статусе «{req.status}».")
-    if not payload.email_confirmed:
-        raise HTTPException(status_code=400, detail="Необходимо отдельно подтвердить владение указанным email.")
-    if not payload.authority_confirmed:
-        raise HTTPException(status_code=400, detail="Необходимо отдельно подтвердить полномочия законного представителя.")
+
+    # Strict binding to concrete student and document version
+    if payload.student_id is not None and int(payload.student_id) != req.student_id:
+        raise HTTPException(status_code=400, detail="Подтверждение не соответствует указанному ученику.")
+    if payload.consent_version is not None and payload.consent_version.strip() != req.consent_version:
+        raise HTTPException(status_code=400, detail="Версия документов в подтверждении устарела или не совпадает с запросом.")
 
     now = utcnow()
     is_demo = req.delivery_mode == "demo_test"
+    if is_demo and settings.PUBLICATION_MODE == "commercial":
+        raise HTTPException(status_code=403, detail="Демо-подтверждение запрещено в коммерческом режиме.")
+
+    if not payload.authority_confirmed:
+        raise HTTPException(status_code=400, detail="Необходимо отдельно подтвердить полномочия законного представителя.")
+
+    if is_demo:
+        if not payload.email_confirmed:
+            raise HTTPException(status_code=400, detail="Необходимо отдельно подтвердить владение указанным email.")
+        verification_method = "demo_self_declared"
+    else:
+        # Commercial/email verification CANNOT succeed from two client booleans alone!
+        if (getattr(req, "delivery_status", "not_configured") or "not_configured") != "sent":
+            raise HTTPException(
+                status_code=400,
+                detail="Письмо подтверждения не было реально доставлено законному представителю — верификация невозможна.",
+            )
+        if payload.email_verification_code and req.email_code_hash:
+            cand_hash = hashlib.sha256(payload.email_verification_code.strip().encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(cand_hash, req.email_code_hash):
+                raise HTTPException(status_code=400, detail="Неверный код подтверждения email.")
+            req.email_confirmed = True
+            req.email_verified_at = now
+        if getattr(req, "email_verified_at", None) is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Сначала подтвердите email одноразовым кодом (/verify-email). Двух флажков клиента недостаточно.",
+            )
+        eff_name = (payload.parent_name or req.parent_name or "").strip()
+        if not eff_name:
+            raise HTTPException(
+                status_code=400,
+                detail="Укажите ФИО / имя законного представителя для фиксации полномочий.",
+            )
+        req.parent_name = eff_name
+        verification_method = "email_code_plus_declaration"
+
     req.email_confirmed = True
     req.authority_confirmed = True
     req.authority_basis = payload.authority_basis
     if payload.parent_name and payload.parent_name.strip():
         req.parent_name = payload.parent_name.strip()
+    req.parent_action_at = now
+    req.authority_checked_at = now
+    req.authority_verification_method = verification_method
     req.is_demo_verification = is_demo
     req.status = "verified"
     req.verified_at = now
@@ -393,15 +585,22 @@ def confirm_parent_consent(token: str, payload: ParentConsentConfirmIn, db: Sess
         object_id=req.id,
         old_status="pending",
         new_status="verified",
-        reason=f"Подтверждение родителем (demo={is_demo}, basis={payload.authority_basis})",
+        reason=f"Подтверждение родителем (demo={is_demo}, method={verification_method}, basis={payload.authority_basis})",
     )
     db.commit()
     db.refresh(req)
+    commercial_valid = (
+        not is_demo
+        and req.delivery_status == "sent"
+        and req.email_verified_at is not None
+        and req.parent_action_at is not None
+        and req.authority_checked_at is not None
+    )
     return {
         "ok": True,
         "request": _serialize_consent_request(req, include_token=False),
         "parent_consent_status": "verified",
-        "commercial_valid": not is_demo,
+        "commercial_valid": commercial_valid,
         "warning": (
             "Демо-подтверждение записано для тестирования и НЕ действительно в коммерческом режиме."
             if is_demo
@@ -483,6 +682,14 @@ def parent_link_child(
         raise HTTPException(status_code=404, detail="Ученик с таким кодом приглашения не найден.")
     if child.id == user.id:
         raise HTTPException(status_code=400, detail="Нельзя привязать собственный аккаунт.")
+    if settings.PUBLICATION_MODE == "commercial" and getattr(child, "age_category", "adult_18_plus") == "under_14":
+        from app.parent_privacy import is_parent_consent_valid
+
+        if not is_parent_consent_valid(db, child, commercial_mode=True):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="В коммерческом режиме привязка аккаунта ребёнка младше 14 лет требует подтверждённого согласия законного представителя.",
+            )
     existing = db.scalar(
         select(ParentLink).where(
             ParentLink.parent_id == user.id,

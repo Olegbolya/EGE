@@ -205,6 +205,120 @@ def _summarize_topic_tasks(db: Session, topic_id: str) -> dict[str, Any]:
     }
 
 
+_ELIGIBLE_GENERATOR_ORIGINS = frozenset({
+    "internal_template",
+    "generator",
+    "generated",
+    "own_generator",
+    "own",
+})
+_EXCLUDED_ORIGINS = frozenset({
+    "legacy_unknown",
+    "third_party",
+    "unknown",
+    "ai_draft",
+    "ai_assisted",
+    "staff",
+    "manual",
+})
+
+
+def select_scoped_family_tasks(
+    db: Session,
+    topic_id: str,
+    *,
+    family_id: str | None = None,
+    template_version: str | None = None,
+    content_version_ids: list[int] | None = None,
+) -> tuple[list[Task], list[dict[str, Any]]]:
+    """Select ONLY explicitly scoped generator-originated tasks inside topic_id.
+
+    Hard exclusions (NEVER approved by batch family approval):
+    - withdrawn tasks
+    - unknown / legacy_unknown / third_party / manual / staff / ai_draft origins
+    - tasks outside requested family_id, template_version, or content_version_ids
+    """
+    fam_norm = (family_id or "").strip() or None
+    tv_norm = (template_version or "").strip() or None
+    ver_set = {int(v) for v in (content_version_ids or []) if v is not None} if content_version_ids is not None else None
+
+    if not fam_norm and not tv_norm and not ver_set:
+        raise ValueError(
+            "Запрещено массовое одобрение всей темы по topic_id. "
+            "Укажите явную область: family_id, template_version или непустой список content_version_ids."
+        )
+
+    tasks = list(db.scalars(select(Task).where(Task.topic_id == topic_id).order_by(Task.id)))
+    eligible: list[Task] = []
+    excluded: list[dict[str, Any]] = []
+    for t in tasks:
+        orig = str(t.origin or "legacy_unknown").strip().lower()
+        src = str(t.source or "unknown").strip().lower()
+        reason: str | None = None
+        if t.publish_status == "withdrawn":
+            reason = "withdrawn"
+        elif orig in _EXCLUDED_ORIGINS or src in _EXCLUDED_ORIGINS:
+            reason = f"excluded_origin:{orig or src}"
+        elif orig not in _ELIGIBLE_GENERATOR_ORIGINS and src not in _ELIGIBLE_GENERATOR_ORIGINS:
+            reason = f"non_generator_origin:{orig or src}"
+        elif fam_norm is not None and (t.family_id or "") != fam_norm:
+            reason = "different_family_id"
+        elif tv_norm is not None and (t.template_version or "") != tv_norm:
+            reason = "different_template_version"
+        elif ver_set is not None and (t.content_version_id is None or int(t.content_version_id) not in ver_set):
+            reason = "version_not_in_selected_scope"
+
+        if reason is not None:
+            excluded.append({
+                "task_id": t.id,
+                "content_version_id": t.content_version_id,
+                "family_id": t.family_id,
+                "template_version": t.template_version,
+                "origin": orig,
+                "source": src,
+                "rights_status": t.rights_status,
+                "publish_status": t.publish_status,
+                "exclusion_reason": reason,
+            })
+        else:
+            eligible.append(t)
+
+    return eligible, excluded
+
+
+def build_subfamilies_breakdown(db: Session, topic_id: str) -> list[dict[str, Any]]:
+    tasks = list(db.scalars(select(Task).where(Task.topic_id == topic_id).order_by(Task.id)))
+    groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for t in tasks:
+        key = (
+            str(t.family_id or "none"),
+            str(t.template_version or "none"),
+            str(t.origin or "legacy_unknown"),
+        )
+        grp = groups.setdefault(key, {
+            "family_id": key[0] if key[0] != "none" else None,
+            "template_version": key[1] if key[1] != "none" else None,
+            "origin": key[2],
+            "tasks_count": 0,
+            "active_count": 0,
+            "withdrawn_count": 0,
+            "task_ids": [],
+            "content_version_ids": [],
+            "rights_statuses": {},
+        })
+        grp["tasks_count"] += 1
+        if t.is_active and t.publish_status != "withdrawn":
+            grp["active_count"] += 1
+        if t.publish_status == "withdrawn":
+            grp["withdrawn_count"] += 1
+        grp["task_ids"].append(t.id)
+        if t.content_version_id is not None:
+            grp["content_version_ids"].append(t.content_version_id)
+        rs = t.rights_status or "unknown"
+        grp["rights_statuses"][rs] = grp["rights_statuses"].get(rs, 0) + 1
+    return sorted(groups.values(), key=lambda x: (str(x["family_id"]), str(x["template_version"]), x["origin"]))
+
+
 def list_generator_families(db: Session) -> dict[str, Any]:
     """Return summary across all 52 topic generator families for batch legal review."""
     topics = list(db.scalars(select(Topic).order_by(Topic.exam_type, Topic.subject, Topic.order_index)))
@@ -377,5 +491,6 @@ def inspect_generator_family(db: Session, topic_id: str) -> dict[str, Any] | Non
         },
         "valid_legal_bases": sorted(VALID_LEGAL_BASES),
         "approval_checklist_required": APPROVAL_CHECKLIST_ITEMS,
+        "subfamilies_in_db": build_subfamilies_breakdown(db, topic_id),
         **stats,
     }

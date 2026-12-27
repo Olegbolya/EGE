@@ -110,6 +110,16 @@ def _apply_schema_migrations(target_engine) -> None:
             ("third_party_components", f"{json_type} DEFAULT '[]'"),
             ("review_date", "VARCHAR(32)"),
             ("reviewer_id", "VARCHAR(120)"),
+            ("approved_version_ids", f"{json_type} DEFAULT '[]'"),
+            ("scope_meta", json_type),
+        ],
+        "parent_consent_requests": [
+            ("delivery_status", "VARCHAR(24) DEFAULT 'demo_link'"),
+            ("email_code_hash", "VARCHAR(64)"),
+            ("email_verified_at", ts_type),
+            ("parent_action_at", ts_type),
+            ("authority_checked_at", ts_type),
+            ("authority_verification_method", "VARCHAR(48)"),
         ],
         "test_submissions": [
             ("assessment_id", "INTEGER"),
