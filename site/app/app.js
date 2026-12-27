@@ -2606,7 +2606,7 @@ function renderAuthView() {
           ` : ''}
           <label class="check-line">
             <input name="offer_accepted" type="checkbox" required>
-            <span>Принимаю условия договора-оферты и пользовательского соглашения (версия draft-2026-03, обязательно).</span>
+            <span>Принимаю условия договора-оферты и пользовательского соглашения (версия draft-2026-03.1, обязательно).</span>
           </label>
           <label class="check-line">
             <input name="consent_pdn" type="checkbox" required>
@@ -2982,7 +2982,7 @@ function renderTodayTab() {
     <div class="today-hero-left">
       <div class="today-hero-pills">
         <span class="chip chip-lime">План на сегодня</span>
-        ${route ? `<span class="chip chip-dark">Маршрут ИИ ${esc(route.source_label || 'по кодификатору ФИПИ')}</span>` : ''}
+        ${route ? `<span class="chip chip-dark" style="max-width:100%;white-space:normal">Маршрут ИИ ${esc(route.source_label || 'по кодификатору ФИПИ')}</span>` : ''}
       </div>
       <h2>Привет, ${esc(state.user?.name || 'ученик')}! Вот твой план на сегодня</h2>
       <p class="today-hero-sub">${esc(heroGuide)}</p>
@@ -5145,7 +5145,7 @@ function renderBillingTab() {
       <div><b>Получатель:</b> ${isParent ? (selectedChild ? esc(`${selectedChild.name}${selectedChild.grade ? ` (${selectedChild.grade} кл.)` : ''}`) : 'не выбран') : esc(state.user?.name || 'Текущий аккаунт')}</div>
       <div><b>Полная цена:</b> ${fmtMoney(calc.subtotal)} · <b>Бонусы:</b> −${calc.bonusUsed} ₽</div>
       <div><b>Продление:</b> ${calc.plan.oneTime ? 'Без автопродления (разовая покупка).' : 'Автопродление можно выключить в 1 клик в истории заказов.'}</div>
-      <div class="xs muted"><b>Условия и возврат:</b> версия тарифа <code>2026-03</code>, условий <code>draft-2026-03</code> фиксируются при заказе. Отказ от договора и электронное обращение за возвратом доступны без ограничения по объёму использованных лимитов (ст. 32 ЗоЗПП РФ / ст. 782 ГК РФ).</div>
+      <div class="xs muted"><b>Условия и возврат:</b> версия тарифа <code>2026-03</code>, условий <code>draft-2026-03.1</code> фиксируются при заказе. Отказ от договора и электронное обращение за возвратом доступны без ограничения по объёму использованных лимитов (ст. 32 ЗоЗПП РФ / ст. 782 ГК РФ).</div>
       ${state.user?.role === 'student' && state.user?.age_category === 'under_14' ? `<div class="hint-box" style="margin-top:8px"><b>Для учеников до 14 лет:</b> заказчиком и плательщиком выступает родитель / законный представитель через родительский кабинет.</div>` : ''}
       <div class="xs muted">Тестовый режим — реального списания нет, квитанция не является фискальным чеком 54-ФЗ.</div>
     </div>
@@ -5173,7 +5173,7 @@ function renderBillingTab() {
               return `
               <tr>
                 <td class="mono xs">${esc(o.order_number || `#${o.id}`)}</td>
-                <td><b>${esc(o.tariff_title || o.tariff_code)}</b><div class="xs muted">тариф ${esc(o.tariff_version || '2026-03')} · условия ${esc(o.terms_version || 'draft-2026-03')}</div></td>
+                <td><b>${esc(o.tariff_title || o.tariff_code)}</b><div class="xs muted">тариф ${esc(o.tariff_version || '2026-03')} · условия ${esc(o.terms_version || 'draft-2026-03.1')}</div></td>
                 <td><b>${fmtMoney(o.final_price_rub ?? o.base_price_rub)}</b>${o.bonus_used ? `<div class="xs muted">−${o.bonus_used} бонус.</div>` : ''}</td>
                 <td>${esc(String(o.payment_method || 'sbp').toUpperCase())}</td>
                 <td><span class="chip ${paid ? 'chip-teal' : 'chip-amber'}">${paid ? 'Оплачен' : 'Ожидает оплаты'}</span></td>
@@ -7149,6 +7149,12 @@ document.addEventListener('click', async (e) => {
     state.onboardingOpen = false;
     state.onboardingDismissed = true;
     render();
+    if (state.user) {
+      api('/api/route/preferences', { method: 'PATCH', body: { onboarding_done: true } }).then((res) => {
+        if (res?.user) state.user = res.user;
+        if (state.dashboard && res?.personal_route) state.dashboard.personal_route = res.personal_route;
+      }).catch(() => {});
+    }
     return;
   }
   const obExam = target.closest('[data-ob-exam]');
@@ -8708,7 +8714,7 @@ document.addEventListener('submit', async (e) => {
           target_score: targetScore,
           age_category: ageCategory,
           offer_accepted: true,
-          offer_version: 'draft-2026-03',
+          offer_version: 'draft-2026-03.1',
           consent_pdn: true,
           consent_parent: isParentReg ? false : Boolean(fd.get('consent_parent')),
           consent_marketing: Boolean(fd.get('consent_marketing')),
