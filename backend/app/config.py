@@ -18,6 +18,20 @@ class Settings(BaseSettings):
     ENABLE_DEMO_LOGIN: bool = True
     PUBLICATION_MODE: str = "development"  # development | commercial
 
+    # NPD (Self-employed 422-FZ) & billing feature flags
+    ENABLE_AUTO_RENEW: bool = False  # Default one-time period payment; subscription support preserved
+    NPD_ANNUAL_LIMIT_RUB: int = 2_400_000
+    PAYMENTS_PAUSED_NPD_LIMIT: bool = False
+
+    # Legal executor / operator configuration (leave empty until owner fills real data — NEVER invent!)
+    LEGAL_EXECUTOR_FIO: str = ""
+    LEGAL_EXECUTOR_INN: str = ""
+    LEGAL_EXECUTOR_STATUS: str = "Физическое лицо — плательщик налога на профессиональный доход (НПД)"
+    LEGAL_CONTACT_EMAIL: str = ""
+    LEGAL_POSTAL_ADDRESS: str = ""
+    LEGAL_DOCS_DATE: str = ""
+    LEGAL_DOCS_VERSION: str = "draft-2026-03.1"
+
     LLM_BASE_URL: str = ""
     LLM_API_KEY: str = ""
     LLM_MODEL: str = ""

@@ -4,23 +4,27 @@
 > **Режим публикации:** `PUBLICATION_MODE=development` · **`commercial_ready=false`**.  
 > **Массовое автоодобрение:** НЕ выполнялось. Все 626 активных задач в staging БД остаются в статусе `staged / rights_status=unknown / subject_review=draft / editorial_review=draft / commercial_publish_allowed=false / external_ai_allowed=false`.
 
-## 1. Поддерживаемые правовые основания (`VALID_LEGAL_BASES`, 9 типов)
+## 1. Поддерживаемые правовые основания (`VALID_LEGAL_BASES`, 10 типов — Phase 3.1)
 
-Реализовано в [content_governance.py](file:///C:/Users/Ivano/.gemini/antigravity/scratch/EGE/backend/app/content_governance.py) и [models.py](file:///C:/Users/Ivano/.gemini/antigravity/scratch/EGE/backend/app/models.py):
+Реализовано в [content_governance.py](file:///C:/Users/Ivano/.gemini/antigravity/scratch/EGE/backend/app/content_governance.py) и [models.py](file:///C:/Users/Ivano/.gemini/antigravity/scratch/EGE/backend/app/models.py) с учётом ст. 1228, 1257, 1259, 1270, 1274, 1334, 1335.1 ГК РФ:
 
 | Код основания | Назначение | Обязательные подтверждающие поля | Требуется ли договор (`agreement_ref`) |
 |---|---|---|---|
-| `self_created` | Материалы, созданные самим владельцем | `owner_declaration_ref`, `creation_date`, `source_commit`, `evidence_ref`, `human_contribution`, `review_date`, `reviewer_id` (+ `third_party_components`) | **Нет** (договор с самим собой не требуется) |
+| `self_created` | Самостоятельное создание владельцем | `owner_declaration_ref`, `creation_date`, `source_commit`, `evidence_ref`, `human_contribution`, `review_date`, `reviewer_id` (+ `third_party_components`) | **Нет** (договор с самим собой не требуется) |
+| `editorial_rework` | Собственная редакционная переработка | `human_contribution`, `evidence_ref`, `review_date`, `reviewer_id` | **Нет** |
 | `employee_work` | Служебное произведение (штатный сотрудник) | `agreement_ref` (не заглушка), `territory`, `term_type` | Да |
 | `commissioned_work` | Договор авторского заказа / подрядчик | `agreement_ref` (не заглушка), `territory`, `term_type` | Да |
-| `licensed_content` | Использование по лицензии третьего лица | `agreement_ref` (не заглушка), `territory`, `term_type`, при необходимости `attribution_text` | Да |
-| `ai_assisted` | Материал с участием ИИ и творческим вкладом человека | `human_contribution`, `evidence_ref`, `review_date`, `reviewer_id`, плюс `owner_declaration_ref` **или** `agreement_ref` | Опционально (если через подрядчика/сотрудника) |
-| `unprotected_method` | Неохраняемый метод / математическая формула / алгоритм | `evidence_ref`, `review_date`, `reviewer_id` | Нет |
+| `licensed_content` | Сторонняя лицензия | `agreement_ref` (не заглушка), `territory`, `term_type`, при необходимости `attribution_text` | Да |
+| `ai_assisted` | Самостоятельное создание с помощью ИИ (обязателен вклад человека) | `human_contribution`, `evidence_ref`, `review_date`, `reviewer_id`, плюс `owner_declaration_ref` **или** `agreement_ref` | Опционально |
+| `unprotected_method` | Общеизвестная формула / неохраняемый метод | `evidence_ref`, `review_date`, `reviewer_id` | Нет |
 | `public_domain` | Общественное достояние | `evidence_ref`, `review_date`, `reviewer_id` | Нет |
-| `statutory_exception` | Использование по прямому исключению закона | `evidence_ref`, `review_date`, `reviewer_id` | Нет |
-| `unknown` | Основание не подтверждено (значение по умолчанию) | Публикация в `commercial` и `external_ai` запрещена | — |
+| `statutory_exception` | Использование по прямому исключению закона (вкл. ст. 1274 ГК РФ) | `evidence_ref`, `review_date`, `reviewer_id` | Нет |
+| `unknown` | Неустановленное происхождение (по умолчанию) | Публикация в `commercial` и `external_ai` запрещена | — |
 
-Запрещённые заглушки (`INVALID_AGREEMENT_REFS`): `""`, `INTERNAL-TEMPLATE-2026`, `todo`, `tbd`, `none`, `n/a`, `-`, `unknown`.
+> **Важные оговорки (Phase 3.1):**
+> - Использование ИИ само по себе **не является** автоматическим подтверждением исключительных авторских прав.
+> - Отсутствие технических совпадений внутри базы **не доказывает** отсутствие заимствований из внешних источников.
+> - Заглушки `""`, `INTERNAL-TEMPLATE-2026`, `todo`, `tbd`, `none`, `n/a`, `-`, `unknown` запрещены.
 
 ## 2. Семейства контента (инвентаризация)
 

@@ -107,6 +107,7 @@ from app.schemas import (
     ProfilePatchIn,
     REVIEW_INTERVALS,
     RegisterIn,
+    RouteDeferIn,
     RoutePrefsPatchIn,
     RouteReorderIn,
     RouteSkipIn,
@@ -239,6 +240,67 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
     }
 
 
+def _has_topic_tariff_access(db: Session, user: User | None, topic: Topic) -> bool:
+    """Tariff/commercial gate ONLY (zero prerequisite or sequence locks!)."""
+    if topic.is_free_trial:
+        return True
+    if user is None:
+        return False
+    if user.role == "admin":
+        return True
+    sub = _get_active_subscription(db, user.id)
+    if not sub:
+        return False
+    subj_list = [str(s).lower() for s in (sub.subjects or [])]
+    return topic.subject.lower() in subj_list
+
+
+def _require_topic_tariff_access(db: Session, user: User | None, topic: Topic) -> None:
+    if not _has_topic_tariff_access(db, user, topic):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Эта тема входит в платный доступ по выбранному предмету. В бесплатном режиме открыты стартовые темы по каждому направлению.",
+        )
+
+
+def _neutral_test_result_meta(correct_count: int, total: int, score_pct: int, is_graded: bool, topic_title: str) -> tuple[str, str, str]:
+    if not is_graded:
+        return (
+            "ungraded",
+            "Ещё не проверено",
+            f"Тренировочный результат: {correct_count} из {total} ({score_pct}%). Доступ ко всем темам тарифа остаётся открытым.",
+        )
+    if score_pct >= 90:
+        return (
+            "excellent",
+            "Отличный результат",
+            f"Отличный результат: {correct_count} из {total} ({score_pct}%) по теме «{topic_title}». Все материалы остаются доступны в любом порядке.",
+        )
+    if score_pct >= 70:
+        return (
+            "confident",
+            "Уверенное владение",
+            f"Ты правильно решил {correct_count} из {total} заданий ({score_pct}%). Уверенный уровень владения темой «{topic_title}»!",
+        )
+    if score_pct >= 50:
+        return (
+            "good",
+            "Хороший результат",
+            f"Ты правильно решил {correct_count} из {total} заданий ({score_pct}%). Рекомендуем повторить сложные задания темы «{topic_title}». Для уверенного владения попробуй достичь 70% и выше.",
+        )
+    if score_pct >= 25:
+        return (
+            "repeat_recommended",
+            "Рекомендуем повторить",
+            f"Ты правильно решил {correct_count} из {total} заданий ({score_pct}%). Рекомендуем повторить тему «{topic_title}». Для уверенного владения темой попробуй достичь результата 70% и выше.",
+        )
+    return (
+        "initial",
+        "Начальный результат",
+        f"Ты правильно решил {correct_count} из {total} заданий ({score_pct}%). Это стартовая точка — можно разобрать ошибки, повторить тему «{topic_title}» или перейти к другой теме.",
+    )
+
+
 @router.get("/api/topics")
 def list_topics(
     subject: str | None = None,
@@ -246,14 +308,24 @@ def list_topics(
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
+    from app.route_engine import compute_neutral_topic_state
+
     stmt = select(Topic).order_by(Topic.subject, Topic.order_index)
     if subject:
         stmt = stmt.where(Topic.subject == subject)
     if exam_type:
         stmt = stmt.where(Topic.exam_type == exam_type)
     topics = list(db.scalars(stmt))
+    topic_by_id = {t.id: t for t in topics}
     if user:
-        return _compute_all_topics_progress_batched(db, user.id, topics)
+        rows = _compute_all_topics_progress_batched(db, user.id, topics)
+        for row in rows:
+            t_obj = topic_by_id.get(row["topic_id"])
+            row["accessible_by_tariff"] = _has_topic_tariff_access(db, user, t_obj) if t_obj else False
+            sc, sl = compute_neutral_topic_state(row)
+            row["topic_state"] = sc
+            row["topic_state_label"] = sl
+        return rows
     return [
         {
             "topic_id": t.id,
@@ -264,6 +336,9 @@ def list_topics(
             "kim_number": t.kim_number,
             "mascot": t.mascot,
             "is_free_trial": t.is_free_trial,
+            "accessible_by_tariff": bool(t.is_free_trial),
+            "topic_state": "not_started",
+            "topic_state_label": "Не изучалась",
             "estimated_minutes": t.estimated_minutes,
             "lecture_completed": False,
             "solved_tasks": 0,
@@ -280,10 +355,15 @@ def list_topics(
 
 
 @router.get("/api/topics/{topic_id}")
-def get_topic_detail(topic_id: str, db: Session = Depends(get_db)):
+def get_topic_detail(
+    topic_id: str,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     topic = db.get(Topic, topic_id)
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
+    _require_topic_tariff_access(db, user, topic)
     counts = {}
     for diff in (1, 2, 3):
         c_stmt = apply_task_publishable_sql_filter(
@@ -363,6 +443,7 @@ def complete_lecture(
     topic = db.get(Topic, topic_id)
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
+    _require_topic_tariff_access(db, user, topic)
     existing = db.scalar(
         select(LectureCompletion).where(
             LectureCompletion.user_id == user.id,
@@ -393,8 +474,13 @@ def list_tasks(
     topic_id: str | None = None,
     difficulty: int | None = None,
     limit: int = Query(default=20, ge=1, le=100),
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
+    if topic_id:
+        t_obj = db.get(Topic, topic_id)
+        if t_obj:
+            _require_topic_tariff_access(db, user, t_obj)
     base_stmt = apply_task_publishable_sql_filter(select(Task))
     if subject:
         base_stmt = base_stmt.where(Task.subject == subject)
@@ -405,9 +491,14 @@ def list_tasks(
     if difficulty is not None:
         base_stmt = base_stmt.where(Task.difficulty == difficulty)
 
-    # Filter publishable governance rules BEFORE LIMIT and COUNT
+    # Filter publishable governance rules & tariff access BEFORE LIMIT and COUNT
     all_candidates = list(db.scalars(base_stmt.order_by(Task.difficulty, Task.id)))
-    eligible = [t for t in all_candidates if is_task_publishable(db, t, channel="free_practice")[0]]
+    topic_cache = {tp.id: tp for tp in db.scalars(select(Topic))}
+    eligible = [
+        t for t in all_candidates
+        if is_task_publishable(db, t, channel="free_practice")[0]
+        and (t.topic_id in topic_cache and _has_topic_tariff_access(db, user, topic_cache[t.topic_id]))
+    ]
     response.headers["X-Total-Count"] = str(len(eligible))
     return [_serialize_task_public(t) for t in eligible[:limit]]
 
@@ -595,6 +686,7 @@ def get_topic_test(
     topic = db.get(Topic, topic_id)
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
+    _require_topic_tariff_access(db, user, topic)
     # R13: Exclude the 3 inline lecture practice tasks (+ student's already solved tasks) from the control test
     practice_ids = set(
         db.scalars(
@@ -695,6 +787,7 @@ def submit_topic_test(
     topic = db.get(Topic, topic_id)
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
+    _require_topic_tariff_access(db, user, topic)
 
     session: AssessmentSession | None = None
     if payload.assessment_id is not None:
@@ -939,30 +1032,19 @@ def submit_topic_test(
             f"Тема «{topic.title}» сдана на {score_pct}% ({correct_count}/{total}).",
         )
 
+    status_code_lbl, status_label, recommendation_text = _neutral_test_result_meta(
+        correct_count, total, score_pct, is_graded, topic.title
+    )
     if not is_graded:
         if ungraded_reason == "missing_assessment_id":
-            notice_text = "Контрольная отправлена без обязательного идентификатора сессии (assessment_id). Попытка засчитана как тренировка без оценки."
-            mascot_summary = f"Тренировка без зачёта: {correct_count} из {total} ({score_pct}%). Для зачёта открой контрольную через сервер (нужен assessment_id)."
+            notice_text = "Самопроверка отправлена без идентификатора сессии (assessment_id). Попытка сохранена как тренировка."
+            mascot_summary = recommendation_text
         else:
-            notice_text = "Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится."
-            mascot_summary = (
-                f"Тренировка без оценки завершена: {correct_count} из {total} ({score_pct}%). "
-                "Пока не хватает новых задач для зачёта — прогресс сохранён, на оценку не влияет."
-            )
+            notice_text = "Пока не хватает новых задач для полной проверки. Можно потренироваться — прогресс сохранится."
+            mascot_summary = recommendation_text
     else:
         notice_text = None
-        if topic.subject == "math":
-            mascot_summary = (
-                f"Мяу, блестяще! {correct_count} из {total} ({score_pct}%) — тема зачтена. Повторим через {next_days} дн.!"
-                if passed
-                else f"{correct_count} из {total} ({score_pct}%). До зачёта чуть-чуть не хватило — разбери ошибки ниже и вернёмся завтра!"
-            )
-        else:
-            mascot_summary = (
-                f"Плотина выдержала! {correct_count} из {total} ({score_pct}%) — зачёт! Следующее повторение через {next_days} дн."
-                if passed
-                else f"{correct_count} из {total} ({score_pct}%). Не беда — изучи разборы ниже, подкрутим слабые шаги и пересдадим!"
-            )
+        mascot_summary = recommendation_text
 
     result_payload = {
         "assessment_id": session.id if session else None,
@@ -978,6 +1060,10 @@ def submit_topic_test(
         "score_pct": score_pct,
         "threshold_pct": 70,
         "passed": passed,
+        "result_status_code": status_code_lbl,
+        "result_status_label": status_label,
+        "recommendation_text": recommendation_text,
+        "next_topic_unlocked": True,
         "next_review_days": next_days if is_graded else None,
         "notice": notice_text,
         "bonus_awarded": bonus_awarded,
@@ -1265,12 +1351,25 @@ def patch_route_preferences(
     prefs = normalize_route_prefs(user.route_prefs)
     if payload.enabled is not None:
         prefs["enabled"] = payload.enabled
+    if payload.mode is not None:
+        prefs["mode"] = payload.mode
+        if payload.mode == "free" and payload.enabled is None:
+            prefs["enabled"] = False
+        elif payload.mode in ("personal", "custom") and payload.enabled is None:
+            prefs["enabled"] = True
     if payload.intensity is not None:
         prefs["intensity"] = payload.intensity
     if payload.pinned_order is not None:
         prefs["pinned_order"] = [str(x) for x in payload.pinned_order if x]
+    if payload.custom_topics is not None:
+        prefs["custom_topics"] = [str(x) for x in payload.custom_topics if x]
+        prefs["pinned_order"] = list(prefs["custom_topics"])
+    if payload.deferred_topics is not None:
+        prefs["deferred_topics"] = [str(x) for x in payload.deferred_topics if x]
     if payload.reset_skipped:
         prefs["skipped_topics"] = []
+    if payload.reset_deferred:
+        prefs["deferred_topics"] = []
     if payload.onboarding_done is not None:
         prefs["onboarding_done"] = payload.onboarding_done
     user.route_prefs = dict(prefs)
@@ -1319,6 +1418,29 @@ def skip_route_topic(
     else:
         skipped = [tid for tid in skipped if tid != payload.topic_id]
     prefs["skipped_topics"] = skipped
+    user.route_prefs = dict(prefs)
+    db.commit()
+    db.refresh(user)
+    return {"personal_route": _load_route_for_user(db, user)}
+
+
+@router.post("/api/route/defer")
+def defer_route_topic(
+    payload: RouteDeferIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Defer a topic ('Вернуться позже') without blocking access to it."""
+    if not db.get(Topic, payload.topic_id):
+        raise HTTPException(status_code=404, detail="Тема не найдена.")
+    prefs = normalize_route_prefs(user.route_prefs)
+    deferred = list(prefs["deferred_topics"])
+    if payload.defer:
+        if payload.topic_id not in deferred:
+            deferred.append(payload.topic_id)
+    else:
+        deferred = [tid for tid in deferred if tid != payload.topic_id]
+    prefs["deferred_topics"] = deferred
     user.route_prefs = dict(prefs)
     db.commit()
     db.refresh(user)

@@ -82,6 +82,7 @@ from app.schemas import (
     MockExamStartIn,
     MockExamSubmitIn,
     NotificationReadIn,
+    NpdPaymentEventIn,
     OrderCreateIn,
     PROMO_CODES,
     ParentLinkIn,
@@ -249,6 +250,14 @@ def create_order(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    from app.npd_finance import format_npd_service_name, is_payments_paused_npd
+
+    if is_payments_paused_npd(db) and user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Приём новых оплат временно приостановлен (контроль лимита НПД). Ранее оплаченный доступ сохраняется полностью.",
+        )
+
     tariff = TARIFF_MAP.get(payload.tariff_code)
     if not tariff:
         raise HTTPException(status_code=404, detail="Тариф не найден.")
@@ -301,19 +310,24 @@ def create_order(
     bonus_used = min(requested_bonus, max_bonus, user.bonus_points or 0, max(0, base_price - discount_rub))
     final_price = max(1, base_price - discount_rub - bonus_used)
 
+    auto_renew_default = bool(settings.ENABLE_AUTO_RENEW and not tariff["is_booster"])
+    npd_service_name = format_npd_service_name(tariff)
     terms_snapshot = {
         "tariff_version": "2026-03",
-        "terms_version": "draft-2026-03",
+        "terms_version": settings.LEGAL_DOCS_VERSION,
         "tariff_code": tariff["code"],
         "tariff_title": tariff["title"],
+        "npd_service_name": npd_service_name,
+        "tax_mode": "npd_422fz",
         "base_price_rub": base_price,
         "duration_days": tariff.get("duration_days", 0),
         "messages_limit": tariff.get("messages_limit", 0),
         "part2_limit": tariff.get("part2_limit", 0),
         "voice_minutes_limit": tariff.get("voice_minutes_limit", 0),
-        "auto_renew_default": not tariff["is_booster"],
+        "auto_renew_default": auto_renew_default,
+        "auto_renew_enabled": bool(settings.ENABLE_AUTO_RENEW),
         "refund_policy": "russian_law_no_20pct_cap",
-        "refund_note": "Без ограничения 20%: возврат рассматривается по ст. 32 ЗоЗПП РФ / ст. 782 ГК РФ через электронное обращение в ЛК.",
+        "refund_note": "Без ограничения по объёму использования: возврат рассматривается по ст. 32 ЗоЗПП РФ / ст. 782 ГК РФ через электронное обращение в ЛК.",
         "frozen_at": utcnow().isoformat(),
     }
 
@@ -330,10 +344,10 @@ def create_order(
         promo_code=promo_norm,
         payment_method=payload.payment_method,
         status="pending",
-        auto_renew=not tariff["is_booster"],
+        auto_renew=auto_renew_default,
         idempotency_key=idem_key,
         tariff_version="2026-03",
-        terms_version="draft-2026-03",
+        terms_version=settings.LEGAL_DOCS_VERSION,
         terms_snapshot=terms_snapshot,
     )
     db.add(order)
@@ -428,26 +442,51 @@ def confirm_order_demo(
             _add_bonus(db, referrer, 80, "referral_reward", f"Реферальный бонус за друга ({beneficiary.name})")
             beneficiary.referral_bonus_paid = True
 
+    from app.npd_finance import ensure_npd_receipt_for_order, format_npd_service_name
+
+    npd_service_name = format_npd_service_name(tariff)
     receipt = {
-        "fiscal_mode": "54-FZ-DEMO",
+        "fiscal_mode": "NPD-422FZ-DEMO",
         "is_fiscal_receipt": False,
+        "is_npd_receipt": False,
         "receipt_id": f"DEMO-{secrets.randbelow(900000) + 100000}",
         "order_number": order.order_number,
-        "item": order.tariff_title,
+        "item": npd_service_name,
         "amount_rub": order.final_price_rub,
         "payment_method": order.payment_method,
-        "tax_system": "Демо-режим (тестовый контур)",
+        "tax_system": "НПД (самозанятый, 422-ФЗ — тестовый режим)",
         "issued_at": now.isoformat(),
-        "note": "ДЕМО-КВИТАНЦИЯ (тестовый режим, без реального списания; не является фискальным чеком 54-ФЗ).",
+        "note": (
+            "ДЕМО-КВИТАНЦИЯ (тестовый режим, без реального списания). "
+            "Электронная квитанция платёжного провайдера НЕ является чеком НПД; "
+            "чек формируется отдельно через «Мой налог» или уполномоченного партнёра ФНС."
+        ),
     }
 
     order.status = "paid"
     order.paid_at = now
     order.subscription_id = sub.id
     order.receipt_demo = receipt
+    npd_rec, _ = ensure_npd_receipt_for_order(
+        db,
+        order,
+        event_key=f"demo_confirm:order:{order.id}",
+        tariff=tariff,
+        is_demo=True,
+    )
     db.commit()
     db.refresh(order)
-    return {"order": _serialize_order(order), "receipt_demo": receipt}
+    return {
+        "order": _serialize_order(order),
+        "receipt_demo": receipt,
+        "npd_receipt": {
+            "id": npd_rec.id,
+            "event_key": npd_rec.event_key,
+            "status": npd_rec.status,
+            "service_name": npd_rec.service_name,
+            "amount_rub": npd_rec.amount_rub,
+        },
+    }
 
 
 @router.get("/api/orders")
@@ -526,6 +565,86 @@ def revoke_order_payment_method(
     }
 
 
+@router.post("/api/billing/payment-event")
+def handle_payment_event(
+    payload: NpdPaymentEventIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Idempotent provider payment event webhook (demo/admin safe — never duplicates NPD receipt)."""
+    from app.npd_finance import apply_order_refund, ensure_npd_receipt_for_order
+
+    order = db.get(Order, payload.order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Заказ не найден.")
+    tariff = TARIFF_MAP.get(order.tariff_code, {"code": order.tariff_code, "duration_days": 30, "is_booster": False})
+
+    if payload.status == "refunded":
+        ref_info = apply_order_refund(
+            db,
+            order,
+            refund_amount_rub=payload.refund_amount_rub,
+            reason=f"Уведомление провайдера о возврате ({payload.event_id})",
+            actor_id=_admin.id,
+            complete_now=True,
+        )
+        db.commit()
+        db.refresh(order)
+        return {"ok": True, "order": _serialize_order(order), **ref_info}
+
+    now = utcnow()
+    if order.status != "paid":
+        order.status = "paid"
+        order.paid_at = now
+    order.payment_webhook_id = payload.event_id
+    rec, created = ensure_npd_receipt_for_order(
+        db,
+        order,
+        event_key=f"webhook:{payload.event_id}",
+        tariff=tariff,
+        is_demo=True,
+    )
+    db.commit()
+    db.refresh(order)
+    return {
+        "ok": True,
+        "idempotent_replay": not created,
+        "receipt_created": created,
+        "npd_receipt": {
+            "id": rec.id,
+            "order_id": rec.order_id,
+            "event_key": rec.event_key,
+            "status": rec.status,
+            "service_name": rec.service_name,
+            "amount_rub": rec.amount_rub,
+        },
+        "order": _serialize_order(order),
+    }
+
+
+@router.post("/api/orders/{order_id}/charge-renew")
+def charge_order_renew(
+    order_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Explicit guard ensuring disabled auto-renew never triggers a repeat charge (NPD-06)."""
+    order = db.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Заказ не найден.")
+    if order.buyer_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Нет доступа к этому заказу.")
+    if not settings.ENABLE_AUTO_RENEW or not order.auto_renew or order.payment_method_revoked:
+        raise HTTPException(
+            status_code=400,
+            detail="Автопродление отключено — повторное списание невозможно. Используйте разовую оплату нового периода.",
+        )
+    raise HTTPException(
+        status_code=501,
+        detail="Боевое автосписание не подключено в тестовом контуре.",
+    )
+
+
 @router.post("/api/orders/{order_id}/refund-request")
 def request_order_refund(
     order_id: int,
@@ -533,7 +652,7 @@ def request_order_refund(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    from app.content_governance import log_audit_event
+    from app.npd_finance import apply_order_refund
 
     order = db.get(Order, order_id)
     if not order:
@@ -543,10 +662,21 @@ def request_order_refund(
     if order.status != "paid":
         raise HTTPException(status_code=400, detail="Возврат возможен только по оплаченному заказу.")
     if order.refund_status in ("requested", "approved", "completed"):
-        return {"order": _serialize_order(order), "refund_status": order.refund_status, "idempotent_replay": True}
+        return {
+            "order": _serialize_order(order),
+            "refund_status": order.refund_status,
+            "refund_amount_rub": order.refund_amount_rub,
+            "idempotent_replay": True,
+        }
 
-    order.refund_status = "requested"
-    order.auto_renew = False
+    ref_info = apply_order_refund(
+        db,
+        order,
+        refund_amount_rub=payload.refund_amount_rub,
+        reason=payload.reason,
+        actor_id=user.id,
+        complete_now=False,
+    )
     if order.subscription_id:
         sub = db.get(Subscription, order.subscription_id)
         if sub:
@@ -558,25 +688,23 @@ def request_order_refund(
         name=user.name,
         email=user.email,
         topic="refund_request",
-        message=f"Запрос возврата по заказу {order.order_number}: {payload.reason}",
-        meta={"order_id": order.id, "order_number": order.order_number, "amount_rub": order.final_price_rub},
+        message=f"Запрос возврата ({ref_info['refund_amount_rub']} ₽) по заказу {order.order_number}: {payload.reason}",
+        meta={
+            "order_id": order.id,
+            "order_number": order.order_number,
+            "amount_rub": order.final_price_rub,
+            "refund_amount_rub": ref_info["refund_amount_rub"],
+            "is_full_refund": ref_info["is_full_refund"],
+        },
         status="new",
     ))
-    log_audit_event(
-        db,
-        actor_id=user.id,
-        object_type="order_refund",
-        object_id=order.id,
-        old_status="none",
-        new_status="requested",
-        reason=payload.reason,
-        meta={"ticket_number": ticket_num},
-    )
     db.commit()
     db.refresh(order)
     return {
         "order": _serialize_order(order),
         "refund_status": order.refund_status,
+        "refund_amount_rub": ref_info["refund_amount_rub"],
+        "is_full_refund": ref_info["is_full_refund"],
         "ticket_number": ticket_num,
-        "message": f"Заявка на возврат #{ticket_num} зарегистрирована. Продление отключено.",
+        "message": f"Заявка на возврат #{ticket_num} ({ref_info['refund_amount_rub']} ₽) зарегистрирована. Продление отключено.",
     }

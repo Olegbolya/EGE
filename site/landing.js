@@ -1554,13 +1554,13 @@ Bus.on('auth',function(){renderHeader()});
 /* ---------- footer & fabs ---------- */
 function renderFooter(){
 var cols=[
-['Платформа',[['Возможности','sec:features'],['Тарифы','sec:pricing'],['ИИ-репетитор','nav:/ai'],['Диагностика','nav:/diagnostics'],['Пробники','sec:exams'],['Войти','auth:login']]],
+['Платформа',[['Возможности','sec:features'],['Тарифы','sec:pricing'],['ИИ-помощник','nav:/ai'],['Диагностика','nav:/diagnostics'],['Пробники','sec:exams'],['Войти','auth:login']]],
 ['Подготовка',[['ЕГЭ · Математика профиль','nav:/ege/math-profile'],['ЕГЭ · Математика база','nav:/ege/math-base'],['ЕГЭ · Информатика','nav:/ege/informatics'],['ОГЭ · Математика','nav:/oge/math'],['ОГЭ · Информатика','nav:/oge/informatics'],['Банк заданий','sec:dashboard']]],
 ['Компания',[['О проекте','nav:/legal'],['Контакты','nav:/support'],['Поддержка','nav:/support'],['ВКонтакте','act:vk'],['Для родителей','nav:/parents']]],
 ['Документы',[['Публичная оферта','nav:/legal?doc=offer'],['Политика конфиденциальности','nav:/legal?doc=privacy'],['Пользовательское соглашение','nav:/legal?doc=terms'],['Условия подписки','nav:/legal?doc=subscription'],['Условия возврата','nav:/legal?doc=refund'],['Согласия','nav:/legal?doc=consent']]]
 ];
 $('#ftr').innerHTML='<div class="container">'+
-'<div class="f-grid"><div class="f-brand"><span class="logo"><span class="logo-mark">'+icon('zap')+'</span><span class="logo-txt">без <s>Шпор</s></span></span><p>ИИ-школа для подготовки к ЕГЭ и ОГЭ по математике и информатике. Понятные объяснения, проверка решений и кода, персональный план — 24/7.</p><div class="f-soc"><button type="button" data-act="vk" aria-label="ВКонтакте"><b>VK</b></button><a href="mailto:hello@bezshpor.ru" aria-label="Почта">'+icon('mail')+'</a></div></div>'+
+'<div class="f-grid"><div class="f-brand"><span class="logo"><span class="logo-mark">'+icon('zap')+'</span><span class="logo-txt">без <s>Шпор</s></span></span><p>Интерактивная платформа для самостоятельной подготовки к ЕГЭ и ОГЭ по математике и информатике. Понятные объяснения, проверка решений и кода, план самостоятельной подготовки — 24/7.</p><div class="f-soc"><button type="button" data-act="vk" aria-label="ВКонтакте"><b>VK</b></button><a href="mailto:hello@bezshpor.ru" aria-label="Почта">'+icon('mail')+'</a></div></div>'+
 cols.map(function(c){return '<div class="f-col"><span>'+c[0]+'</span>'+c[1].map(function(l){
  var p=l[1].split(':');
  if(p[0]==='nav')return '<a href="#'+p[1]+'" data-nav="'+p[1]+'">'+l[0]+'</a>';
@@ -1568,8 +1568,8 @@ cols.map(function(c){return '<div class="f-col"><span>'+c[0]+'</span>'+c[1].map(
  if(p[0]==='auth')return '<button type="button" data-auth="login">'+l[0]+'</button>';
  return '<button type="button" data-act="'+p[1]+'">'+l[0]+'</button>';
 }).join('')+'</div>'}).join('')+'</div>'+
-'<div class="f-ai">'+icon('info')+'<p>Сервис использует искусственный интеллект: ответы и проверки могут содержать неточности — перепроверяйте важные решения. «без Шпор» — цифровой тренажёр, не выдаёт документы об образовании. Задания готовятся по открытым спецификациям ФИПИ. 12+</p></div>'+
-'<div class="f-legal"><span>© 2026 «без Шпор» · тестовый стенд обкатки (юридические реквизиты публикуются при открытии оплат)</span><span><a href="mailto:hello@bezshpor.ru">hello@bezshpor.ru</a> · <a href="mailto:support@bezshpor.ru">support@bezshpor.ru</a> · <button type="button" class="link" data-ckopen>Настройки cookies</button></span></div></div>';
+'<div class="f-ai">'+icon('info')+'<p>Сервис использует искусственный интеллект: ответы и проверки могут содержать неточности — перепроверяйте важные решения. «без Шпор» — программно-информационный сервис для самостоятельной подготовки, не проводит государственную итоговую аттестацию и не выдаёт документы об образовании. Задания готовятся по открытым спецификациям тем ФИПИ. 12+</p></div>'+
+'<div class="f-legal"><span>© 2026 «без Шпор» · статус: физлицо — плательщик НПД (тестовый стенд, реквизиты заполняются владельцем перед открытием оплат)</span><span><a href="mailto:hello@bezshpor.ru">hello@bezshpor.ru</a> · <a href="mailto:support@bezshpor.ru">support@bezshpor.ru</a> · <button type="button" class="link" data-ckopen>Настройки cookies</button></span></div></div>';
 on($('#ftr'),'click','[data-act]',function(){toast('info','Сообщество ВКонтакте появится к запуску платформы 🙂')});
 on($('#ftr'),'click','[data-ckopen]',openCookieSettings);
 }
@@ -1610,11 +1610,11 @@ var heroTimer=null,heroRAF=null,heroPhase=0;
 function heroHTML(){
 return '<section id="hero"><div class="hero-bg" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><span class="fchip fc1">∑</span><span class="fchip fc2">π</span><span class="fchip fc3">√x</span><span class="fchip fc4">&lt;/&gt;</span><span class="fchip fc5">log₂</span></div>'+
 '<div class="container hero-grid"><div class="hero-copy">'+
-'<span class="eyebrow rv">'+icon('spark')+'ИИ-школа для ЕГЭ и ОГЭ · математика + информатика</span>'+
-'<h1 class="rv" style="--d:.06s">Сдай ЕГЭ и ОГЭ <span class="grad-txt">на максимум</span> с ИИ-репетитором</h1>'+
-'<p class="hero-sub rv" style="--d:.12s">Готовься к математике и информатике по шагам. Разбери пример, попробуй сам и узнай, на каком шаге возникла ошибка.</p>'+
-'<div class="hero-cta rv" style="--d:.18s"><button type="button" class="btn btn-primary btn-lg" data-auth="register">Начать бесплатно '+icon('arrowR')+'</button><button type="button" class="btn btn-ghost btn-lg" data-sec="ai-demo">'+icon('play')+'Попробовать ИИ-репетитора</button></div>'+
-'<ul class="hero-benefits rv" style="--d:.24s"><li>'+icon('checkCircle')+'Персональный подход</li><li>'+icon('clock')+'Доступ 24/7</li><li>'+icon('layers')+'Два предмета в одной подписке</li><li>'+icon('target')+'Бесплатная диагностика знаний</li></ul>'+
+'<span class="eyebrow rv">'+icon('spark')+'Интерактивная платформа для самостоятельной подготовки к ЕГЭ и ОГЭ</span>'+
+'<h1 class="rv" style="--d:.06s">Готовься к ЕГЭ и ОГЭ <span class="grad-txt">в своём темпе</span></h1>'+
+'<p class="hero-sub rv" style="--d:.12s">Разбирай сложные темы, решай задания и получай понятные объяснения от ИИ-помощника. Мы подскажем, с чего начать и на что обратить внимание.</p>'+
+'<div class="hero-cta rv" style="--d:.18s"><button type="button" class="btn btn-primary btn-lg" data-auth="register">Начать бесплатно '+icon('arrowR')+'</button><button type="button" class="btn btn-ghost btn-lg" data-sec="ai-demo">'+icon('play')+'Попробовать ИИ-помощника</button></div>'+
+'<ul class="hero-benefits rv" style="--d:.24s"><li>'+icon('checkCircle')+'Твой маршрут — твои правила</li><li>'+icon('clock')+'Доступ 24/7</li><li>'+icon('layers')+'Два предмета в одном доступе</li><li>'+icon('target')+'Добровольная диагностика знаний</li></ul>'+
 '<div class="hero-trust rv" style="--d:.3s"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="chip chip-teal">52 темы · 4 трека ЕГЭ и ОГЭ</span><span class="chip chip-blue">Пошаговая проверка ответов</span><a class="chip" href="https://fipi.ru/ege/otkrytyy-bank-zadaniy-ege" target="_blank" rel="noopener noreferrer" title="Ты перейдёшь на официальный сайт ФИПИ">Банк ФИПИ ↗</a></div></div>'+
 '</div>'+
 '<div class="hero-visual rv" style="--d:.15s" id="heroVisual">'+
@@ -1625,7 +1625,8 @@ return '<section id="hero"><div class="hero-bg" aria-hidden="true"><i class="blo
 '<div class="hv-exam pdark" data-depth="20"><svg viewBox="0 0 84 84" class="hv-gauge"><circle cx="42" cy="42" r="34" class="gg-bg"/><circle cx="42" cy="42" r="34" class="gg-fg" id="hvGauge"/></svg><div class="hv-exam-txt"><b id="hvExamN">86</b><span>баллов · пробный ЕГЭ</span><em class="up">'+icon('arrowUp')+'+12 за месяц</em></div></div>'+
 '<div class="hv-streak" data-depth="30">'+icon('flame')+'<b>16 дней</b><span>серия занятий</span></div>'+
 '</div></div>'+
-'<div class="container hero-stats rv" style="--d:.36s"><div><b class="count" data-to="624" id="heroTasksStat">0</b><span>заданий в стартовом банке</span></div><div><b class="count" data-to="52" id="heroTopicsStat">0</b><span>темы по 4 направлениям</span></div><div><b>24/7</b><span>ИИ-репетитор на связи</span></div><div><b class="count" data-to="2">0</b><span>предмета в одной подписке</span></div></div></section>';
+'<div class="container hero-stats rv" style="--d:.36s"><div><b class="count" data-to="624" id="heroTasksStat">0</b><span>заданий в стартовом банке</span></div><div><b class="count" data-to="52" id="heroTopicsStat">0</b><span>темы по 4 направлениям</span></div><div><b>24/7</b><span>ИИ-помощник на связи</span></div><div><b class="count" data-to="2">0</b><span>предмета в одном доступе</span></div></div>'+
+'<div class="container rv" style="margin-top:20px"><div class="card" style="padding:18px 22px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between"><div><b style="font-size:1.05rem">Твой маршрут — твои правила</b><p style="margin:6px 0 0;color:var(--mut,#5b6472);max-width:720px;font-size:.94rem">Пройди добровольную диагностику и получи персональные рекомендации или самостоятельно выбери темы, которые хочешь подтянуть. Меняй порядок занятий, пропускай темы и возвращайся к сложным вопросам в любое время.</p></div><button type="button" class="btn btn-soft" data-auth="register">Выбрать темы '+icon('arrowR')+'</button></div></div></section>';
 }
 var HV_MSGS=[
 [['Как решить x² − 5x + 6 = 0?','D = 25 − 24 = 1 → x = (5 ± 1)/2. Корни: <b>3 и 2</b> ✓'],['user','ai']],
@@ -2218,12 +2219,12 @@ return '<section id="cta" class="sec"><div class="container"><div class="cta-pan
 }
 /* ---------- pages ---------- */
 var LEGAL=[
-['offer','Публичная оферта','Оферта на оказание услуг доступа к платформе «без Шпор». Акцептом считается регистрация аккаунта или оплата подписки. Мы предоставляем доступ к цифровым тренажёрам, ИИ-репетитору и аналитике в объёме выбранного тарифа. Услуги оказываются дистанционно. Действующая редакция публикуется на этой странице не позднее чем за 3 дня до вступления в силу.'],
+['offer','Публичная оферта','Сервис «без Шпор» представляет собой программно-информационный сервис, предназначенный для самостоятельной подготовки пользователей к экзаменам ЕГЭ и ОГЭ. Исполнитель — физическое лицо, применяющее налог на профессиональный доход (НПД, ФЗ № 422-ФЗ); без регистрации ИП/ООО и без привлечения наёмных преподавателей (актуальные ФИО, ИНН, email, адрес и дата редакции публикуются из конфигурации исполнителя после заполнения владельцем). Исполнитель предоставляет пользователю доступ к информационным материалам, интерактивным заданиям, инструментам автоматической проверки ответов, статистике использования сервиса, функциям искусственного интеллекта и персонализированным рекомендациям. Формируемый сервисом персональный маршрут подготовки носит исключительно рекомендательный характер. Пользователь вправе самостоятельно изменять последовательность изучения материалов, пропускать отдельные темы, отказываться от рекомендаций и выбирать иные доступные материалы. Пользователь самостоятельно определяет продолжительность, периодичность, содержание и объём своей подготовки. Результаты диагностических, тренировочных и проверочных заданий предоставляются для самостоятельной оценки знаний и формирования рекомендаций. Недостижение рекомендуемых показателей выполнения заданий не ограничивает доступ пользователя к другим материалам, предусмотренным приобретённым тарифом. Сервис не проводит государственную итоговую аттестацию, не присваивает квалификации и не выдаёт документы об образовании или квалификации. Расчётные показатели готовности к экзамену имеют информационный характер. Исполнитель не гарантирует получение определённого количества экзаменационных баллов. Рекомендации и объяснения, сформированные с применением искусственного интеллекта, могут содержать неточности и предназначены для использования в качестве вспомогательного инструмента самостоятельной подготовки. Настоящая оферта не исключает обязательную ответственность исполнителя и не ограничивает установленные законом права потребителей (Закон РФ № 2300-1, ГК РФ).'],
 ['privacy','Политика конфиденциальности','Мы собираем минимум данных: имя, почту, возрастную категорию, учебную статистику и технические cookies. Данные хранятся на серверах в РФ. Для обращений с персональными данными, документами или фото используется российский контур (Yandex Cloud с отключённым логированием запросов x-data-logging-enabled: false) или локальный разбор; в иностранный LLM-API передаётся только обезличенный математический запрос без ФИО, фото, контактов и ID аккаунта. Удалить аккаунт и данные можно по запросу на privacy@bezshpor.ru в течение 30 дней.'],
-['terms','Пользовательское соглашение','Платформа — цифровой образовательный тренажёр, не являющийся образовательной организацией и не выдающий документы об образовании. Ответы ИИ могут содержать неточности: пользователь обязуется перепроверять значимые решения. Запрещены автоматизированные запросы к ИИ вне интерфейса, передача аккаунта третьим лицам и публикация материалов банка заданий.'],
-['subscription','Условия подписки','Подписка PRO продлевается автоматически за 24 часа до конца периода. Стоимость фиксируется на момент оплаты и не меняется задним числом. Отмена доступна в кабинете в один клик: доступ сохраняется до конца оплаченного периода. Лимиты ИИ обновляются ежедневно в 00:00 мск; неиспользованные лимиты не переносятся.'],
-['refund','Условия возврата','Отказаться от договора и подать электронное обращение за возвратом можно в личном кабинете в любой момент — без ограничения по проценту использованных лимитов. Возврат рассчитывается и производится в соответствии со ст. 32 Закона РФ «О защите прав потребителей» и ст. 782 ГК РФ; при технических проблемах по нашей вине возвращается полная сумма. Отключение автопродления и отзыв платёжных реквизитов доступны отдельно в 1 клик.'],
-['consent','Согласия','При регистрации отдельно фиксируются: (1) акцепт договора/оферты (обязательно), (2) согласие на обработку персональных данных по 152-ФЗ (обязательно), (3) для учеников до 14 лет — согласие родителя / законного представителя, выступающего заказчиком и плательщиком, и (4) необязательное согласие на рекламные и маркетинговые сообщения, которое можно не давать или отозвать в любой момент.']];
+['terms','Пользовательское соглашение','«без Шпор» — программно-информационный сервис для самостоятельной подготовки, не являющийся образовательной организацией, не проводящий государственную итоговую аттестацию и не выдающий документы об образовании. Персональный маршрут носит рекомендательный характер; пользователь вправе свободно выбирать темы и пропускать материалы в пределах приобретённого доступа. Ответы ИИ-помощника носят вспомогательный характер и могут содержать неточности: пользователь самостоятельно перепроверяет значимые решения. Запрещены автоматизированные запросы вне интерфейса, передача аккаунта третьим лицам и копирование/публикация материалов банка заданий.'],
+['subscription','Условия доступа и оплаты (НПД)','По умолчанию на первом коммерческом этапе действует разовая оплата выбранного периода доступа (30, 90 или 365 дней либо дополнительный пакет) без автоматического продления. Стоимость доступа фиксируется на момент заказа (tariff_version и terms_version). Если в будущем будет включено автопродление, его можно отключить в личном кабинете в один клик; доступ сохраняется до конца оплаченного периода. Электронная квитанция платёжного провайдера не является чеком НПД: чек формируется отдельно через «Мой налог» или уполномоченного партнёра ФНС с достоверным наименованием услуги («Предоставление доступа к сервису „без Шпор“ на N календарных дней»).'],
+['refund','Условия возврата','Отказаться от договора и подать электронное обращение за возвратом (полным или частичным) можно в личном кабинете в любой момент — без ограничения по проценту использованных лимитов. Возврат рассчитывается и производится в соответствии со ст. 32 Закона РФ «О защите прав потребителей» и ст. 782 ГК РФ; при технических проблемах по нашей вине возвращается полная сумма. Отключение автопродления и отзыв платёжных реквизитов доступны отдельно в 1 клик.'],
+['consent','Согласия','При регистрации отдельно фиксируются: (1) акцепт договора/оферты (обязательно), (2) согласие на обработку персональных данных по 152-ФЗ (обязательно), (3) для учеников до 14 лет — согласие родителя / законного представителя, выступающего заказчиком и плательщиком, и (4) необязательное согласие на рекламные и маркетинговые сообщения, отказ от которого не ограничивает доступ к сервису.']];
 var SAMPLES={
 'math-profile':{t:'Пример разбора ИИ · профиль',q:'Найдите точку минимума функции f(x) = x² − 8x + 3.',steps:['f′(x) = 2x − 8','2x − 8 = 0 → x = 4','Знак f′ меняется с «−» на «+» → это минимум','Ответ: x = 4 · f(4) = −13']},
 'math-base':{t:'Пример разбора ИИ · база',q:'Товар стоил 800 ₽ и подешевел на 15%. Сколько стоит теперь?',steps:['15% от 800 = 800 · 0,15 = 120 ₽','800 − 120 = 680 ₽','Быстрее: 800 · 0,85 = 680 ₽','Ответ: 680 ₽']},
@@ -2293,13 +2294,13 @@ var ROUTES={
  init:function(page){createDashboard($('.dash-root',page))}},
 '/support':{html:function(){return pageHeroHTML('msg','Поддержка','Мы на связи','Отвечаем ежедневно с 9:00 до 21:00 мск, среднее время ответа — 2 часа.','<span class="chip chip-teal">'+icon('clock')+'~2 часа</span>')+'<section class="sec"><div class="container sup-grid"><div class="auth-card card rv" id="pgSup"></div><div class="sup-side">'+[['mail','Почта','support@bezshpor.ru — вопросы по оплате, доступу и технике.'],['users','Кабинет на сайте','Все уведомления, отчёты родителя и обращения работают прямо внутри сайта.'],['book','База ответов','19 подробных ответов в разделе «Вопросы» на главной.']].map(function(c,i){return '<div class="sa-card rv" style="--d:'+(i*0.06)+'s"><i>'+icon(c[0])+'</i><h3>'+c[1]+'</h3><p>'+c[2]+'</p></div>'}).join('')+'<button type="button" class="btn btn-soft btn-block rv" data-sec="faq">'+icon('search')+'Открыть вопросы и ответы</button></div></div></section>'},
  init:function(page){var box=$('#pgSup',page);box.innerHTML=supportHTML();wireSupport(box)}},
-'/legal':{html:function(){return pageHeroHTML('doc','Документы','Правовая информация','Редакция от 15.12.2026 · предварительные документы до официального запуска платформы.','')+'<section class="sec"><div class="container legal-wrap"><div class="legal-tabs rv">'+LEGAL.map(function(l,i){return '<button type="button" class="'+(i===0?'on':'')+'" data-doc="'+i+'">'+l[1]+'</button>'}).join('')+'</div><div class="legal-body card rv" data-legalbody></div><p class="calc-note rv">'+icon('mail')+'Вопросы по документам: <a href="mailto:legal@bezshpor.ru">legal@bezshpor.ru</a></p></div></section>'},
+'/legal':{html:function(){return pageHeroHTML('doc','Документы','Правовая информация','Редакция draft-2026-03.1 · статус исполнителя: физлицо — плательщик НПД (422-ФЗ).','')+'<section class="sec"><div class="container legal-wrap"><div class="legal-tabs rv">'+LEGAL.map(function(l,i){return '<button type="button" class="'+(i===0?'on':'')+'" data-doc="'+i+'">'+l[1]+'</button>'}).join('')+'</div><div class="legal-body card rv" data-legalbody></div><div class="card rv" data-legalop style="margin-top:14px;padding:14px 18px;font-size:.9rem"><b>Реквизиты исполнителя (НПД):</b> загрузка конфигурации…</div><p class="calc-note rv">'+icon('mail')+'Вопросы по документам: <a href="mailto:legal@bezshpor.ru">legal@bezshpor.ru</a></p></div></section>'},
  init:function(page,query){
   function show(i,updateHash){
    var idx=Math.max(0,Math.min(LEGAL.length-1,i));
    var l=LEGAL[idx];
    $$('[data-doc]',page).forEach(function(b,j){b.classList.toggle('on',j===idx)});
-   $('[data-legalbody]',page).innerHTML='<h3>'+l[1]+'</h3><span class="chip">Редакция от 15.12.2026 · тестовый стенд</span><p>'+l[2]+'</p><p>Актуальные утверждённые редакции и реквизиты публикуются здесь до открытия приёма платежей. Вопросы: <a href="mailto:legal@bezshpor.ru">legal@bezshpor.ru</a>.</p>';
+   $('[data-legalbody]',page).innerHTML='<h3>'+l[1]+'</h3><span class="chip">Версия draft-2026-03.1 · тестовый стенд</span><p>'+l[2]+'</p><p>Актуальные утверждённые редакции и реальные реквизиты публикуются здесь до открытия приёма платежей. Вопросы: <a href="mailto:legal@bezshpor.ru">legal@bezshpor.ru</a>.</p>';
    if(updateHash){location.hash='#/legal?doc='+l[0]}
   }
   on(page,'click','[data-doc]',function(e,b){show(parseInt(b.getAttribute('data-doc'),10),true)});
@@ -2307,6 +2308,22 @@ var ROUTES={
   var startIdx=0;
   LEGAL.forEach(function(l,j){if(l[0]===slug)startIdx=j});
   show(startIdx,false);
+  var opBox=$('[data-legalop]',page);
+  if(opBox&&typeof fetch==='function'){
+   fetch('/api/legal/operator').then(function(r){return r.ok?r.json():null}).then(function(d){
+    if(!d){opBox.innerHTML='<b>Реквизиты исполнителя (НПД):</b> конфигурация временно недоступна (реквизиты не выдумываются).';return}
+    var miss='не заполнено владельцем';
+    opBox.innerHTML='<b>Сведения об исполнителе (НПД, 422-ФЗ)</b><div style="margin-top:6px;line-height:1.55">'+
+     '<div><b>ФИО:</b> '+(d.executor_fio?esc(d.executor_fio):'<em>'+miss+'</em>')+'</div>'+
+     '<div><b>ИНН:</b> '+(d.executor_inn?esc(d.executor_inn):'<em>'+miss+'</em>')+'</div>'+
+     '<div><b>Статус:</b> '+esc(d.executor_status||'Физическое лицо — плательщик НПД')+'</div>'+
+     '<div><b>Email для обращений:</b> '+(d.contact_email?esc(d.contact_email):'<em>'+miss+'</em>')+'</div>'+
+     '<div><b>Адрес для обращений:</b> '+(d.postal_address?esc(d.postal_address):'<em>'+miss+'</em>')+'</div>'+
+     '<div><b>Дата редакции:</b> '+(d.docs_date?esc(d.docs_date):'<em>'+miss+'</em>')+' · <b>Версия:</b> <code>'+esc(d.docs_version||'draft-2026-03.1')+'</code></div>'+
+     '<div><b>Автопродление:</b> '+(d.auto_renew_enabled?'Включено (отключается в ЛК)':'Отключено (разовая оплата периода)')+'</div>'+
+    '</div>';
+   }).catch(function(){opBox.innerHTML='<b>Реквизиты исполнителя (НПД):</b> не заполнено владельцем.'});
+  }
  }}
 };
 DIRS.forEach(function(d){

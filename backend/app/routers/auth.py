@@ -162,9 +162,13 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
         consent_parent=payload.consent_parent,
         age_category=payload.age_category,
         offer_accepted=True if payload.offer_accepted is None else bool(payload.offer_accepted),
-        offer_version=payload.offer_version or "draft-2026-03",
+        offer_version=payload.offer_version or settings.LEGAL_DOCS_VERSION,
+        docs_accepted_version=payload.offer_version or settings.LEGAL_DOCS_VERSION,
         consent_marketing=bool(payload.consent_marketing),
         consent_recorded_at=now,
+        email_verified=False,
+        parent_confirmed_at=now if payload.consent_parent else None,
+        parent_stats_enabled=True,
         referral_code=_unique_code(db, User.referral_code, "BS"),
         referred_by_id=referred_by_id,
         invite_code=_unique_code(db, User.invite_code, "INV"),
@@ -265,6 +269,10 @@ def update_profile(
         user.exam_date = new_date
     if payload.consent_parent is not None:
         user.consent_parent = payload.consent_parent
+        if payload.consent_parent and user.parent_confirmed_at is None:
+            user.parent_confirmed_at = utcnow()
+    if payload.parent_stats_enabled is not None:
+        user.parent_stats_enabled = bool(payload.parent_stats_enabled)
     db.commit()
     db.refresh(user)
     return {"user": _serialize_user(user)}

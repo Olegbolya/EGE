@@ -265,6 +265,8 @@ const state = {
   adminOverview: null,
   adminFunnel: null,
   adminInventory: null,
+  adminNpdFinance: null,
+  routeWhyOpen: {},
   adminFamilies: [],
   adminSelectedFamily: null,
   adminFamilyDetail: null,
@@ -2276,7 +2278,7 @@ async function loadCurrentTabData() {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
     } else if (t === 'admin') {
-      const [ov, ts, ls, topicsRes, fnRes, invRes, issRes, famRes] = await Promise.all([
+      const [ov, ts, ls, topicsRes, fnRes, invRes, issRes, famRes, npdRes] = await Promise.all([
         api('/api/admin/overview').catch(() => null),
         api('/api/admin/tasks').catch(() => api('/api/tasks').catch(() => [])),
         api('/api/admin/leads').catch(() => []),
@@ -2284,11 +2286,13 @@ async function loadCurrentTabData() {
         api('/api/admin/funnel').catch(() => null),
         api('/api/admin/inventory').catch(() => null),
         api('/api/admin/issues').catch(() => []),
-        api('/api/admin/families').catch(() => null)
+        api('/api/admin/families').catch(() => null),
+        api('/api/admin/finance/npd-summary').catch(() => null)
       ]);
       state.adminOverview = ov;
       state.adminFunnel = fnRes;
       state.adminInventory = invRes;
+      state.adminNpdFinance = npdRes;
       state.adminFamilies = Array.isArray(famRes?.families) ? famRes.families : [];
       state.adminIssues = Array.isArray(issRes) ? issRes : [];
       state.adminTasks = Array.isArray(ts) ? ts : (ts?.items || ts?.tasks || []);
@@ -3171,18 +3175,21 @@ function renderLecturesTab() {
             const isCur = !isDone && !firstUndoneSeen;
             if (isCur) firstUndoneSeen = true;
             const gain = 3 + ((ti + 1) % 4);
+            const tState = t.topic_state || (isDone ? 'good' : isCur ? 'recommended' : 'not_started');
+            const tStateLbl = t.topic_state_label || (isDone ? 'Хороший результат' : isCur ? 'Рекомендуемая' : 'Не изучалась');
+            const paidLocked = t.accessible_by_tariff === false;
             return `
             <div class="skill-node ${isDone ? 'done' : isCur ? 'active' : ''}">
               <div class="skill-node-top">
-                <span class="xs" style="font-weight:800">${isDone ? '✅ Закрыта' : isCur ? '🔵 Цель сейчас' : '⭐ Далее'}</span>
-                <span class="skill-gain">+${gain} б.</span>
+                <span class="xs" style="font-weight:800">${esc(tStateLbl)}</span>
+                <span class="skill-gain">${paidLocked ? 'По тарифу' : `+${gain} б.`}</span>
               </div>
               <b class="small" style="line-height:1.3">${esc(t.title)}</b>
               <div class="xs muted">${esc(examTypeLabel(t.exam_type))} · ${esc(subjLabel(t.subject))}${t.kim_number ? ` · КИМ №${esc(t.kim_number)}` : ''}</div>
               <div class="prog-bar ${inf ? 'inf' : ''}" style="margin:2px 0"><i style="width:${pct}%"></i></div>
               <div style="display:flex;gap:6px;margin-top:4px">
-                <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-sm" style="flex:1;padding:6px 10px" data-open-topic="${esc(tid)}">${ICONS.play} Лекция</button>
-                <button type="button" class="btn btn-ghost btn-sm" style="padding:6px 10px" data-start-test="${esc(tid)}">Тест</button>
+                <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-sm" style="flex:1;padding:6px 10px" data-open-topic="${esc(tid)}">${ICONS.play} ${paidLocked ? 'Тариф' : 'Лекция'}</button>
+                <button type="button" class="btn btn-ghost btn-sm" style="padding:6px 10px" data-start-test="${esc(tid)}">Проверка</button>
               </div>
             </div>`;
           }).join('')}
@@ -3533,9 +3540,17 @@ function renderLecturePlayerView() {
       <button type="button" class="btn btn-ghost btn-sm" data-back-topics>${ICONS.arrowL} Ко всем темам</button>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(topic.subject))} · ${esc(examTypeLabel(topic.exam_type))}</span>
-        <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Завершить (+5)</button>
-        <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9)</button>
+        <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Отметить (+5)</button>
+        <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Проверить знания</button>
       </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" aria-label="Формат изучения темы">
+      <button type="button" class="btn btn-soft btn-sm" data-select-seg="0">Изучить подробно</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-select-seg="${Math.min(1, Math.max(0, segs.length - 1))}">Краткое объяснение</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-select-seg="${Math.min(segs.length - 1, Math.max(0, Math.floor(segs.length / 2)))}">Посмотреть примеры</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-lec-scroll-practice>Сразу к практике</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-start-practice-test="${esc(topic.id)}">Проверить свои знания</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-open-qa>Задать вопрос ИИ</button>
     </div>
 
     ${state.lectureResumeIdx !== null && state.lectureResumeIdx > 0 && state.activeSegmentIdx === 0 ? `
@@ -4219,26 +4234,36 @@ function renderControlTestView() {
     const passed = res.passed ?? score >= (test.passThreshold || 70);
     const items = res.items || res.results || [];
     const correctN = res.correct_count ?? res.correct ?? 0;
+    const statusLabel = res.result_status_label || (score >= 90 ? 'Отличный результат' : score >= 70 ? 'Уверенное владение' : score >= 50 ? 'Хороший результат' : score >= 25 ? 'Рекомендуем повторить' : 'Начальный результат');
+    const recText = res.recommendation_text || res.mascot_summary || (passed ? 'Уверенный уровень владения темой!' : `Ты правильно решил ${correctN} из ${res.total ?? test.tasks.length} заданий. Для уверенного владения темой попробуй достичь результата 70% и выше.`);
     return `
     <div class="player-shell">
       <div class="player-head">
-        <button type="button" class="btn btn-ghost btn-sm" data-exit-test>${ICONS.arrowL} Вернуться к лекции</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-exit-test>${ICONS.arrowL} Вернуться к теме</button>
         <button type="button" class="btn btn-primary btn-sm" data-tab="today">На главную →</button>
       </div>
-      <div class="test-result-hero ${passed ? 'pass' : 'fail'}">
-        ${mascotSVG(mascotKind, passed ? 'happy' : 'strict', 80)}
+      <div class="test-result-hero ${passed ? 'pass' : ''}">
+        ${mascotSVG(mascotKind, passed ? 'happy' : 'thinking', 80)}
         <div style="flex:1;min-width:220px">
-          <span class="chip ${passed ? 'chip-teal' : 'chip-coral'}">${passed ? 'Зачёт сдан!' : 'Нужно доработать'}</span>
+          <span class="chip ${score >= 70 ? 'chip-teal' : score >= 50 ? 'chip-blue' : 'chip-amber'}">${esc(statusLabel)}</span>
           <h2 style="font-family:var(--fd);font-size:1.5rem;margin:8px 0">${Math.round(score)}% (${correctN}/${res.total ?? test.tasks.length})</h2>
-          <p style="font-weight:700">${esc(res.mascot_summary || res.comment || (passed ? 'Отличная работа! Тема закреплена.' : 'Разберём ошибки ниже и попробуем ещё раз.'))}</p>
+          <p style="font-weight:600">${esc(recText)}</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
-            ${res.next_review_days ? `<span class="chip chip-blue">Следующее повторение через ${res.next_review_days} дн.</span>` : ''}
+            <span class="chip chip-blue">Доступ ко всем темам тарифа открыт</span>
+            ${res.next_review_days ? `<span class="chip chip-teal">Рекомендуем повторить через ${res.next_review_days} дн.</span>` : ''}
             ${res.bonus_awarded ? `<span class="chip chip-lime">+${res.bonus_awarded} бонусных баллов</span>` : ''}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button type="button" class="btn btn-soft btn-sm" data-scroll-test-breakdown>Разобрать ошибки</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-open-topic="${esc(test.topicId)}">Повторить сложные моменты</button>
+            <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(test.topicId)}">Попробовать ещё раз</button>
+            <button type="button" class="btn btn-lime btn-sm" data-request-next-topic="${esc(test.topicId)}">Продолжить маршрут</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-tab="lectures">Выбрать другую тему</button>
           </div>
         </div>
       </div>
 
-      <section class="card">
+      <section class="card" id="test-breakdown-section">
         <h3 class="card-title" style="margin-bottom:12px">Разбор ответов</h3>
         <div class="test-breakdown">
           ${items.map((it, i) => `
@@ -4250,8 +4275,6 @@ function renderControlTestView() {
             </div>
           `).join('')}
         </div>
-        ${!passed ? `<button type="button" class="btn btn-primary" style="margin-top:14px" data-start-test="${esc(test.topicId)}">Пройти контрольную снова</button>` : ''}
-        <button type="button" class="btn btn-soft" style="margin-top:14px;margin-left:8px" data-request-next-topic="${esc(test.topicId)}">Перейти к следующей теме маршрута →</button>
       </section>
     </div>`;
   }
@@ -5223,13 +5246,24 @@ function renderProfileTab() {
 
     <section class="card">
       <h3 class="card-title" style="margin-bottom:10px">Привязка родителя</h3>
-      <p class="small muted" style="margin-bottom:14px">Передай этот код родителю, чтобы он видел твой прогресс, прогноз баллов и еженедельные отчёты. Переписка с ИИ-репетитором остаётся приватной.</p>
+      <p class="small muted" style="margin-bottom:14px">Передай этот код родителю, чтобы он видел твой прогресс, прогноз баллов и еженедельные отчёты. Переписка с ИИ-помощником остаётся приватной.</p>
       ${inviteCode ? `
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border:1.5px dashed var(--blue);border-radius:13px;padding:12px 14px">
           <code style="font-size:1.1rem;font-weight:800;color:var(--blue)">${esc(inviteCode)}</code>
           <button type="button" class="btn btn-soft btn-sm" data-copy="${esc(inviteCode)}">${ICONS.copy} Скопировать</button>
         </div>
       ` : `<p class="small muted">Код приглашения генерируется сервером в профиле ученика.</p>`}
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+        <label class="check-line">
+          <input type="checkbox" data-toggle-parent-stats ${u.parent_stats_enabled !== false ? 'checked' : ''}>
+          <span>Показывать привязанному родителю подробную статистику (можно выключить в любой момент).</span>
+        </label>
+        <div class="xs muted">
+          Почта: <b>${esc(u.email || '—')}</b> (${u.email_verified ? 'подтверждена ✓' : 'не подтверждена'}) ·
+          Версия документов: <code>${esc(u.docs_accepted_version || u.offer_version || 'draft-2026-03.1')}</code> ·
+          Возрастная категория: <code>${esc(u.age_category || 'adult_18_plus')}</code>
+        </div>
+      </div>
     </section>
 
     <section class="card" style="grid-column:1/-1">
@@ -5299,6 +5333,9 @@ function renderParentTab() {
           </div>
         </div>
         <div class="kpi-grid" style="grid-template-columns:1fr 1fr;margin-bottom:12px">
+          ${c.stats_enabled === false ? `
+            <div class="notice notice-info" style="grid-column:1/-1;margin:0"><span>${esc(c.stats_hidden_notice || 'Ученик ограничил показ подробной статистики.')}</span></div>
+          ` : `
           <div class="kpi" style="box-shadow:none;background:var(--bg)">
             <span class="kpi-label">Математика</span>
             <span class="kpi-val blue">${c.stats?.predicted_scores?.math ?? 0}</span>
@@ -5306,7 +5343,7 @@ function renderParentTab() {
           <div class="kpi" style="box-shadow:none;background:var(--bg)">
             <span class="kpi-label">Информатика</span>
             <span class="kpi-val violet">${c.stats?.predicted_scores?.inf ?? 0}</span>
-          </div>
+          </div>`}
         </div>
         ${weak.length ? `
           <div style="margin-bottom:12px">
@@ -5569,6 +5606,92 @@ function renderAdminFamiliesPanel() {
   </section>`;
 }
 
+function renderAdminNpdFinancePanel() {
+  const f = state.adminNpdFinance;
+  if (!f) return '';
+  const fmtRub = (n) => `${Number(n || 0).toLocaleString('ru-RU')} ₽`;
+  const warnings = f.limit_warnings || [];
+  const ext = f.external_incomes || [];
+  const recs = f.recent_receipts || [];
+  const nowYr = new Date().getFullYear();
+  const nowMo = new Date().getMonth() + 1;
+
+  return `
+  <section class="card" style="margin-bottom:16px" id="admin-npd-finance-section">
+    <div class="card-head">
+      <h3 class="card-title">💳 Финансы → Самозанятость (НПД, 422-ФЗ)</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <span class="chip ${f.payments_paused_npd ? 'chip-coral' : 'chip-teal'}">${f.payments_paused_npd ? 'Новые оплаты приостановлены' : 'Приём оплат открыт (демо)'}</span>
+        <span class="chip chip-blue">Автопродление: ${f.auto_renew_enabled ? 'вкл' : 'выкл (разовая оплата)'}</span>
+        <button type="button" class="btn ${f.payments_paused_npd ? 'btn-lime' : 'btn-danger'} btn-sm" data-npd-pause="${f.payments_paused_npd ? 'off' : 'on'}">
+          ${f.payments_paused_npd ? 'Возобновить новые оплаты' : 'Приостановить новые оплаты'}
+        </button>
+      </div>
+    </div>
+
+    ${warnings.length ? `
+      <div class="notice notice-warn" style="margin-bottom:12px;display:flex;flex-direction:column;gap:4px">
+        ${warnings.map((w) => `<span>⚠️ <b>${w.threshold_pct}%:</b> ${esc(w.message)}</span>`).join('')}
+      </div>
+    ` : ''}
+
+    <div class="kpi-grid" style="margin-bottom:10px">
+      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Доход за месяц</span><b class="kpi-val">${fmtRub(f.current_month_income_rub)}</b></div>
+      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Доход за год (всего)</span><b class="kpi-val blue">${fmtRub(f.calendar_year_income_rub)}</b><span class="xs muted">Платформа: ${fmtRub(f.platform_year_income_rub)} · Другое: ${fmtRub(f.external_year_income_rub)}</span></div>
+      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Возвраты</span><b class="kpi-val coral">${fmtRub(f.refunds_total_rub)}</b></div>
+      <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Остаток лимита НПД (${f.limit_used_pct}%)</span><b class="kpi-val teal">${fmtRub(f.remaining_limit_rub)}</b><span class="xs muted">из ${fmtRub(f.npd_annual_limit_rub)}</span></div>
+    </div>
+    <div class="xs muted" style="margin-bottom:12px">
+      Платежей: <b>${f.payments_count}</b> · Чеков сформировано: <b>${f.receipts_issued_count}</b> · Оплат без подтверждённого чека: <b>${f.payments_without_receipt_count}</b> · Ошибок чеков: <b>${f.receipt_errors_count}</b>
+    </div>
+
+    <div class="grid-2">
+      <form id="npd-external-income-form" style="padding:12px;background:var(--bg);border-radius:10px">
+        <div class="xs" style="font-weight:800;margin-bottom:8px">Добавить доход НПД от другой деятельности</div>
+        <div class="field-row-3">
+          <div class="field"><label>Год</label><input name="year" type="number" value="${f.year || nowYr}" min="2019" max="2100" required></div>
+          <div class="field"><label>Месяц</label><input name="month" type="number" value="${f.month || nowMo}" min="1" max="12" required></div>
+          <div class="field"><label>Сумма (₽)</label><input name="amount_rub" type="number" min="1" required placeholder="50000"></div>
+        </div>
+        <div class="field"><label>Комментарий</label><input name="description" type="text" placeholder="Сторонняя деятельность на НПД"></div>
+        <button type="submit" class="btn btn-primary btn-sm">Учесть доход</button>
+      </form>
+      <div style="padding:12px;background:var(--bg);border-radius:10px;max-height:220px;overflow:auto">
+        <div class="xs" style="font-weight:800;margin-bottom:6px">Внешние доходы (${ext.length})</div>
+        ${ext.length ? ext.map((e) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)" class="xs">
+            <span>${e.year}-${String(e.month).padStart(2, '0')} · <b>${fmtRub(e.amount_rub)}</b> · ${esc(e.description)}</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-npd-ext-del="${e.id}">✕</button>
+          </div>
+        `).join('') : '<div class="xs muted">Пока нет записей от другой деятельности.</div>'}
+      </div>
+    </div>
+
+    ${recs.length ? `
+      <details style="margin-top:12px">
+        <summary class="small" style="cursor:pointer;font-weight:700">Журнал событий чеков НПД (${recs.length})</summary>
+        <div class="table-wrap" style="margin-top:8px">
+          <table class="tbl">
+            <thead><tr><th>Заказ</th><th>Услуга</th><th>Сумма</th><th>Возврат</th><th>Статус</th><th></th></tr></thead>
+            <tbody>
+              ${recs.slice(0, 20).map((r) => `
+                <tr>
+                  <td class="mono xs">#${r.order_id}</td>
+                  <td class="xs">${esc(r.service_name)}</td>
+                  <td class="xs"><b>${fmtRub(r.amount_rub)}</b></td>
+                  <td class="xs">${r.refund_amount_rub ? fmtRub(r.refund_amount_rub) : '—'}</td>
+                  <td><span class="chip xs ${r.status === 'issued' ? 'chip-teal' : r.status === 'error' ? 'chip-coral' : 'chip-amber'}">${esc(r.status)}</span></td>
+                  <td>${r.status === 'pending_manual_or_partner' ? `<button type="button" class="btn btn-soft btn-sm" data-npd-receipt-issue="${r.id}">Отметить выданным</button>` : ''}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    ` : ''}
+  </section>`;
+}
+
 function renderAdminTab() {
   const ov = state.adminOverview || {};
   const tasks = state.adminTasks || [];
@@ -5612,6 +5735,8 @@ function renderAdminTab() {
       <div class="xs muted">Права: ${Object.entries(state.adminInventory.by_rights_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Предметн.: ${Object.entries(state.adminInventory.by_subject_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Ред.: ${Object.entries(state.adminInventory.by_editorial_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Аудио: ${Object.entries(state.adminInventory.by_audio_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')}</div>
     </section>
   ` : ''}
+
+  ${renderAdminNpdFinancePanel()}
 
   ${renderAdminFamiliesPanel()}
 
@@ -5739,14 +5864,34 @@ function renderAdminTab() {
 
 function renderPersonalRouteCard(route, opts = {}) {
   if (!route) return '';
-  if (!route.enabled) {
-    return `
-    <section class="card route-card disabled" style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <div>
-        <b>🧭 Рекомендации маршрута отключены</b>
-        <div class="xs muted">Вы занимаетесь в свободном режиме. Можно вернуть персональный план в любой момент.</div>
+  const rMode = route.mode || (route.enabled ? 'personal' : 'free');
+  const deferred = route.deferred_topics || [];
+  const modeBar = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div class="seg-filter" role="group" aria-label="Режим подготовки">
+        <button type="button" class="${rMode === 'personal' && route.enabled ? 'on' : ''}" data-route-mode="personal">Персональный маршрут</button>
+        <button type="button" class="${rMode === 'free' || !route.enabled ? 'on' : ''}" data-route-mode="free">Свободная подготовка</button>
+        <button type="button" class="${rMode === 'custom' && route.enabled ? 'on' : ''}" data-route-mode="custom">Собственный маршрут</button>
       </div>
-      <button type="button" class="btn btn-primary btn-sm" data-route-toggle="on">Включить рекомендации</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-soft btn-sm" data-tab="lectures">Открыть все темы</button>
+        ${route.enabled && rMode !== 'free'
+          ? `<button type="button" class="btn btn-ghost btn-sm" data-route-toggle="off">Отключить рекомендации</button>`
+          : `<button type="button" class="btn btn-primary btn-sm" data-route-toggle="on">Восстановить рекомендации</button>`}
+      </div>
+    </div>`;
+
+  if (!route.enabled || rMode === 'free') {
+    return `
+    <section class="card route-card disabled" style="margin-bottom:18px" id="personal-route-card">
+      ${modeBar}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <b>🧭 Свободная подготовка — рекомендации отключены</b>
+          <div class="xs muted">Вы самостоятельно выбираете любые доступные темы, задания и порядок работы. Весь прогресс полностью сохранён.</div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-route-mode="personal">Вернуть персональный маршрут</button>
+      </div>
     </section>`;
   }
 
@@ -5758,6 +5903,7 @@ function renderPersonalRouteCard(route, opts = {}) {
 
   return `
   <section class="route-blocks-section" id="personal-route-card">
+    ${modeBar}
     ${state.routeEditOpen ? `
       <div class="route-editor">
         <div class="route-editor-grid">
@@ -5863,10 +6009,17 @@ function renderPersonalRouteCard(route, opts = {}) {
               ${esc(st.cta_label || 'Начать')} →
             </button>
             <div class="pbc-sec-acts">
+              <button type="button" class="pbc-link" data-route-why-toggle="${esc(st.id)}" title="Почему эта тема?">Почему эта тема?</button>
+              <button type="button" class="pbc-link" data-route-defer="${esc(st.topic_id)}" title="Вернуться позже">Вернуться позже</button>
               <button type="button" class="pbc-link" data-route-swap-open="${esc(st.id)}" title="Выбрать другую тему">Другая тема</button>
               <button type="button" class="pbc-link" data-route-skip="${esc(st.topic_id)}" title="Пропустить эту тему">Пропустить</button>
             </div>
           </div>
+          ${state.routeWhyOpen?.[st.id] ? `
+            <div class="hint-box" style="margin-top:8px;font-size:.82rem">
+              <b>Почему рекомендуем:</b> ${esc(st.why_recommended || 'Рекомендация строится по выбранному предмету и активности. Вы всегда можете выбрать любую другую тему.')}
+            </div>
+          ` : ''}
 
           ${state.routeSwapStepId === st.id ? `
             <form class="route-swap-form" data-route-swap-form="${esc(st.id)}">
@@ -6021,8 +6174,8 @@ function renderOnboardingModal() {
       </div>
 
       ${step === 1 ? `
-        <h3 id="ob-title" style="font-family:var(--fd);font-size:1.2rem;margin:10px 0 6px">Привет! Настроим твой маршрут за 40 секунд</h3>
-        <p class="small muted" style="margin-bottom:14px">Выбери экзамен и предметы — ИИ-репетиторы соберут персональный план с первого дня.</p>
+        <h3 id="ob-title" style="font-family:var(--fd);font-size:1.2rem;margin:10px 0 6px">Давай определим, с чего тебе лучше начать.</h3>
+        <p class="small muted" style="margin-bottom:10px">Пройди небольшую диагностику, чтобы мы смогли подобрать подходящие темы и задания. Это займёт несколько минут. Ты также можешь самостоятельно выбрать интересующие темы.</p>
         <div class="xs" style="font-weight:800;margin-bottom:6px">Формат экзамена</div>
         <div class="ob-choice-grid" style="margin-bottom:14px">
           <button type="button" class="ob-choice ${state.obExamType === 'ege' ? 'on' : ''}" data-ob-exam="ege">
@@ -6045,9 +6198,12 @@ function renderOnboardingModal() {
             <span class="xs muted">Бобёр Байт</span>
           </button>
         </div>
-        <div class="tm-actions" style="margin-top:18px;justify-content:space-between">
+        <div class="tm-actions" style="margin-top:18px;justify-content:space-between;flex-wrap:wrap;gap:8px">
           <button type="button" class="btn btn-ghost" data-ob-close>Пропустить</button>
-          <button type="button" class="btn btn-primary" data-ob-step="2">Далее →</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-soft" data-ob-pick-topics>Выбрать темы самостоятельно</button>
+            <button type="button" class="btn btn-primary" data-ob-to-diag ${state.obLoading ? 'disabled' : ''}>Пройти диагностику</button>
+          </div>
         </div>
       ` : step === 2 ? `
         <h3 id="ob-title" style="font-family:var(--fd);font-size:1.18rem;margin:10px 0 6px">Твоя цель и комфортный темп</h3>
@@ -7994,6 +8150,105 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (target.closest('[data-ob-pick-topics]')) {
+    state.onboardingOpen = false;
+    state.onboardingDismissed = true;
+    await api('/api/route/preferences', { method: 'PATCH', body: { onboarding_done: true, mode: 'free', enabled: false } }).catch(() => {});
+    state.tab = 'lectures';
+    await loadCurrentTabData();
+    return;
+  }
+  if (target.closest('[data-lec-scroll-practice]')) {
+    const el = document.querySelector('.practice-list') || document.querySelector('#lecture-note-form');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  if (target.closest('[data-scroll-test-breakdown]')) {
+    const el = document.getElementById('test-breakdown-section');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  const routeModeBtn = target.closest('[data-route-mode]');
+  if (routeModeBtn) {
+    const mode = routeModeBtn.getAttribute('data-route-mode');
+    try {
+      const res = await api('/api/route/preferences', {
+        method: 'PATCH',
+        body: { mode, enabled: mode !== 'free' }
+      });
+      if (state.dashboard && res.personal_route) state.dashboard.personal_route = res.personal_route;
+      if (res.user) state.user = res.user;
+      toast(mode === 'free' ? 'Включён режим свободной подготовки' : mode === 'custom' ? 'Включён собственный маршрут' : 'Включён персональный рекомендуемый маршрут', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось сменить режим маршрута', 'error');
+    }
+    return;
+  }
+  const routeWhyBtn = target.closest('[data-route-why-toggle]');
+  if (routeWhyBtn) {
+    const sid = routeWhyBtn.getAttribute('data-route-why-toggle');
+    state.routeWhyOpen = Object.assign({}, state.routeWhyOpen || {});
+    state.routeWhyOpen[sid] = !state.routeWhyOpen[sid];
+    render();
+    return;
+  }
+  const routeDeferBtn = target.closest('[data-route-defer]');
+  if (routeDeferBtn) {
+    const tid = routeDeferBtn.getAttribute('data-route-defer');
+    try {
+      const res = await api('/api/route/defer', { method: 'POST', body: { topic_id: tid, defer: true } });
+      if (state.dashboard && res.personal_route) state.dashboard.personal_route = res.personal_route;
+      toast('Тема отложена — она остаётся доступной в любое время', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось отложить тему', 'error');
+    }
+    return;
+  }
+  const npdPauseBtn = target.closest('[data-npd-pause]');
+  if (npdPauseBtn) {
+    const paused = npdPauseBtn.getAttribute('data-npd-pause') === 'on';
+    try {
+      const res = await api('/api/admin/finance/npd-pause', { method: 'POST', body: { paused } });
+      state.adminNpdFinance = res.summary;
+      toast(paused ? 'Новые оплаты приостановлены (существующий доступ сохранён)' : 'Приём новых оплат возобновлён', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Ошибка обновления режима оплат', 'error');
+    }
+    return;
+  }
+  const npdExtDel = target.closest('[data-npd-ext-del]');
+  if (npdExtDel) {
+    const iid = npdExtDel.getAttribute('data-npd-ext-del');
+    try {
+      const res = await api(`/api/admin/finance/external-income/${encodeURIComponent(iid)}`, { method: 'DELETE' });
+      state.adminNpdFinance = res.summary;
+      toast('Запись внешнего дохода удалена', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Ошибка удаления записи', 'error');
+    }
+    return;
+  }
+  const npdRecIssue = target.closest('[data-npd-receipt-issue]');
+  if (npdRecIssue) {
+    const rid = npdRecIssue.getAttribute('data-npd-receipt-issue');
+    try {
+      await api(`/api/admin/finance/receipts/${encodeURIComponent(rid)}/status`, {
+        method: 'POST',
+        body: { status: 'issued', receipt_number: `MY-NALOG-${Date.now().toString().slice(-6)}` }
+      });
+      state.adminNpdFinance = await api('/api/admin/finance/npd-summary');
+      toast('Статус чека НПД обновлён', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Ошибка обновления чека', 'error');
+    }
+    return;
+  }
+
   // Admin batch generator family inspection
   const inspFam = target.closest('[data-inspect-family]');
   if (inspFam) {
@@ -8219,6 +8474,16 @@ document.addEventListener('input', (e) => {
 // Admin toggles, auth/profile/billing/bank dynamic selects
 document.addEventListener('change', async (e) => {
   const t = e.target;
+  if (t.matches('[data-toggle-parent-stats]')) {
+    try {
+      const res = await api('/api/profile', { method: 'PATCH', body: { parent_stats_enabled: Boolean(t.checked) } });
+      if (res.user) state.user = res.user;
+      toast(t.checked ? 'Показ подробной статистики родителю включён' : 'Подробная статистика скрыта от родителя', 'info');
+    } catch (err) {
+      toast(err.message || 'Не удалось обновить настройку приватности', 'error');
+    }
+    return;
+  }
   if (t.matches('[data-reg-age-cat]')) {
     state.authAgeCategory = String(t.value || 'adult_18_plus');
     render();
@@ -8734,6 +8999,28 @@ document.addEventListener('submit', async (e) => {
       render();
     } catch (err) {
       toast(err.message || 'Не удалось отправить замечание', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'npd-external-income-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      const res = await api('/api/admin/finance/external-income', {
+        method: 'POST',
+        body: {
+          year: Number(fd.get('year')),
+          month: Number(fd.get('month')),
+          amount_rub: Number(fd.get('amount_rub')),
+          description: String(fd.get('description') || 'Доход от иной деятельности на НПД').trim()
+        }
+      });
+      state.adminNpdFinance = res.summary;
+      toast('Внешний доход НПД учтён', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось добавить внешний доход', 'error');
     }
     return;
   }

@@ -78,6 +78,7 @@ DEFAULT_PREVIEW_CHANNELS: list[str] = [
 
 VALID_LEGAL_BASES: frozenset[str] = frozenset({
     "self_created",
+    "editorial_rework",
     "employee_work",
     "commissioned_work",
     "licensed_content",
@@ -90,6 +91,7 @@ VALID_LEGAL_BASES: frozenset[str] = frozenset({
 
 _LEGAL_BASIS_ALIAS_MAP: dict[str, str] = {
     "self_created": "self_created",
+    "editorial_rework": "editorial_rework",
     "employee_work": "employee_work",
     "staff": "employee_work",
     "commissioned_work": "commissioned_work",
@@ -219,6 +221,23 @@ def validate_rights_basis_fields(
             return (
                 False,
                 f"Для основания self_created (без договора с самим собой) необходимо заполнить: {', '.join(missing)}.",
+                norm_type,
+            )
+        return True, "ok", norm_type
+    if norm_type == "editorial_rework":
+        missing = [
+            label for label, val in (
+                ("human_contribution", human_contribution),
+                ("evidence_ref", evidence_ref),
+                ("review_date", review_date),
+                ("reviewer_id", reviewer_id),
+            )
+            if not _is_nonempty_evidence(val)
+        ]
+        if missing:
+            return (
+                False,
+                f"Для основания editorial_rework (собственная редакционная переработка) необходимо заполнить: {', '.join(missing)}.",
                 norm_type,
             )
         return True, "ok", norm_type

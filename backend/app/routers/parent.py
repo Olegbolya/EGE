@@ -377,7 +377,8 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
         milestones.sort(key=lambda x: x["date"] or "", reverse=True)
         recent_milestones = milestones[:5]
 
-        # NOTE: AI chat history is intentionally NOT included for student privacy
+        # Respect student's parent_stats_enabled privacy control (never expose AI chat history)
+        stats_enabled = bool(getattr(child, "parent_stats_enabled", True))
         result.append({
             "id": child.id,
             "name": child.name,
@@ -388,33 +389,45 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
             "target_score": child.target_score,
             "access_basis": "По коду-приглашению ученика",
             "linked_at": lnk.created_at.isoformat() if lnk.created_at else None,
+            "stats_enabled": stats_enabled,
+            "stats_hidden_notice": None if stats_enabled else "Ученик ограничил показ подробной статистики.",
             "stats": {
-                "solved_total": summary["solved_total"],
-                "accuracy_pct": summary["accuracy_pct"],
-                "tests_passed": summary["tests_passed"],
-                "streak_days": summary["streak_days"],
-                "predicted_scores": summary["predicted_scores"],
+                "solved_total": summary["solved_total"] if stats_enabled else 0,
+                "accuracy_pct": summary["accuracy_pct"] if stats_enabled else 0,
+                "tests_passed": summary["tests_passed"] if stats_enabled else 0,
+                "streak_days": summary["streak_days"] if stats_enabled else 0,
+                "predicted_scores": summary["predicted_scores"] if stats_enabled else {"math": 0, "inf": 0},
             },
-            "weak_topics": summary["weak_topics"],
-            "topics_progress": summary["topics_progress"],
+            "weak_topics": summary["weak_topics"] if stats_enabled else [],
+            "topics_progress": summary["topics_progress"] if stats_enabled else [],
             "subscription": _serialize_subscription(sub),
-            "mock_exams": mock_exams_list,
-            "weekly_dynamics": weekly_dynamics,
-            "activity_heatmap": activity_heatmap,
-            "pace_status": pace_status,
-            "recent_milestones": recent_milestones,
-            "weekly_report": {
-                "attempts": weekly_attempts,
-                "correct": weekly_correct,
-                "accuracy_pct": round(weekly_correct / weekly_attempts * 100) if weekly_attempts else 0,
-                "tests_taken": weekly_tests,
-                "summary_text": (
-                    f"За последние 7 дней: {weekly_attempts} {_ru_plural(weekly_attempts, 'тренировочная попытка', 'тренировочные попытки', 'тренировочных попыток')} "
-                    f"({weekly_correct} {_ru_plural(weekly_correct, 'верная', 'верные', 'верных')}), "
-                    f"{weekly_tests} {_ru_plural(weekly_tests, 'оценённая контрольная', 'оценённые контрольные', 'оценённых контрольных')}. "
-                    f"Приоритет: {summary['weak_topics'][0]['title'] if summary['weak_topics'] else 'закрепление пройденного'}."
-                ),
-            },
+            "mock_exams": mock_exams_list if stats_enabled else [],
+            "weekly_dynamics": weekly_dynamics if stats_enabled else [],
+            "activity_heatmap": activity_heatmap if stats_enabled else [],
+            "pace_status": pace_status if stats_enabled else None,
+            "recent_milestones": recent_milestones if stats_enabled else [],
+            "weekly_report": (
+                {
+                    "attempts": weekly_attempts,
+                    "correct": weekly_correct,
+                    "accuracy_pct": round(weekly_correct / weekly_attempts * 100) if weekly_attempts else 0,
+                    "tests_taken": weekly_tests,
+                    "summary_text": (
+                        f"За последние 7 дней: {weekly_attempts} {_ru_plural(weekly_attempts, 'тренировочная попытка', 'тренировочные попытки', 'тренировочных попыток')} "
+                        f"({weekly_correct} {_ru_plural(weekly_correct, 'верная', 'верные', 'верных')}), "
+                        f"{weekly_tests} {_ru_plural(weekly_tests, 'проверка знаний', 'проверки знаний', 'проверок знаний')}. "
+                        f"Приоритет: {summary['weak_topics'][0]['title'] if summary['weak_topics'] else 'закрепление пройденного'}."
+                    ),
+                }
+                if stats_enabled
+                else {
+                    "attempts": 0,
+                    "correct": 0,
+                    "accuracy_pct": 0,
+                    "tests_taken": 0,
+                    "summary_text": "Ученик ограничил показ подробной статистики.",
+                }
+            ),
         })
     return {"children": result}
 

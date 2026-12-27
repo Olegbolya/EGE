@@ -48,6 +48,10 @@ class User(Base):
     offer_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     consent_marketing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     consent_recorded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    parent_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    parent_stats_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    docs_accepted_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
     referral_code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
     referred_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -121,6 +125,9 @@ class Order(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
     payment_method_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     refund_status: Mapped[str | None] = mapped_column(String(24), nullable=True)  # requested | approved | completed | rejected
+    refund_amount_rub: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    npd_receipt_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    payment_webhook_id: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
     tariff_version: Mapped[str] = mapped_column(String(32), nullable=False, default="2026-03")
     terms_version: Mapped[str] = mapped_column(String(40), nullable=False, default="draft-2026-03")
     terms_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
@@ -540,6 +547,46 @@ class ContentIssueReport(Base):
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="new")  # new | reviewing | resolved | rejected
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class NpdReceipt(Base):
+    __tablename__ = "npd_receipts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), unique=True, index=True, nullable=False)
+    event_key: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    receipt_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_manual_or_partner")  # pending_manual_or_partner | issued | cancelled | corrected | error
+    service_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    amount_rub: Mapped[int] = mapped_column(Integer, nullable=False)
+    refund_amount_rub: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tax_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="npd_422fz")
+    partner_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class ExternalNpdIncome(Base):
+    __tablename__ = "external_npd_incomes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    month: Mapped[int] = mapped_column(Integer, nullable=False)
+    amount_rub: Mapped[int] = mapped_column(Integer, nullable=False)
+    description: Mapped[str] = mapped_column(String(255), nullable=False, default="Доход от иной деятельности на НПД")
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class PlatformSetting(Base):
+    __tablename__ = "platform_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 

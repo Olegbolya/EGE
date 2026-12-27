@@ -22,15 +22,16 @@ SPEECHKIT_PROVIDER_TERMS: dict[str, object] = {
     "provider": "Yandex Cloud SpeechKit",
     "terms_id": "yandex-speechkit-standard-5.1",
     "standard_voices_commercial_allowed": True,
-    "clause_reference": "п. 5.1 Условий использования сервиса Yandex SpeechKit",
+    "clause_reference": "пп. 1.3.2, 1.3.3, 5.1 Условий использования сервиса Yandex SpeechKit",
     "terms_urls": [
         "https://yandex.ru/legal/cloud_terms_speechkit/",
         "https://yandex.ru/legal/cloud_oferta/",
     ],
     "grants_source_text_rights": False,
     "note": (
-        "Лицензия Yandex SpeechKit разрешает коммерческое использование синтеза стандартными голосами, "
-        "но не даёт прав на исходные тексты лекций и задач — права на текст проверяются отдельно."
+        "Условия Yandex SpeechKit (пп. 1.3.2, 1.3.3, 5.1) предусматривают коммерческое использование "
+        "сервиса и сгенерированного контента стандартными голосами (Denis, Vasily) в рамках действующего договора, "
+        "но не дают прав на исходные тексты — права на текст проверяются отдельно."
     ),
 }
 

@@ -49,21 +49,61 @@ def _ru_plural(n: int, form1: str, form2: str, form5: str) -> str:
     return form5
 
 
+TOPIC_STATE_LABELS: dict[str, str] = {
+    "not_started": "Не изучалась",
+    "recommended": "Рекомендуемая",
+    "in_progress": "В процессе",
+    "needs_review": "Требует повторения",
+    "good": "Хороший результат",
+    "excellent": "Отличный результат",
+}
+
+
+def compute_neutral_topic_state(tp: dict[str, Any] | None, *, is_recommended: bool = False, is_due: bool = False) -> tuple[str, str]:
+    p = tp or {}
+    best = p.get("best_test_score_pct")
+    lec_done = bool(p.get("lecture_completed"))
+    solved = int(p.get("solved_tasks") or 0)
+    attempts = int(p.get("attempts_total") or 0)
+    if best is not None:
+        if best >= 90:
+            return "excellent", TOPIC_STATE_LABELS["excellent"]
+        if best >= 70:
+            return "good", TOPIC_STATE_LABELS["good"]
+        return "needs_review", TOPIC_STATE_LABELS["needs_review"]
+    if is_due:
+        return "needs_review", TOPIC_STATE_LABELS["needs_review"]
+    if lec_done or solved > 0 or attempts > 0:
+        return "in_progress", TOPIC_STATE_LABELS["in_progress"]
+    if is_recommended:
+        return "recommended", TOPIC_STATE_LABELS["recommended"]
+    return "not_started", TOPIC_STATE_LABELS["not_started"]
+
+
 def normalize_route_prefs(raw: dict[str, Any] | None) -> dict[str, Any]:
     src = raw if isinstance(raw, dict) else {}
     intensity = str(src.get("intensity") or "normal").lower()
     if intensity not in INTENSITY_CONFIG:
         intensity = "normal"
+    enabled = bool(src.get("enabled", True))
+    mode = str(src.get("mode") or ("personal" if enabled else "free")).lower()
+    if mode not in ("personal", "free", "custom"):
+        mode = "personal" if enabled else "free"
     skipped = [str(x) for x in (src.get("skipped_topics") or []) if x]
+    deferred = [str(x) for x in (src.get("deferred_topics") or []) if x]
     pinned = [str(x) for x in (src.get("pinned_order") or []) if x]
+    custom_topics = [str(x) for x in (src.get("custom_topics") or pinned) if x]
     custom_raw = src.get("custom_tasks") if isinstance(src.get("custom_tasks"), dict) else {}
     custom_tasks = {str(k): str(v) for k, v in custom_raw.items() if k and v}
     return {
-        "enabled": bool(src.get("enabled", True)),
+        "enabled": enabled,
+        "mode": mode,
         "onboarding_done": bool(src.get("onboarding_done", False)),
         "intensity": intensity,
         "skipped_topics": list(dict.fromkeys(skipped)),
+        "deferred_topics": list(dict.fromkeys(deferred)),
         "pinned_order": list(dict.fromkeys(pinned)),
+        "custom_topics": list(dict.fromkeys(custom_topics)),
         "custom_tasks": custom_tasks,
     }
 
@@ -190,19 +230,32 @@ def build_personal_route(
         candidate_topics = db_topics
 
     skipped_set = set(prefs["skipped_topics"])
-    pinned_index = {tid: idx for idx, tid in enumerate(prefs["pinned_order"])}
+    deferred_set = set(prefs["deferred_topics"])
+    route_mode = prefs["mode"]
+    effective_enabled = bool(prefs["enabled"] and route_mode != "free")
+    custom_list = list(prefs["custom_topics"]) if prefs["custom_topics"] else list(prefs["pinned_order"])
+    pinned_index = {tid: idx for idx, tid in enumerate(custom_list)}
 
-    def _sort_key(t: Topic) -> tuple[int, int, int, int, int, int, int]:
+    def _sort_key(t: Topic) -> tuple[int, int, int, int, int, int, int, int]:
         tp = prog_by_id.get(t.id, {})
         pin_rank = pinned_index.get(t.id, 10_000)
         is_pinned = 0 if t.id in pinned_index else 1
+        is_deferred = 1 if t.id in deferred_set else 0
         is_weak = 0 if (t.id in mock_weak_set or t.id in diag_weak_set) else 1
         is_due = 0 if t.id in due_review_ids else 1
         is_done = 1 if tp.get("test_passed") else 0
-        return (is_pinned, pin_rank, is_weak, is_due, is_done, t.order_index, 0 if t.subject == "math" else 1)
+        return (is_deferred, is_pinned, pin_rank, is_weak, is_due, is_done, t.order_index, 0 if t.subject == "math" else 1)
 
-    active_topics = [t for t in candidate_topics if t.id not in skipped_set]
-    active_topics.sort(key=_sort_key)
+    if route_mode == "custom" and custom_list:
+        active_topics = [topic_by_id[tid] for tid in custom_list if tid in topic_by_id and tid not in skipped_set]
+        # Keep remaining candidate topics after custom ones so user never loses access
+        custom_seen = {t.id for t in active_topics}
+        for t in candidate_topics:
+            if t.id not in custom_seen and t.id not in skipped_set:
+                active_topics.append(t)
+    else:
+        active_topics = [t for t in candidate_topics if t.id not in skipped_set]
+        active_topics.sort(key=_sort_key)
 
     skipped_list = [
         {
@@ -214,6 +267,16 @@ def build_personal_route(
         for tid in prefs["skipped_topics"]
         if tid in topic_by_id
     ]
+    deferred_list = [
+        {
+            "topic_id": tid,
+            "title": topic_by_id[tid].title if tid in topic_by_id else tid,
+            "kim_number": topic_by_id[tid].kim_number if tid in topic_by_id else "",
+            "subject": topic_by_id[tid].subject if tid in topic_by_id else "math",
+        }
+        for tid in prefs["deferred_topics"]
+        if tid in topic_by_id
+    ]
 
     sequence: list[dict[str, Any]] = []
     first_next_assigned = False
@@ -222,26 +285,48 @@ def build_personal_route(
         lec_done = bool(tp.get("lecture_completed"))
         test_done = bool(tp.get("test_passed"))
         solved_cnt = int(tp.get("solved_tasks") or 0)
-        if t.id in mock_weak_set:
-            reason = "Слабая тема по пробнику"
+        best_pct = tp.get("best_test_score_pct")
+        if t.id in deferred_set:
+            reason = "Отложено на потом"
+            why_rec = f"Вы отложили тему «{t.title}», чтобы вернуться к ней позднее. Она остаётся полностью доступной в любое время."
+        elif t.id in mock_weak_set:
+            reason = "Повторить после пробника"
+            why_rec = f"Мы рекомендуем повторить «{t.title}», потому что в последнем пробнике возникли сложности с заданиями этой темы."
         elif t.id in diag_weak_set:
-            reason = "Слабая тема по диагностике"
+            reason = "Рекомендуем по диагностике"
+            why_rec = f"Мы рекомендуем обратить внимание на «{t.title}», потому что в добровольной диагностике здесь были ошибки."
+        elif best_pct is not None and best_pct < 70:
+            reason = f"Рекомендуем повторить ({best_pct}%)"
+            why_rec = f"Мы рекомендуем повторить «{t.title}», потому что в прошлой самопроверке результат составил {best_pct}% (ориентир уверенного владения — 70%)."
         elif t.id in due_review_ids:
-            reason = "Интервальное повторение SM-2"
+            reason = "Интервальное повторение"
+            why_rec = f"Мы рекомендуем освежить «{t.title}» сейчас — подошёл удобный интервал для повторения."
         elif lec_done and not test_done:
-            reason = "Пора закрепить контрольной"
+            reason = "По желанию: проверить знания"
+            why_rec = f"Вы уже посмотрели материалы по теме «{t.title}» — при желании можно пройти самопроверку."
+        elif route_mode == "custom" and t.id in pinned_index:
+            reason = "В вашем собственном маршруте"
+            why_rec = f"Тема «{t.title}» добавлена вами в собственную последовательность подготовки."
         else:
-            reason = "Следующий шаг по КИМ"
+            reason = "Рекомендуемый следующий шаг"
+            why_rec = f"Тема «{t.title}» хорошо подходит как следующий шаг по выбранному предмету — при желании её можно пропустить."
 
+        is_rec = (not first_next_assigned and not test_done and t.id not in deferred_set)
         if test_done:
             st_label = "done"
         elif lec_done or solved_cnt > 0:
             st_label = "in_progress"
-        elif not first_next_assigned:
+        elif is_rec:
             st_label = "next"
             first_next_assigned = True
         else:
             st_label = "upcoming"
+
+        t_state_code, t_state_label = compute_neutral_topic_state(
+            tp,
+            is_recommended=is_rec,
+            is_due=(t.id in due_review_ids),
+        )
 
         sequence.append({
             "topic_id": t.id,
@@ -251,10 +336,14 @@ def build_personal_route(
             "kim_number": t.kim_number,
             "mascot": t.mascot,
             "reason": reason,
+            "why_recommended": why_rec,
             "status": st_label,
+            "topic_state": t_state_code,
+            "topic_state_label": t_state_label,
             "lecture_completed": lec_done,
             "solved_count": solved_cnt,
             "test_passed": test_done,
+            "deferred": t.id in deferred_set,
             "estimated_minutes": int(t.estimated_minutes or 20),
         })
 
@@ -377,7 +466,7 @@ def build_personal_route(
     two_subj = ("math" in user_subjects and "inf" in user_subjects and bool(math_topics) and bool(inf_topics))
 
     today_steps: list[dict[str, Any]] = []
-    if prefs["enabled"] and first_active:
+    if effective_enabled and first_active:
         if two_subj:
             if first_active.subject == "math":
                 s1_list, s2_list = math_topics, inf_topics
@@ -529,9 +618,14 @@ def build_personal_route(
                 if t_next:
                     today_steps.append(_make_lecture_step("step_next_lecture", t_next, "Новая тема · Интенсив", 15))
 
+    why_by_topic = {s["topic_id"]: s["why_recommended"] for s in sequence}
     first_current_assigned = False
     for idx_s, s_item in enumerate(today_steps):
         s_item["step_num"] = idx_s + 1
+        s_item["why_recommended"] = why_by_topic.get(
+            s_item.get("topic_id", ""),
+            "Рекомендуется на основе выбранного предмета и вашего темпа — можно пропустить или заменить.",
+        )
         if not s_item.get("done") and not first_current_assigned:
             s_item["is_current"] = True
             first_current_assigned = True
@@ -554,9 +648,11 @@ def build_personal_route(
         days_phrase = "Укажи дату экзамена в настройках плана, чтобы точно считать дни."
 
     mascot_intro = (
-        f"{goal_phrase} {days_phrase} Сегодня рекомендую:"
-        if prefs["enabled"]
-        else f"{goal_phrase} {days_phrase} Рекомендации маршрута сейчас отключены."
+        f"{goal_phrase} {days_phrase} Рекомендации на сегодня (можно пропустить или выбрать любую тему):"
+        if effective_enabled and route_mode == "personal"
+        else f"{goal_phrase} {days_phrase} Вы в режиме собственного маршрута — порядок тем определяете вы:"
+        if route_mode == "custom" and effective_enabled
+        else f"{goal_phrase} {days_phrase} Режим свободной подготовки: выбирайте любые доступные темы и задания."
     )
 
     alternatives = [
@@ -571,12 +667,13 @@ def build_personal_route(
 
     return {
         "enabled": prefs["enabled"],
+        "mode": route_mode,
         "onboarding_done": prefs["onboarding_done"],
         "open_mistakes_count": _count_open_mistakes(db, user.id),
         "intensity": intensity_key,
         "intensity_label": cfg["label"],
         "daily_minutes_target": cfg["target_min"],
-        "total_minutes": sum(s["minutes"] for s in today_steps) if prefs["enabled"] else 0,
+        "total_minutes": sum(s["minutes"] for s in today_steps) if effective_enabled else 0,
         "target_score": target_score,
         "exam_type": exam_type,
         "subjects": sorted(list(user_subjects)),
@@ -588,7 +685,9 @@ def build_personal_route(
         "today_steps": today_steps,
         "sequence": sequence[:12],
         "skipped_topics": skipped_list,
-        "available_alternatives": alternatives[:30],
+        "deferred_topics": deferred_list,
+        "custom_topics": custom_list,
+        "available_alternatives": alternatives,
     }
 
 
@@ -650,8 +749,8 @@ def generate_transition_advice(
     return {
         "mascot": mascot,
         "mascot_name": mascot_name,
-        "headline": "Ты уверен, что хочешь сразу перейти к освоению следующего задания?",
-        "subheadline": "Резкий переход без закрепления может снизить усвоение знаний и продуктивность",
+        "headline": "Перейти к другой теме сейчас?",
+        "subheadline": "Вы можете менять порядок тем в любой момент — это лишь дружеская рекомендация",
         "advice_md": advice_md,
         "science_bullets": [
             "Мозгу нужно 10–15 минут, чтобы перевести новые формулы и приёмы из кратковременной памяти в долговременную.",

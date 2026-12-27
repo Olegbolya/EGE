@@ -882,6 +882,33 @@ def seed_database(db: Session) -> None:
             db.add(demo_parent)
             db.flush()
 
+        if demo_student:
+            from app.models import Subscription
+
+            now_sub = utcnow()
+            has_demo_sub = db.scalar(
+                select(Subscription.id).where(
+                    Subscription.user_id == demo_student.id,
+                    Subscription.status == "active",
+                    Subscription.expires_at > now_sub,
+                )
+            )
+            if not has_demo_sub:
+                db.add(Subscription(
+                    user_id=demo_student.id,
+                    tariff_code="bundle_1m",
+                    subjects=["math", "inf"],
+                    status="active",
+                    starts_at=now_sub,
+                    expires_at=now_sub + timedelta(days=365),
+                    auto_renew=False,
+                    messages_limit=550,
+                    part2_limit=55,
+                    voice_minutes_limit=45,
+                    tariff_version="2026-03",
+                    terms_version=settings.LEGAL_DOCS_VERSION,
+                ))
+
         if demo_student and demo_parent:
             link_exists = db.scalar(
                 select(ParentLink).where(

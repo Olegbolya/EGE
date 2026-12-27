@@ -147,6 +147,7 @@ class ProfilePatchIn(BaseModel):
     target_score: int | None = None
     exam_date: str | None = None
     consent_parent: bool | None = None
+    parent_stats_enabled: bool | None = None
 
 
 class HintIn(BaseModel):
@@ -198,6 +199,38 @@ class OrderCreateIn(BaseModel):
 
 class RefundRequestIn(BaseModel):
     reason: str = Field(default="Запрос возврата от пользователя", min_length=2, max_length=1000)
+    refund_amount_rub: int | None = Field(default=None, ge=1)
+
+
+class ExternalNpdIncomeIn(BaseModel):
+    year: int = Field(ge=2019, le=2100)
+    month: int = Field(ge=1, le=12)
+    amount_rub: int = Field(ge=1, le=100_000_000)
+    description: str = Field(default="Доход от иной деятельности на НПД", min_length=2, max_length=255)
+
+
+class NpdPauseIn(BaseModel):
+    paused: bool
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class NpdReceiptStatusIn(BaseModel):
+    status: Literal["pending_manual_or_partner", "issued", "cancelled", "corrected", "error"]
+    receipt_number: str | None = Field(default=None, max_length=64)
+    partner_ref: str | None = Field(default=None, max_length=120)
+    error_message: str | None = Field(default=None, max_length=500)
+
+
+class NpdPaymentEventIn(BaseModel):
+    order_id: int
+    event_id: str = Field(min_length=2, max_length=100)
+    status: Literal["paid", "refunded"] = "paid"
+    refund_amount_rub: int | None = Field(default=None, ge=1)
+
+
+class AdminRefundCompleteIn(BaseModel):
+    refund_amount_rub: int | None = Field(default=None, ge=1)
+    reason: str = Field(default="Возврат средств обработан", min_length=2, max_length=500)
 
 
 class ParentLinkIn(BaseModel):
@@ -374,14 +407,23 @@ class TtsIn(BaseModel):
 
 class RoutePrefsPatchIn(BaseModel):
     enabled: bool | None = None
+    mode: Literal["personal", "free", "custom"] | None = None
     intensity: Literal["light", "normal", "intense"] | None = None
     target_score: int | None = Field(default=None, ge=2, le=100)
     exam_date: str | None = None
     pinned_order: list[str] | None = None
+    custom_topics: list[str] | None = None
+    deferred_topics: list[str] | None = None
     reset_skipped: bool | None = None
+    reset_deferred: bool | None = None
     onboarding_done: bool | None = None
     exam_type: Literal["ege", "oge"] | None = None
     subjects: list[Literal["math", "inf"]] | None = None
+
+
+class RouteDeferIn(BaseModel):
+    topic_id: str = Field(..., min_length=1, max_length=60)
+    defer: bool = True
 
 
 class RouteSkipIn(BaseModel):

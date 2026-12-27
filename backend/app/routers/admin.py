@@ -92,6 +92,7 @@ from app.models import (
 from app.schemas import (
     AdminFamilyApproveIn,
     AdminGenerateIn,
+    AdminRefundCompleteIn,
     AdminTaskCreateIn,
     AdminTaskPatchIn,
     AdminTaskPublishIn,
@@ -107,12 +108,15 @@ from app.schemas import (
     DiagnosticAnswerIn,
     DiagnosticSubmitIn,
     EventIn,
+    ExternalNpdIncomeIn,
     HintIn,
     LeadIn,
     LoginIn,
     MockExamStartIn,
     MockExamSubmitIn,
     NotificationReadIn,
+    NpdPauseIn,
+    NpdReceiptStatusIn,
     OrderCreateIn,
     PROMO_CODES,
     ParentLinkIn,
@@ -667,6 +671,150 @@ def admin_content_inventory(
     db: Session = Depends(get_db),
 ):
     return build_content_inventory(db)
+
+
+@router.get("/api/admin/finance/npd-summary")
+def admin_npd_finance_summary(
+    year: int | None = Query(default=None, ge=2019, le=2100),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.npd_finance import build_npd_finance_summary
+
+    return build_npd_finance_summary(db, year=year)
+
+
+@router.post("/api/admin/finance/external-income")
+def admin_add_external_npd_income(
+    payload: ExternalNpdIncomeIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.models import ExternalNpdIncome
+    from app.npd_finance import build_npd_finance_summary
+
+    row = ExternalNpdIncome(
+        year=payload.year,
+        month=payload.month,
+        amount_rub=payload.amount_rub,
+        description=payload.description.strip(),
+        created_by=_admin.id,
+    )
+    db.add(row)
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="external_npd_income",
+        object_id=f"{payload.year}-{payload.month:02d}",
+        old_status=None,
+        new_status=str(payload.amount_rub),
+        reason=payload.description,
+    )
+    db.commit()
+    db.refresh(row)
+    return {
+        "ok": True,
+        "id": row.id,
+        "summary": build_npd_finance_summary(db, year=payload.year),
+    }
+
+
+@router.delete("/api/admin/finance/external-income/{income_id}")
+def admin_delete_external_npd_income(
+    income_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.models import ExternalNpdIncome
+    from app.npd_finance import build_npd_finance_summary
+
+    row = db.get(ExternalNpdIncome, income_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Запись внешнего дохода не найдена.")
+    yr = row.year
+    db.delete(row)
+    db.commit()
+    return {"ok": True, "summary": build_npd_finance_summary(db, year=yr)}
+
+
+@router.post("/api/admin/finance/npd-pause")
+def admin_set_npd_pause(
+    payload: NpdPauseIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.npd_finance import build_npd_finance_summary, set_payments_paused_npd
+
+    res = set_payments_paused_npd(db, payload.paused, actor_id=_admin.id, reason=payload.reason)
+    db.commit()
+    return {"ok": True, "setting": res, "summary": build_npd_finance_summary(db)}
+
+
+@router.post("/api/admin/finance/receipts/{receipt_id}/status")
+def admin_update_npd_receipt_status(
+    receipt_id: int,
+    payload: NpdReceiptStatusIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.models import NpdReceipt
+
+    rec = db.get(NpdReceipt, receipt_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Запись чека НПД не найдена.")
+    old = rec.status
+    rec.status = payload.status
+    if payload.receipt_number is not None:
+        rec.receipt_number = payload.receipt_number.strip() or None
+    if payload.partner_ref is not None:
+        rec.partner_ref = payload.partner_ref.strip() or None
+    if payload.error_message is not None:
+        rec.error_message = payload.error_message.strip() or None
+    if payload.status == "issued" and rec.issued_at is None:
+        rec.issued_at = utcnow()
+    if payload.status == "cancelled" and rec.cancelled_at is None:
+        rec.cancelled_at = utcnow()
+    order = db.get(Order, rec.order_id)
+    if order:
+        order.npd_receipt_status = rec.status
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="npd_receipt",
+        object_id=rec.id,
+        old_status=old,
+        new_status=rec.status,
+        reason=payload.error_message or payload.receipt_number,
+    )
+    db.commit()
+    return {"ok": True, "id": rec.id, "status": rec.status, "receipt_number": rec.receipt_number}
+
+
+@router.post("/api/admin/finance/orders/{order_id}/refund-complete")
+def admin_complete_order_refund(
+    order_id: int,
+    payload: AdminRefundCompleteIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.npd_finance import apply_order_refund
+
+    order = db.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Заказ не найден.")
+    if order.status != "paid":
+        raise HTTPException(status_code=400, detail="Заказ не оплачен.")
+    info = apply_order_refund(
+        db,
+        order,
+        refund_amount_rub=payload.refund_amount_rub if payload.refund_amount_rub is not None else order.refund_amount_rub,
+        reason=payload.reason,
+        actor_id=_admin.id,
+        complete_now=True,
+    )
+    db.commit()
+    db.refresh(order)
+    return {"ok": True, "order": _serialize_order(order), **info}
 
 
 @router.get("/api/admin/families")

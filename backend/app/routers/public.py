@@ -143,6 +143,31 @@ def _read_app_version() -> str:
     return "dev"
 
 
+@router.get("/api/legal/operator")
+def get_legal_operator_config():
+    """Return configured NPD executor fields — empty values stay None (never invented)."""
+    def _clean(val: str | None) -> str | None:
+        s = str(val or "").strip()
+        return s if s else None
+
+    fio = _clean(settings.LEGAL_EXECUTOR_FIO)
+    inn = _clean(settings.LEGAL_EXECUTOR_INN)
+    email = _clean(settings.LEGAL_CONTACT_EMAIL)
+    addr = _clean(settings.LEGAL_POSTAL_ADDRESS)
+    docs_date = _clean(settings.LEGAL_DOCS_DATE)
+    return {
+        "executor_fio": fio,
+        "executor_inn": inn,
+        "executor_status": _clean(settings.LEGAL_EXECUTOR_STATUS) or "Физическое лицо — плательщик НПД",
+        "contact_email": email,
+        "postal_address": addr,
+        "docs_date": docs_date,
+        "docs_version": _clean(settings.LEGAL_DOCS_VERSION) or "draft-2026-03.1",
+        "auto_renew_enabled": bool(settings.ENABLE_AUTO_RENEW),
+        "filled": bool(fio and inn and email and addr and docs_date),
+    }
+
+
 @router.get("/api/health")
 def health(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
