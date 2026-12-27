@@ -55,7 +55,11 @@ class Settings(BaseSettings):
     )
     MEDIA_DIR: str = "/app/media"
 
-    # Real email delivery for legal-representative verification (empty = NOT configured; never fake!)
+    # Login providers. Credentials must come from the deployment environment.
+    PUBLIC_BASE_URL: str = ""
+    VK_CLIENT_ID: str = ""
+    YANDEX_CLIENT_ID: str = ""
+    YANDEX_CLIENT_SECRET: str = ""
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USER: str = ""

@@ -1301,7 +1301,7 @@ def submit_beta_feedback(
         ticket_number=_new_ticket_number(),
         kind="beta_feedback",
         name=user.name,
-        email=user.email,
+        email="" if user.password_hash == "!social" else user.email,
         topic=f"Бета-отзыв ({payload.area}) · {payload.rating}/5",
         message=payload.message.strip(),
         meta={"rating": payload.rating, "area": payload.area, "role": user.role},

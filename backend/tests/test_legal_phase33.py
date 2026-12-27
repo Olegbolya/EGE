@@ -481,3 +481,70 @@ def test_p33_npd_02_same_month_next_month_multi_partial_and_status_loss(client: 
 
     # Manual admin reset restores clean test state
     client.post("/api/admin/finance/npd-status-lost", json={"lost": False, "year": 2035, "reason": "Очистка после автотеста"}, headers=_auth(admin_tok))
+
+
+@pytest.mark.parametrize("provider", ["vk", "yandex"])
+def test_id_without_email(client, monkeypatch, provider):
+    import httpx
+    from urllib.parse import parse_qs, urlsplit
+    from app.routers import social
+
+    origin = "https://school.example"
+    for field, value in dict(PUBLICATION_MODE="commercial", PUBLIC_BASE_URL=origin, VK_CLIENT_ID="123",
+                             YANDEX_CLIENT_ID="123", YANDEX_CLIENT_SECRET="test-key").items():
+        monkeypatch.setattr(settings, field, value)
+    real_client = httpx.Client
+
+    def upstream(req):
+        if req.url.host == "login.yandex.ru":
+            assert req.headers["authorization"] == "OAuth test-access"
+            return httpx.Response(200, json={"id": "42", "client_id": "123"})
+        fields = parse_qs(req.content.decode())
+        assert fields["code"] == ["test"] and len(fields["code_verifier"][0]) >= 43
+        if provider == "vk":
+            assert fields["device_id"] == ["device"]
+        return httpx.Response(200, json={"access_token": "test-access", "user_id": 42, "state": fields.get("state", [""])[0]})
+
+    monkeypatch.setattr(social.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(upstream)))
+    base = origin + "/api/auth/id/"
+    def begin():
+        r = client.get(base + provider + "/start", follow_redirects=False)
+        q = parse_qs(urlsplit(r.headers["location"]).query)
+        assert q["code_challenge_method"] == ["S256"] and "email" not in str(q)
+        uri = q["redirect_uri"][0]
+        args = dict(code="test", device_id="device", state=q["state"][0])
+        assert "error" in client.get(uri, params=dict(args, state="wrong"), follow_redirects=False).headers["location"]
+        assert "ready" in client.get(uri, params=args, follow_redirects=False).headers["location"]
+        assert "error" in client.get(uri, params=args, follow_redirects=False).headers["location"]
+
+    def finish(data=None):
+        return client.post(base + "finish", json=data, headers={"Origin": origin})
+
+    assert client.get(base + "options").json()["demo"] is False
+    begin()
+    assert finish().json()["registration"]
+    assert client.post(base + "finish", headers={"Origin": "https://other.example"}).status_code == 403
+    form = dict(name="Тест", role="student", consent_pdn=True, offer_accepted=True,
+                offer_version=settings.LEGAL_DOCS_VERSION)
+    assert finish(form).status_code == 400
+    assert finish(dict(form, age_category="under_14")).status_code == 403
+    form.update(age_category="age_14_17")
+    assert finish(dict(form, role="parent")).status_code == 400
+    assert finish(dict(form, consent_pdn=False)).status_code == 400
+    assert finish(dict(form, offer_accepted=False)).status_code == 400
+    r = finish(form)
+    assert r.status_code == 200, r.text
+    user = r.json()["user"]
+    assert user["email"] is None and user["login_provider"] == provider
+    assert user["parent_consent_status"] == "not_required" and not user["parent_stats_enabled"]
+    headers = _auth(r.json()["token"])
+    assert client.post("/api/orders", headers=headers, json={"tariff_code": "bundle_1m", "payment_method": "sbp"}).status_code == 403
+    assert client.post("/api/parent-consent/request", headers=headers, json={"parent_email":"test@example.ru"}).status_code == 403
+    assert finish().status_code == 401
+    begin()
+    assert finish().json()["user"]["id"] == user["id"]
+
+
+def test_support_without_mail(client):
+    r = client.post("/api/leads", json={"kind":"support", "contact":"VK test", "message":"Тестовый вопрос"})
+    assert r.status_code == 200

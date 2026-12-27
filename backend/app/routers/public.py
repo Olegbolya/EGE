@@ -224,7 +224,9 @@ def meta_version(db: Session = Depends(get_db)):
 
 @router.post("/api/leads")
 def create_lead(payload: LeadIn, db: Session = Depends(get_db)):
-    check_rate_limit(f"leads:{(payload.email or 'anon').strip().lower()}", 10, 60)
+    if not (payload.email.strip() or (payload.contact or "").strip()):
+        raise HTTPException(400, "Укажите контакт для ответа.")
+    check_rate_limit(f"leads:{(payload.email or payload.contact or "anon").strip().lower()}", 10, 60)
     lead = Lead(
         ticket_number=_new_ticket_number(),
         kind=payload.kind,

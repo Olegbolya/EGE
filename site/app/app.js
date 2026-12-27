@@ -109,7 +109,7 @@ const state = {
   user: null,
   tab: 'today',
   authMode: 'login',
-  authAgeCategory: 'adult_18_plus',
+  authAgeCategory: '',
   menuOpen: false,
   loading: false,
   // Data caches
@@ -537,6 +537,8 @@ function saveSession(token, user) {
 function clearSession() {
   stopSpeech();
   stopExamTimer();
+  state.idRegistration = null;
+  state.authMode = 'login';
   state.token = '';
   state.user = null;
   state.dashboard = null;
@@ -2239,9 +2241,24 @@ async function bootstrap() {
     return;
   }
   try {
-    const sp = new URLSearchParams(window.location.search);
-    if (sp.get('mode') === 'register' || sp.get('from') === 'diag') state.authMode = 'register';
-  } catch { /* ignore */ }
+    state.idOptions = await api('/api/auth/id/options', {ignoreAuth:true});
+    const ref = extractRefParam();
+    if (ref) sessionStorage.setItem('id_ref', ref.slice(0,32));
+  } catch (e) { state.idError = e.message; }
+  if (!state.token && state.idOptions) {
+    try {
+      const status = new URLSearchParams(location.search).get('id');
+      if (status) history.replaceState(null, '', location.pathname);
+      if (status === 'error') throw new Error('Вход отменён или истёк. Попробуйте ещё раз.');
+      if (status === 'ready') {
+        const session = await api('/api/auth/id/finish', {method:'POST', body:null});
+        if (session.registration) {
+          state.idRegistration = session.provider;
+          state.authMode = 'register';
+        } else saveSession(session.token, session.user);
+      }
+    } catch (e) { state.idError = e.message; }
+  }
   if (!state.token) {
     render();
     return;
@@ -2420,7 +2437,7 @@ async function loadCurrentTabData() {
     } else if (t === 'profile') {
       const me = await api('/api/auth/me').catch(() => null);
       if (me) state.user = me.user || me;
-      await loadParentConsentStatus();
+      if (!state.user?.login_provider) await loadParentConsentStatus();
     } else if (t === 'parent') {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
@@ -2620,8 +2637,8 @@ async function submitActiveExam(auto = false) {
 // Auth Screen Renderer
 // =========================================================================
 function renderAuthView() {
-  const refCode = extractRefParam();
-  const isReg = state.authMode === 'register';
+  const refCode = extractRefParam() || sessionStorage.getItem('id_ref') || '';
+  const isReg = Boolean(state.idRegistration && !state.token);
   return `
   <div class="auth-shell">
     <div class="auth-layout">
@@ -2646,7 +2663,7 @@ function renderAuthView() {
           </div>
         </div>
 
-        <details class="demo-box" style="margin-top:12px">
+        <details class="demo-box" ${state.idOptions?.demo ? "" : "hidden"} style="margin-top:12px">
           <summary class="demo-box-head" style="cursor:pointer;list-style:none">
             <b>⚡ Демо-режим (тестовые данные)</b>
             <span class="chip chip-lime">в 1 клик</span>
@@ -2666,10 +2683,7 @@ function renderAuthView() {
       </section>
 
       <section class="auth-card">
-        <div class="auth-tabs" role="tablist">
-          <button type="button" class="${!isReg ? 'on' : ''}" data-auth-mode="login">Вход</button>
-          <button type="button" class="${isReg ? 'on' : ''}" data-auth-mode="register">Регистрация</button>
-        </div>
+        ${isReg ? '<h2>Завершите регистрацию</h2>' : '<h2>Вход и регистрация</h2>'}
 
         ${isReg ? `
         ${state.authDiagDraft ? `
@@ -2702,15 +2716,7 @@ function renderAuthView() {
           </div>
           <div class="field">
             <label for="reg-name">Имя</label>
-            <input id="reg-name" name="name" type="text" required placeholder="Например, Алексей">
-          </div>
-          <div class="field">
-            <label for="reg-email">Почта</label>
-            <input id="reg-email" name="email" type="email" required placeholder="you@example.ru">
-          </div>
-          <div class="field">
-            <label for="reg-password">Пароль</label>
-            <input id="reg-password" name="password" type="password" required minlength="6" placeholder="Минимум 6 символов">
+            <input id="reg-name" name="name" type="text" required placeholder="Имя или псевдоним">
           </div>
           ${state.authRole !== 'parent' ? `
             <div class="field-row">
@@ -2739,63 +2745,34 @@ function renderAuthView() {
             <input id="reg-ref" name="ref_code" type="text" placeholder="BEZSHPOR-XXXX" value="${esc(refCode)}">
           </div>
           <div class="field">
-            <label for="reg-age-cat">Возрастная категория</label>
-            <select id="reg-age-cat" name="age_category" data-reg-age-cat>
-              <option value="under_14" ${state.authAgeCategory === 'under_14' ? 'selected' : ''}>До 14 лет</option>
-              <option value="age_14_17" ${state.authAgeCategory === 'age_14_17' ? 'selected' : ''}>14–17 лет</option>
+            <label for="reg-age-cat">Ваш возраст</label>
+            <select id="reg-age-cat" name="age_category" required data-reg-age-cat>
+              <option value="">Выберите возраст</option>
+              ${state.authRole !== 'parent' ? `<option value="age_14_17" ${state.authAgeCategory === 'age_14_17' ? 'selected' : ''}>14–17 лет</option>` : ''}
               <option value="adult_18_plus" ${state.authAgeCategory === 'adult_18_plus' ? 'selected' : ''}>18 лет и старше</option>
             </select>
+            <small>Самостоятельная регистрация с 14 лет. Родительский кабинет доступен взрослым.</small>
           </div>
-          ${state.authRole !== 'parent' && state.authAgeCategory === 'under_14' ? `
-            <div class="hint-box" style="margin:6px 0 10px">
-              <b>Важно:</b> для учеников до 14 лет заказчиком и плательщиком должен выступать родитель / законный представитель (через родительский кабинет). Для регистрации нужно согласие родителя.
-            </div>
-          ` : ''}
           <label class="check-line">
             <input name="offer_accepted" type="checkbox" required>
-            <span>Принимаю условия договора-оферты и пользовательского соглашения (версия draft-2026-03.1, обязательно).</span>
+            <span>Принимаю <a href="/#/legal?doc=offer" target="_blank" rel="noopener">условия сервиса</a> (${esc(state.idOptions.version)}).</span>
           </label>
           <label class="check-line">
             <input name="consent_pdn" type="checkbox" required>
-            <span>Даю согласие на обработку персональных данных в соответствии с 152-ФЗ РФ (обязательно).</span>
-          </label>
-          ${state.authRole !== 'parent' ? `
-            <label class="check-line">
-              <input name="consent_parent" type="checkbox" ${state.authAgeCategory === 'under_14' ? 'required' : ''}>
-              <span>Подтверждаю наличие согласия родителя / законного представителя (${state.authAgeCategory === 'under_14' ? 'обязательно до 14 лет' : 'для несовершеннолетних'}).</span>
-            </label>
-          ` : ''}
-          <label class="check-line">
-            <input name="consent_marketing" type="checkbox">
-            <span>Согласие на получение рекламных и маркетинговых сообщений (необязательно, можно отозвать в любой момент).</span>
+            <span>Даю <a href="/#/legal?doc=consent" target="_blank" rel="noopener">согласие на обработку персональных данных</a>. <a href="/#/legal?doc=privacy" target="_blank" rel="noopener">Политика</a></span>
           </label>
           <button type="submit" class="btn btn-primary btn-lg btn-block">${ICONS.arrowR} Создать аккаунт</button>
         </form>
-        ` : state.authResetOpen ? `
-        <form id="auth-reset-form">
-          <p class="small muted" style="margin-bottom:12px">Укажи почту от аккаунта — отправим заявку на восстановление доступа (поддержка отвечает ежедневно с 9:00 до 21:00 мск).</p>
-          <div class="field">
-            <label for="reset-email">Почта</label>
-            <input id="reset-email" name="email" type="email" required placeholder="you@example.ru">
-          </div>
-          <button type="submit" class="btn btn-primary btn-lg btn-block">Запросить сброс пароля</button>
-          <button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-auth-reset-toggle>← Вернуться ко входу</button>
-        </form>
+        <a class="btn btn-ghost btn-block" href="/app/">Сменить аккаунт</a>
         ` : `
-        <form id="auth-form">
-          <div class="field">
-            <label for="login-email">Почта</label>
-            <input id="login-email" name="email" type="email" required placeholder="you@example.ru">
-          </div>
-          <div class="field">
-            <label for="login-password">Пароль</label>
-            <input id="login-password" name="password" type="password" required minlength="6" placeholder="Твой пароль">
-          </div>
-          <div style="text-align:right;margin:-6px 0 10px">
-            <button type="button" class="link xs" data-auth-reset-toggle style="color:var(--blue);font-weight:700;cursor:pointer">Забыли пароль?</button>
-          </div>
-          <button type="submit" class="btn btn-primary btn-lg btn-block">${ICONS.arrowR} Войти в кабинет</button>
-        </form>
+          <p class="small muted" style="margin:14px 0">Выберите способ входа. Для нового профиля укажите возраст и имя после входа. Самостоятельная регистрация с 14 лет.</p>
+          ${state.idError ? `<p role="alert">${esc(state.idError)}</p>` : ''}
+          ${[['vk','VK ID'],['yandex','Яндекс ID']].map(([key,label]) =>
+            state.idOptions?.providers.includes(key)
+            ? `<a class="btn btn-primary btn-lg btn-block" style="margin-bottom:12px" href="/api/auth/id/${key}/start">Войти через ${label}</a>`
+            : `<button class="btn btn-soft btn-lg btn-block" disabled style="margin-bottom:12px">${label} · пока недоступен</button>`
+          ).join('')}
+          <p class="xs muted">Используйте тот же способ при следующем входе. У разных сервисов отдельные профили. <a href="/#/legal?doc=privacy">Политика обработки данных</a></p>
         `}
 
         <a href="../" class="auth-back">${ICONS.arrowL} Вернуться на лендинг</a>
@@ -5406,36 +5383,11 @@ function renderProfileTab() {
           <span>Показывать привязанному родителю подробную статистику (можно выключить в любой момент).</span>
         </label>
         <div class="xs muted">
-          Почта: <b>${esc(u.email || '—')}</b> (${u.email_verified ? 'подтверждена ✓' : 'не подтверждена'}) ·
+          ${u.login_provider ? 'Вход через ' + (u.login_provider === 'vk' ? 'VK ID' : 'Яндекс ID') + ' ·' : ''}
           Версия документов: <code>${esc(u.docs_accepted_version || u.offer_version || 'draft-2026-03.1')}</code> ·
-          Возрастная категория: <code>${esc(u.age_category || 'adult_18_plus')}</code>
+          Возраст: ${({under_14:'до 14 лет', age_14_17:'14–17 лет', adult_18_plus:'18 лет и старше'})[u.age_category] || 'не указан'}
         </div>
-        <div style="margin-top:8px;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)" id="profile-parent-consent-box">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-            <b class="small">Статус согласия законного представителя</b>
-            ${_consentStatusBadge(state.parentConsentStatus?.parent_consent_status || u.parent_consent_status || 'not_required')}
-          </div>
-          <div class="xs muted" style="margin-bottom:8px">
-            Отметка ученика при регистрации сама по себе не подтверждает согласие. Для несовершеннолетних требуется подтверждение родителя по отдельной ссылке (в тестовом режиме ссылка помечается как демо и не действует в коммерции).
-          </div>
-          <form id="parent-consent-req-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <input name="parent_email" type="email" required placeholder="email родителя" class="route-inp" style="flex:1;min-width:170px">
-            <button type="submit" class="btn btn-soft btn-sm">Отправить запрос родителю</button>
-            ${(u.parent_consent_status === 'verified' || u.parent_consent_status === 'pending' || state.parentConsentStatus?.parent_consent_status === 'verified')
-              ? `<button type="button" class="btn btn-danger btn-sm" data-pc-revoke-self>Отозвать согласие</button>` : ''}
-          </form>
-          ${(state.parentConsentStatus?.requests || []).length ? `
-            <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
-              ${(state.parentConsentStatus.requests || []).slice(0, 3).map((r) => `
-                <div class="xs" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                  <code>${esc(r.status)}</code> · ${esc(r.parent_email)} · v<code>${esc(r.consent_version)}</code>
-                  ${r.is_demo_verification ? '<span class="chip chip-amber xs">демо</span>' : ''}
-                  ${r.confirm_url ? `<a href="${esc(r.confirm_url)}" class="btn btn-ghost btn-sm" style="padding:2px 8px">Открыть страницу подтверждения →</a>` : ''}
-                </div>
-              `).join('')}
-            </div>
-          ` : ''}
-        </div>
+        ${u.age_category === 'age_14_17' ? '<p class="small">Для бесплатной подготовки подтверждение родителя не требуется. Платный доступ для несовершеннолетних пока закрыт. Доступ к статистике настраивается отдельно.</p>' : ''}
       </div>
     </section>
 
@@ -6772,7 +6724,7 @@ function renderAssistantPanel() {
     </div>
     ${state.assistantHandoffOpen ? `
       <form id="ap-handoff-form" class="ap-foot">
-        <input name="email" type="email" required placeholder="Твоя почта для ответа" style="background:var(--bg);border:1.5px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:.84rem">
+        <input name="contact" required maxlength="120" minlength="3" placeholder="Контакт для ответа, например VK">
         <input name="message" type="text" required placeholder="Кратко опиши вопрос" style="background:var(--bg);border:1.5px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:.84rem">
         <button type="submit" class="btn btn-primary btn-sm btn-block">Отправить оператору</button>
       </form>
@@ -8838,8 +8790,7 @@ document.addEventListener('change', async (e) => {
     return;
   }
   if (t.matches('[data-reg-age-cat]')) {
-    state.authAgeCategory = String(t.value || 'adult_18_plus');
-    render();
+    state.authAgeCategory = t.value;
     return;
   }
   if (t.matches('[data-family-basis-select]')) {
@@ -8990,35 +8941,10 @@ async function sendTutorMessage(text) {
 document.addEventListener('submit', async (e) => {
   const form = e.target;
 
-  if (form.id === 'auth-reset-form') {
-    e.preventDefault();
-    const email = String(new FormData(form).get('email') || '').trim();
-    if (!email) return;
-    try {
-      await api('/api/leads', {
-        method: 'POST',
-        body: {
-          kind: 'support',
-          email,
-          topic: 'password_reset',
-          message: `Запрос восстановления пароля для ${email}`
-        },
-        ignoreAuth: true
-      });
-      toast('Заявка на сброс пароля принята! Инструкция придёт на указанную почту.', 'success');
-      state.authResetOpen = false;
-      render();
-    } catch (err) {
-      toast(err.message || 'Не удалось отправить запрос', 'error');
-    }
-    return;
-  }
 
   if (form.id === 'auth-form') {
     e.preventDefault();
     const fd = new FormData(form);
-    const email = String(fd.get('email') || '').trim();
-    const password = String(fd.get('password') || '');
     try {
       if (state.authMode === 'register') {
         if (!fd.get('offer_accepted')) {
@@ -9031,11 +8957,8 @@ document.addEventListener('submit', async (e) => {
         }
         const role = String(fd.get('role') || state.authRole || 'student');
         const isParentReg = role === 'parent';
-        const ageCategory = String(fd.get('age_category') || state.authAgeCategory || 'adult_18_plus');
-        if (!isParentReg && ageCategory === 'under_14' && !fd.get('consent_parent')) {
-          toast('Для учеников до 14 лет обязательно согласие родителя / законного представителя', 'error');
-          return;
-        }
+        const ageCategory = String(fd.get('age_category') || '');
+        if (!ageCategory || !state.idRegistration) return;
         const subjects = [];
         if (!isParentReg) {
           if (fd.get('subj_math')) subjects.push('math');
@@ -9052,8 +8975,6 @@ document.addEventListener('submit', async (e) => {
         const draft = state.authDiagDraft;
         const payload = {
           name: String(fd.get('name') || '').trim(),
-          email,
-          password,
           role,
           grade: isParentReg ? 11 : Number(fd.get('grade') || state.authGrade || 11),
           exam_type: examType,
@@ -9061,10 +8982,8 @@ document.addEventListener('submit', async (e) => {
           target_score: targetScore,
           age_category: ageCategory,
           offer_accepted: true,
-          offer_version: 'draft-2026-03.1',
+          offer_version: state.idOptions.version,
           consent_pdn: true,
-          consent_parent: isParentReg ? false : Boolean(fd.get('consent_parent')),
-          consent_marketing: Boolean(fd.get('consent_marketing')),
           referral_code: String(fd.get('ref_code') || '').trim() || undefined,
           diag: (!isParentReg && draft) ? {
             exam_type: draft.exam_type || examType,
@@ -9074,7 +8993,10 @@ document.addEventListener('submit', async (e) => {
             weak_topics: draft.weak_topics || []
           } : undefined
         };
-        const res = await api('/api/auth/register', { method: 'POST', body: payload, ignoreAuth: true });
+        const res = await api('/api/auth/id/finish', {method:'POST', body:payload});
+        sessionStorage.removeItem('id_ref');
+        state.idRegistration = null;
+        state.authMode = 'login';
         saveSession(res.token || res.access_token, res.user);
         if (draft) {
           try { localStorage.removeItem('bsp_diag_draft'); } catch { /* ignore */ }
@@ -9090,12 +9012,6 @@ document.addEventListener('submit', async (e) => {
         }
         state.tab = isParentReg ? 'parent' : 'today';
         toast('Аккаунт создан! Добро пожаловать в «без Шпор» 🎉', 'success');
-      } else {
-        const res = await api('/api/auth/login', { method: 'POST', body: { email, password }, ignoreAuth: true });
-        saveSession(res.token || res.access_token, res.user);
-        const role = String(res.user?.role || 'student').toLowerCase();
-        state.tab = role === 'parent' ? 'parent' : (role === 'admin' || role === 'methodist') ? 'admin' : 'today';
-        toast('С возвращением!', 'success');
       }
       await loadCurrentTabData();
     } catch (err) {
@@ -9379,27 +9295,6 @@ document.addEventListener('submit', async (e) => {
     return;
   }
 
-  if (form.id === 'parent-consent-req-form') {
-    e.preventDefault();
-    const fd = new FormData(form);
-    try {
-      const res = await api('/api/parent-consent/request', {
-        method: 'POST',
-        body: {
-          parent_email: String(fd.get('parent_email') || '').trim(),
-          delivery_mode: 'demo_test'
-        }
-      });
-      await loadParentConsentStatus();
-      const me = await api('/api/auth/me').catch(() => null);
-      if (me) state.user = me.user || me;
-      toast(res.test_mode_notice || 'Запрос подтверждения создан', 'success');
-      render();
-    } catch (err) {
-      toast(err.message || 'Не удалось создать запрос', 'error');
-    }
-    return;
-  }
 
   if (form.id === 'npd-external-income-form') {
     e.preventDefault();
@@ -9748,14 +9643,14 @@ document.addEventListener('submit', async (e) => {
         method: 'POST',
         body: {
           kind: 'support',
-          email: String(fd.get('email') || '').trim(),
+          contact: String(fd.get('contact') || '').trim(),
           message: String(fd.get('message') || '').trim(),
           topic: 'Помощник по сайту (передача человеку)'
         },
         ignoreAuth: true
       });
       state.assistantHandoffOpen = false;
-      state.assistantMsgs.push({ role: 'bot', text: 'Заявка передана команде! Ответим на указанную почту.' });
+      state.assistantMsgs.push({ role: 'bot', text: 'Заявка передана команде! Свяжемся по указанному контакту.' });
       toast('Обращение передано оператору', 'success');
       renderAssistantPanel();
     } catch (err) {

@@ -631,7 +631,7 @@ math:{
   {t:'tip',h:'Знак производной: «+» — функция растёт, «−» — убывает. Смена «−» на «+» — минимум.'}],
   simpler:[{t:'p',h:'Крутизна горки в каждой точке — вот и производная. На дне ямки крутизна нулевая: f′ = 0. Формула (xⁿ)′ = n·xⁿ⁻¹ просто «спускает» степень вниз.'}],
   hint:'Возьми производную по правилу (xⁿ)′ = n·xⁿ⁻¹ и приравняй к нулю. Проверь смену знака с «−» на «+».',
-  similar:{h:'Найдите точку минимума функции f(x) = x² − 8x + 1. Ответ — число.',ans:'4',expl:'f′ = 2x − 8 = 0 → x = 4, знак меняется с − на +.'}},
+  similar:{h:'При каком x функция принимает наименьшее значение? f(x) = x² − 8x + 1. Ответ — число.',ans:'4',expl:'f′ = 2x − 8 = 0 → x = 4, знак меняется с − на +.'}},
  check:{blocks:[
   {t:'p',h:'Давай проверим! Пришли решение текстом или фото 📷. Вот как выглядит моя проверка:'},
   {t:'steps',items:['Ученик решает x² − 5x + 6 = 0','D = 25 − 24 = 1 — <b>верно</b> ✓','Записано x = (−5 ± 1)/2 — <b>ошибка знака</b> ✗: в формуле −b, а b = −5, значит −b = +5','Правильно: x = (5 ± 1)/2 → 3 и 2']},
@@ -872,32 +872,32 @@ return {destroy:function(){st.dead=true;st.timers.forEach(clearTimeout)}};
 }
 /* ---------- math practice ---------- */
 var MTASKS=[
-{tag:'Квадратные уравнения',title:'Решите уравнение',f:'x<sup>2</sup> − 5x + 6 = 0',multi:true,ans:[2,3],ph:'Ответ: например, 2; 3',
- hint:'D = b² − 4ac = 25 − 24 = 1. Корни: x = (5 ± √1) / 2.',
+{tag:'Квадратные уравнения',title:'Решите уравнение',f:'x<sup>2</sup> − 5x + 6 = 0',multi:true,ans:[2,3],ph:'Два корня через точку с запятой',
+ hint:'Ищи два числа, сумма которых равна 5, а произведение равно 6. Какие пары делителей есть у 6?',
  wrong:'Проверь знаки коэффициентов: b = −5, значит −b = +5. И не забудь оба корня.',
- steps:[{h:'Коэффициенты: a = 1, b = −5, c = 6.'},{h:'Дискриминант:',f:'D = b<sup>2</sup> − 4ac = 25 − 24 = 1'},{h:'D &gt; 0 — два корня:',f:'x = <span class="fr"><span>5 ± √1</span><span>2</span></span>'},{h:'Получаем ответ:',f:'x<sub>1</sub> = 3,&nbsp; x<sub>2</sub> = 2'}],
+ steps:[{h:'Разложим на множители. При раскрытии скобок получаем',f:'(x − a)(x − b) = x² − (a + b)x + ab'},{h:'Сравним коэффициенты. Нужны сумма 5 и произведение 6. Пара 1 и 6 даёт сумму 7. Пара 2 и 3 подходит.'},{h:'Теперь уравнение имеет вид',f:'(x − 2)(x − 3) = 0'},{h:'Произведение равно нулю, когда хотя бы один множитель равен нулю. Поэтому x = 2 или x = 3.'}],
  ok:'Верно! Корни 2 и 3. Виета: 2 + 3 = 5 и 2 · 3 = 6 ✓',
  g:{kind:'fn',fns:['x*x-5*x+6'],x0:-1,x1:6,y0:-2,y1:8,marks:[[2,0,'x₁=2'],[3,0,'x₂=3']],label:'f(x) = x² − 5x + 6'}},
 {tag:'Линейные уравнения',title:'Решите уравнение',f:'3(x − 2) = x + 4',multi:false,ans:[5],ph:'Ответ: x = …',
- hint:'Раскрой скобки: 3x − 6 = x + 4. Иксы — влево, числа — вправо.',
+ hint:'Умножь на 3 каждое слагаемое в скобках. Затем вычти x из обеих частей равенства.',
  wrong:'После раскрытия скобок: 3x − 6 = x + 4. Вычти x из обеих частей: 2x − 6 = 4.',
  steps:[{h:'Раскрываем скобки:',f:'3x − 6 = x + 4'},{h:'Переносим: иксы влево, числа вправо:',f:'3x − x = 4 + 6'},{h:'Упрощаем:',f:'2x = 10'},{h:'Делим обе части на 2:',f:'x = 5'}],
  ok:'Верно! x = 5. Проверка: 3·(5−2) = 9 и 5+4 = 9 ✓',
- g:{kind:'fn',fns:['3*(x-2)','x+4'],x0:-1,x1:8,y0:-6,y1:14,marks:[[5,9,'x=5']],label:'y = 3(x−2) и y = x+4 · пересечение при x = 5'}},
+ g:{kind:'fn',fns:['3*(x-2)','x+4'],x0:-1,x1:8,y0:-6,y1:14,marks:[[5,9,'x=5']],label:'y = 3(x−2) и y = x+4'}},
 {tag:'Логарифмы',title:'Решите уравнение',f:'log<sub>2</sub>(x − 1) = 3',multi:false,ans:[9],ph:'Ответ: x = …',
- hint:'По определению логарифма: x − 1 = 2³. Не забудь ОДЗ: x − 1 > 0.',
+ hint:'Какое число нужно поставить вместо x − 1, чтобы получить третью степень двойки? Аргумент логарифма должен быть положительным.',
  wrong:'log₂(x−1) = 3 означает x − 1 = 2³ = 8. Прибавь 1 к обеим частям.',
  steps:[{h:'ОДЗ: x − 1 &gt; 0, то есть x &gt; 1.'},{h:'По определению логарифма:',f:'x − 1 = 2<sup>3</sup> = 8'},{h:'Прибавляем 1:',f:'x = 9'},{h:'9 &gt; 1 — ОДЗ выполняется ✓'}],
  ok:'Верно! x = 9, ведь log₂(9−1) = log₂8 = 3 ✓',
  g:{kind:'fn',fns:['Math.log(x-1)/Math.LN2'],x0:1.02,x1:12,y0:-2,y1:5,marks:[[9,3,'x=9']],hline:3,label:'y = log₂(x − 1) · уровень y = 3'}},
 {tag:'Геометрия · Пифагор',title:'Катеты прямоугольного треугольника равны 6 и 8. Найдите гипотенузу.',f:'a = 6,&nbsp; b = 8,&nbsp; c = ?',multi:false,ans:[10],ph:'Ответ: c = …',
- hint:'c² = a² + b² = 36 + 64 = 100. Извлеки квадратный корень.',
+ hint:'Гипотенуза лежит напротив прямого угла. Её квадрат равен сумме квадратов катетов. Как от квадрата перейти к длине?',
  wrong:'Возведи оба катета в квадрат: 36 и 64. Сложи и извлеки корень из суммы.',
  steps:[{h:'Теорема Пифагора:',f:'c<sup>2</sup> = a<sup>2</sup> + b<sup>2</sup>'},{h:'Подставляем:',f:'c<sup>2</sup> = 36 + 64 = 100'},{h:'Извлекаем корень:',f:'c = √100 = 10'},{h:'Это тройка (3, 4, 5), умноженная на 2.'}],
  ok:'Верно! c = 10 — классическая тройка 6-8-10 ✓',
  g:{kind:'geo',label:'Прямоугольный треугольник · чертёж'}},
-{tag:'Производная',title:'Найдите точку минимума функции',f:'f(x) = x<sup>2</sup> − 6x + 5',multi:false,ans:[3],ph:'Ответ: x = …',
- hint:'f′(x) = 2x − 6. Приравняй к нулю и проверь смену знака с «−» на «+».',
+{tag:'Производная',title:'При каком x функция принимает наименьшее значение?',f:'f(x) = x<sup>2</sup> − 6x + 5',multi:false,ans:[3],ph:'Ответ: x = …',
+ hint:'Найди производную. В точке минимума этой параболы она меняет знак с минуса на плюс.',
  wrong:'Нужна точка минимума — значение x, а не f(x). Реши 2x − 6 = 0.',
  steps:[{h:'Берём производную:',f:'f′(x) = 2x − 6'},{h:'Приравниваем к нулю:',f:'2x − 6 = 0 → x = 3'},{h:'Слева от 3 производная отрицательна, справа положительна — знак меняется с «−» на «+».'},{h:'Значит x = 3 — точка минимума:',f:'f(3) = 9 − 18 + 5 = −4'}],
  ok:'Верно! Минимум в точке x = 3, значение функции там −4 ✓',
@@ -995,7 +995,7 @@ function renderTask(){
  inp.value='';inp.placeholder=t.ph;inp.classList.remove('err','ok');inp.disabled=false;
  fb.hidden=true;hintBox.hidden=true;sol.innerHTML='';
  $('[data-glabel]',root).textContent=t.g.label;
- gwrap.innerHTML=t.g.kind==='geo'?geoSVG():graphSVG(t.g);
+ gwrap.innerHTML=t.g.kind==='geo'?geoSVG():graphSVG(Object.assign({},t.g,{marks:[]}));
  attachGraphHover(gwrap,t.g);
  renderDots();
  aiSay('Реши задание и нажми <b>«Проверить ответ»</b>. Застрянешь — дам подсказку или разберу по шагам.');
@@ -1012,15 +1012,17 @@ function confetti(box){
 }
 function check(){
  var t=task(),raw=inp.value.trim();
- if(!raw){inp.classList.add('err');fb.hidden=false;fb.className='m-feedback err';fb.innerHTML=icon('alert')+'<span>Сначала введи ответ — например, '+esc(t.ph.replace('Ответ: ',''))+'</span>';return}
- var numsArr;
- if(t.multi)numsArr=raw.split(/[;,\s]+/).filter(Boolean).map(function(x){return parseFloat(x.replace(',','.'))});
- else numsArr=[parseFloat(raw.replace(',','.').replace(/^x\s*=\s*/i,'').replace(/^c\s*=\s*/i,''))];
- var got=numsArr.filter(function(n){return isFinite(n)}).sort(function(a,b){return a-b});
+ if(!raw){inp.classList.add('err');fb.hidden=false;fb.className='m-feedback err';fb.textContent=t.ph;return}
+ var pieces=t.multi ? raw.split(/\s*;\s*|\s+/) : [raw.replace(t.g.kind==='geo'?/^c\s*=\s*/i:/^x\s*=\s*/i,'')];
+ if(!pieces.every(function(v){return /^[-+]?\d+(?:[.,]\d+)?$/.test(v)})){
+  fb.hidden=false;fb.className='m-feedback err';fb.textContent=t.multi?'Раздели два корня точкой с запятой.':'Введи одно число без пояснений.';return
+ }
+ var got=pieces.map(function(v){return Number(v.replace(',','.'))}).sort(function(a,b){return a-b});
  var exp=t.ans.slice().sort(function(a,b){return a-b});
- var ok=got.length===exp.length&&exp.every(function(v,i){return Math.abs(v-got[i])<1e-6});
+ var ok=got.length===exp.length&&exp.every(function(v,i){return v===got[i]});
  fb.hidden=false;
  if(ok){
+  if(t.g.kind==='fn'){gwrap.innerHTML=graphSVG(t.g);attachGraphHover(gwrap,t.g)}
   fb.className='m-feedback ok';fb.innerHTML=icon('checkCircle')+'<span>'+t.ok+'</span>';confetti(fb);
   inp.classList.remove('err');inp.classList.add('ok');
   st.solved[st.idx]=true;renderDots();
@@ -1038,11 +1040,13 @@ function check(){
 function showHint(){hintBox.hidden=false;hintBox.innerHTML=icon('bulb')+'<span>'+task().hint+'</span>';aiSay('Подсказка открыта. Попробуй решить с ней — и проверь ответ!')}
 function stepItem(s,i){return '<li class="sol-step" style="--d:'+(i*0.06)+'s"><span class="sn">'+(i+1)+'</span><div><p>'+s.h+'</p>'+(s.f?'<div class="sf">'+s.f+'</div>':'')+'</div></li>'}
 function showAll(){
+ if(!st.attempts&&!st.solved[st.idx]){showHint();return}
  sol.innerHTML=task().steps.map(stepItem).join('');
  requestAnimationFrame(function(){$$('.sol-step',sol).forEach(function(li){li.classList.add('in')})});
  aiSay('Полное решение ниже. Разбери каждый шаг — и попробуй следующее задание самостоятельно.');
 }
 function stepByStep(){
+ if(!st.attempts&&!st.solved[st.idx]){showHint();return}
  if(st.stepping)return;st.stepping=true;
  var gen=st.gen;
  sol.innerHTML='';aiSay('Разбираю по шагам — следи за ходом мысли 👇');
@@ -1251,118 +1255,7 @@ function trackEvent(event,meta){
  }catch(e){}
 }
 /* ---------- auth ---------- */
-function vEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)}
-function authHTML(mode,opts){
-opts=opts||{};
-var tabs=mode==='recover'?'':'<div class="auth-tabs"><button type="button" data-mode="login" class="'+(mode==='login'?'on':'')+'">Вход</button><button type="button" data-mode="register" class="'+(mode==='register'?'on':'')+'">Регистрация</button></div>';
-var head='<div class="auth-head"><div class="auth-logo">'+icon('zap')+'</div><h3>'+(mode==='login'?'С возвращением!':mode==='register'?'Создай бесплатный аккаунт':'Восстановление пароля')+'</h3><p>'+(mode==='login'?'Продолжи подготовку с того места, где остановился.':mode==='register'?'Диагностика, персональный план и 5 сообщений ИИ каждый день — бесплатно.':'Укажи почту — пришлём ссылку для сброса пароля.')+'</p></div>';
-var form='';
-if(mode==='register'){
- var exam=opts.exam||'ЕГЭ';
- form='<div class="field"><label>Имя</label><input type="text" data-f="name" placeholder="Как тебя зовут?" value="'+esc(opts.name||'')+'"></div>'+
- '<div class="field"><label>Почта</label><input type="email" data-f="email" placeholder="you@example.ru"></div>'+
- '<div class="field"><label>Пароль</label><input type="password" data-f="pass" placeholder="Минимум 6 символов"></div>'+
- '<div class="field-row"><div class="field"><label>Экзамен</label><select data-f="exam"><option'+(exam==='ЕГЭ'?' selected':'')+'>ЕГЭ</option><option'+(exam==='ОГЭ'?' selected':'')+'>ОГЭ</option></select></div>'+
- '<div class="field"><label>Предметы</label><div class="check-row"><label class="ck"><input type="checkbox" data-subj="math" checked><i></i>Математика</label><label class="ck"><input type="checkbox" data-subj="inf" checked><i></i>Информатика</label></div></div></div>'+
- (opts.plan==='pro'?'<div class="plan-note">'+icon('zap')+'<span>Выбран тариф <b>PRO</b> — после регистрации откроется оформление подписки (демо).</span></div>':'')+
- '<label class="ck agree"><input type="checkbox" data-f="agree"><i></i><span>Принимаю <a href="#/legal" data-nav="/legal">условия сервиса</a> и политику конфиденциальности</span></label>'+
- '<button type="button" class="btn btn-primary btn-lg btn-block" data-submit>'+icon('arrowR')+'Создать аккаунт бесплатно</button>';
-}else if(mode==='login'){
- form='<div class="field"><label>Почта</label><input type="email" data-f="email" placeholder="you@example.ru"></div>'+
- '<div class="field"><label>Пароль</label><input type="password" data-f="pass" placeholder="Твой пароль"></div>'+
- '<div class="auth-links"><button type="button" class="link" data-mode="recover">Забыли пароль?</button></div>'+
- '<button type="button" class="btn btn-primary btn-lg btn-block" data-submit>'+icon('arrowR')+'Войти</button>';
-}else{
- form='<div class="field"><label>Почта</label><input type="email" data-f="email" placeholder="you@example.ru"></div>'+
- '<button type="button" class="btn btn-primary btn-lg btn-block" data-submit>'+icon('mail')+'Отправить ссылку</button>'+
- '<div class="auth-links"><button type="button" class="link" data-mode="login">← Вернуться ко входу</button></div>';
-}
-return '<div class="auth">'+tabs+head+'<div class="auth-form">'+form+'</div><a href="/app/" class="btn btn-soft btn-block" style="margin-top:12px">'+icon('zap')+'Быстрый вход (демо) → /app/</a><p class="demo-note">'+icon('info')+'Регистрация и вход работают через серверный API (/api/auth). Данные защищены по 152-ФЗ.</p></div>';
-}
-function wireAuth(root,done,mode,opts){
-var cur=mode;
-function rerender(m){cur=m;root.innerHTML=authHTML(m,opts)}
-if(root._aw)return;
-root._aw=true;
-on(root,'click','[data-mode]',function(e,b){rerender(b.getAttribute('data-mode'))});
-on(root,'click','[data-submit]',function(e,btn){
- var get=function(f){var el=$('[data-f="'+f+'"]',root);return el?el.value.trim():''};
- $$('.field',root).forEach(function(f){f.classList.remove('err')});
- var bad=[];
- if(cur==='register'&&get('name').length<2)bad.push('name');
- if(!vEmail(get('email')))bad.push('email');
- if(cur!=='recover'&&get('pass').length<6)bad.push('pass');
- if(cur==='register'&&!$('[data-f="agree"]',root).checked)bad.push('agree');
- if(bad.length){
-  bad.forEach(function(f){var el=$('[data-f="'+f+'"]',root);var fl=el.closest('.field')||el.closest('.ck');if(fl)fl.classList.add('err')});
-  toast('error',cur==='register'?'Проверь поля: имя, почту, пароль (от 6 символов) и согласие с условиями.':cur==='login'?'Введи корректную почту и пароль от 6 символов.':'Введи корректную почту.');
-  return;
- }
- btn.classList.add('loading');btn.disabled=true;
- if(cur==='recover'){
-  var recEmail=get('email');
-  fetch('/api/leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'support',email:recEmail,topic:'password_reset',message:'Запрос восстановления пароля с главной страницы'})})
-  .then(function(r){return r.json().catch(function(){return {}}).then(function(d){return {ok:r.ok,data:d}})})
-  .then(function(res){
-   btn.classList.remove('loading');btn.disabled=false;
-   if(!res.ok){
-    var rmsg=(res.data&&(res.data.detail||res.data.error))||'Не удалось отправить заявку. Попробуй позже.';
-    toast('error',typeof rmsg==='string'?rmsg:'Ошибка отправки заявки');
-    return;
-   }
-   var tn=(res.data&&res.data.ticket_number)||'—';
-   root.innerHTML='<div class="auth-done">'+icon('mail')+'<h3>Заявка #'+esc(tn)+' принята</h3><p>Ответим на <b>'+esc(recEmail)+'</b> в рабочие часы 9:00–21:00 мск и поможем восстановить доступ.</p><button type="button" class="btn btn-ghost" data-mode="login">Вернуться ко входу</button></div>';
-  })
-  .catch(function(){
-   btn.classList.remove('loading');btn.disabled=false;
-   toast('error','Сервер временно недоступен. Попробуй повторить запрос позже.');
-  });
-  return;
- }
- var ep=cur==='register'?'/api/auth/register':'/api/auth/login';
- var payload;
- if(cur==='register'){
-  var examSel=$('[data-f="exam"]',root);
-  var subjs=[];
-  var cM=$('[data-subj="math"]',root),cI=$('[data-subj="inf"]',root);
-  if(cM&&cM.checked)subjs.push('math');
-  if(cI&&cI.checked)subjs.push('inf');
-  if(!subjs.length)subjs.push('math');
-  payload={name:get('name'),email:get('email'),password:get('pass'),role:'student',exam_type:(examSel&&examSel.value==='ОГЭ'?'oge':'ege'),subjects:subjs,consent_pdn:true,diag:S.diag||undefined};
- }else{
-  payload={email:get('email'),password:get('pass')};
- }
- fetch(ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
- .then(function(r){return r.json().catch(function(){return {}}).then(function(d){return {ok:r.ok,status:r.status,data:d}})})
- .then(function(res){
-  btn.classList.remove('loading');btn.disabled=false;
-  if(!res.ok){
-   var msg=(res.data&&(res.data.detail||res.data.error||res.data.message))||'Не удалось выполнить вход. Проверь данные.';
-   toast('error',typeof msg==='string'?msg:'Ошибка авторизации');
-   return;
-  }
-  var tok=(res.data&&(res.data.token||res.data.access_token))||'';
-  if(tok){try{localStorage.setItem('bezshpor_token',tok)}catch(err){}}
-  var u=(res.data&&res.data.user)||{name:cur==='register'?get('name'):get('email').split('@')[0],email:get('email'),plan:opts&&opts.plan==='pro'?'pro':'free'};
-  S.user=u;LS.set('user',S.user);Bus.emit('auth',S.user);
-  trackEvent(cur==='register'?'register_success':'login_success',{plan:opts&&opts.plan});
-  toast('success',cur==='register'?'Аккаунт создан! Переходим в кабинет…':'С возвращением! Переходим в кабинет…');
-  if(done)done();
-  setTimeout(function(){location.href='/app/'},250);
- })
- .catch(function(){
-  btn.classList.remove('loading');btn.disabled=false;
-  toast('error','Сервер /api временно недоступен. Попробуй позже или перейди в /app/.');
- });
-});
-}
-function openAuth(mode,opts){
- trackEvent('open_auth',{mode:mode,plan:opts&&opts.plan});
- openModal({size:'sm',cls:'auth-modal',html:authHTML(mode,opts),onMount:function(body,close){
-  wireAuth(body,close,mode,opts);
-  var first=$('input',body);if(first)setTimeout(function(){first.focus()},320);
- }});
-}
+function openAuth(){location.assign('/app/')}
 /* ---------- support & site assistant ---------- */
 function supportHTML(){
 return '<div class="support"><div class="auth-head"><div class="auth-logo teal">'+icon('msg')+'</div><h3>Поддержка и Помощник</h3><p>Задай вопрос ИИ-помощнику по сайту или оставь обращение команде.</p></div>'+
@@ -1375,7 +1268,7 @@ return '<div class="support"><div class="auth-head"><div class="auth-logo teal">
 '<div data-supview="form" hidden>'+
 '<div class="sup-contacts"><a href="mailto:support@bezshpor.ru">'+icon('mail')+'support@bezshpor.ru</a><span class="small muted">Ответы и отчёты — прямо внутри сайта</span></div>'+
 '<div class="field"><label>Тема</label><select data-f="topic"><option>Вопрос по подготовке</option><option>Оплата и подписка</option><option>Техническая проблема</option><option>Сотрудничество</option><option>Другое</option></select></div>'+
-'<div class="field"><label>Твоя почта</label><input type="email" data-f="email" placeholder="you@example.ru"></div>'+
+'<div class="field"><label>Контакт для ответа</label><input maxlength="120" data-f="contact" placeholder="Например, ссылка на профиль VK"></div>'+
 '<div class="field"><label>Сообщение</label><textarea data-f="msg" rows="4" placeholder="Опиши вопрос — чем подробнее, тем быстрее поможем"></textarea></div>'+
 '<button type="button" class="btn btn-primary btn-block" data-send>'+icon('send')+'Отправить сообщение</button>'+
 '</div></div>';
@@ -1407,19 +1300,19 @@ function wireSupport(root){
  on(root,'click','[data-asstsend]',function(){var inp=$('[data-asstin]',root);if(inp)askSiteAsst(inp.value)});
  on(root,'keydown','[data-asstin]',function(e){if(e.key==='Enter'){e.preventDefault();askSiteAsst(e.target.value)}});
  on(root,'click','[data-send]',function(e,btn){
-  var email=$('[data-f="email"]',root).value.trim(),msg=$('[data-f="msg"]',root).value.trim(),topic=$('[data-f="topic"]',root).value;
+  var contact=$('[data-f="contact"]',root).value.trim(),msg=$('[data-f="msg"]',root).value.trim(),topic=$('[data-f="topic"]',root).value;
   var ok=true;
-  if(!vEmail(email)){$('[data-f="email"]',root).closest('.field').classList.add('err');ok=false}
+  if(contact.length<3){$('[data-f="contact"]',root).closest('.field').classList.add('err');ok=false}
   if(msg.length<10){$('[data-f="msg"]',root).closest('.field').classList.add('err');ok=false}
-  if(!ok){toast('error','Укажи корректную почту и сообщение от 10 символов.');return}
+  if(!ok){toast('error','Укажи контакт для ответа и сообщение от 10 символов.');return}
   btn.classList.add('loading');btn.disabled=true;
-  fetch('/api/leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'support',email:email,topic:topic,message:msg})})
+  fetch('/api/leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'support',contact:contact,topic:topic,message:msg})})
   .then(function(r){return r.json().catch(function(){return {}}).then(function(d){return {ok:r.ok,data:d}})})
   .then(function(res){
    btn.classList.remove('loading');btn.disabled=false;
    if(!res.ok){toast('error','Не удалось отправить обращение. Попробуй позже.');return}
-   var num=(res.data&&res.data.id)||(1000+Math.floor(Math.random()*9000));
-   root.innerHTML='<div class="auth-done">'+icon('checkCircle')+'<h3>Сообщение отправлено!</h3><p>Ответим на <b>'+esc(email)+'</b> в течение рабочего дня. Номер обращения: <b>#'+esc(num)+'</b>.</p></div>';
+   var num=res.data.ticket_number||res.data.id||'—';
+   root.innerHTML='<div class="auth-done">'+icon('checkCircle')+'<h3>Сообщение отправлено!</h3><p>Свяжемся по указанному контакту. Номер обращения: <b>#'+esc(num)+'</b>.</p></div>';
    toast('success','Обращение отправлено в поддержку');
   })
   .catch(function(){
@@ -1468,24 +1361,7 @@ openModal({size:'lg',html:
 '<div class="rep-card"><span>Пробный ЕГЭ</span><b>71<i>/100</i></b><em>прошлый пробник: 64 · +7</em></div>'+
 '<div class="rep-card"><span>Пройдено программы</span><b>54%</b><div class="rep-bar lime"><i style="width:54%"></i></div><em>по плану к марту</em></div></div>'+
 '<div class="rep-rec"><h4>'+icon('bulb')+'Рекомендации ИИ</h4><ul><li>Слабая тема недели — <b>стереометрия</b>: добавить 2 коротких занятия по 20 минут.</li><li>Отличная динамика в Python: можно переходить к заданиям №26–27.</li><li>Серия занятий 16 дней — предложите небольшую награду за постоянство 🙂</li></ul></div>'+
-'<div class="rep-send"><input type="email" placeholder="Почта родителя" data-repmail><button type="button" class="btn btn-primary" data-repsend>'+icon('mail')+'Отправить отчёт</button></div></div>',
-onMount:function(body){
- on(body,'click','[data-repsend]',function(e,btn){
-  var v=$('[data-repmail]',body).value.trim();
-  if(!vEmail(v)){toast('error','Введи корректную почту родителя');return}
-  btn.classList.add('loading');btn.disabled=true;
-  fetch('/api/leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'parent_report',email:v,topic:'Запрос примера отчёта родителя',message:'Отправить еженедельный отчёт родителя на почту'})})
-  .then(function(r){
-   btn.classList.remove('loading');btn.disabled=false;
-   if(!r.ok){toast('error','Не удалось отправить заявку. Попробуй позже.');return}
-   toast('success','Заявка сохранена — отчёт придёт на '+esc(v));
-  })
-  .catch(function(){
-   btn.classList.remove('loading');btn.disabled=false;
-   toast('error','Нет связи с сервером /api/leads.');
-  });
- });
-}});
+'<div class="rep-send"><a href="/app/" class="btn btn-primary">Открыть кабинет</a></div></div>'});
 }
 /* ---------- header / mobile ---------- */
 var mmenuOpen=false;
@@ -2019,7 +1895,7 @@ function finish(body,close,auto){
  var correct=0,weak=[];
  qs.forEach(function(q,i){
   var a=st.answers[i];
-  var ok=q.type==='choice'?a===q.a:(a!=null&&Math.abs(parseFloat(String(a).replace(',','.'))-parseFloat(q.ans))<1e-9);
+  var ok=q.type==='choice'?a===q.a:(a!=null&&String(a).trim()!==''&&Number(String(a).trim().replace(',','.'))===Number(String(q.ans).replace(',','.')));
   if(ok)correct++;else if(weak.indexOf(q.topic)<0)weak.push(q.topic);
  });
  var score=Math.round(correct/qs.length*100);
@@ -2030,7 +1906,7 @@ function finish(body,close,auto){
  var circ=2*Math.PI*44;
  var review=qs.map(function(q,i){
   var a=st.answers[i];
-  var ok=q.type==='choice'?a===q.a:(a!=null&&Math.abs(parseFloat(String(a).replace(',','.'))-parseFloat(q.ans))<1e-9);
+  var ok=q.type==='choice'?a===q.a:(a!=null&&String(a).trim()!==''&&Number(String(a).trim().replace(',','.'))===Number(String(q.ans).replace(',','.')));
   var your=a==null?'—':(q.type==='choice'?q.opts[a]:a);
   var right=q.type==='choice'?q.opts[q.a]:q.ans;
   return '<div class="rev-row '+(ok?'ok':'bad')+'"><i>'+icon(ok?'checkCircle':'x')+'</i><div><b>'+(i+1)+'. '+q.q+'</b><span>Твой ответ: <b>'+esc(String(your))+'</b> · верный: <b>'+esc(String(right))+'</b></span><p>'+q.expl+'</p></div></div>';
@@ -2220,13 +2096,13 @@ return '<section id="cta" class="sec"><div class="container"><div class="cta-pan
 /* ---------- pages ---------- */
 var LEGAL=[
 ['offer','Публичная оферта','Сервис «без Шпор» представляет собой программно-информационный сервис, предназначенный для самостоятельной подготовки пользователей к экзаменам ЕГЭ и ОГЭ. Исполнитель — физическое лицо, применяющее налог на профессиональный доход (НПД, ФЗ № 422-ФЗ); без регистрации ИП/ООО и без привлечения наёмных преподавателей (актуальные ФИО, ИНН, email, адрес и дата редакции публикуются из конфигурации исполнителя после заполнения владельцем). Исполнитель предоставляет пользователю доступ к информационным материалам, интерактивным заданиям, инструментам автоматической проверки ответов, статистике использования сервиса, функциям искусственного интеллекта и персонализированным рекомендациям. Формируемый сервисом персональный маршрут подготовки носит исключительно рекомендательный характер. Пользователь вправе самостоятельно изменять последовательность изучения материалов, пропускать отдельные темы, отказываться от рекомендаций и выбирать иные доступные материалы. Пользователь самостоятельно определяет продолжительность, периодичность, содержание и объём своей подготовки. Результаты диагностических, тренировочных и проверочных заданий предоставляются для самостоятельной оценки знаний и формирования рекомендаций. Недостижение рекомендуемых показателей выполнения заданий не ограничивает доступ пользователя к другим материалам, предусмотренным приобретённым тарифом. Сервис не проводит государственную итоговую аттестацию, не присваивает квалификации и не выдаёт документы об образовании или квалификации. Расчётные показатели готовности к экзамену имеют информационный характер. Исполнитель не гарантирует получение определённого количества экзаменационных баллов. Рекомендации и объяснения, сформированные с применением искусственного интеллекта, могут содержать неточности и предназначены для использования в качестве вспомогательного инструмента самостоятельной подготовки. Настоящая оферта не исключает обязательную ответственность исполнителя и не ограничивает установленные законом права потребителей (Закон РФ № 2300-1, ГК РФ).'],
-['privacy','Политика конфиденциальности','Мы собираем минимум данных: имя, почту, возрастную категорию, учебную статистику и технические cookies. Данные хранятся на серверах в РФ. Для обращений с персональными данными, документами или фото используется российский контур (Yandex Cloud с отключённым логированием запросов x-data-logging-enabled: false) или локальный разбор; в иностранный LLM-API передаётся только обезличенный математический запрос без ФИО, фото, контактов и ID аккаунта. Удалить аккаунт и данные можно по запросу на privacy@bezshpor.ru в течение 30 дней.'],
+['privacy','Политика конфиденциальности','Для входа пользователь выбирает VK ID или Яндекс ID. Мы не запрашиваем доступ к почте. Для входа используется временный cookie на 10 минут. Мы обрабатываем псевдоним или имя, производный идентификатор VK ID или Яндекс ID, возрастную категорию, учебную статистику и технические cookies. Данные хранятся на серверах в РФ. Для обращений с персональными данными, документами или фото используется российский контур (Yandex Cloud с отключённым логированием запросов x-data-logging-enabled: false) или локальный разбор; в иностранный LLM-API передаётся только обезличенный математический запрос без ФИО, фото, контактов и ID аккаунта. В обращении в поддержку мы обрабатываем указанный вами контакт и текст сообщения. Удаление данных можно запросить через поддержку.'],
 ['terms','Пользовательское соглашение','«без Шпор» — программно-информационный сервис для самостоятельной подготовки, не являющийся образовательной организацией, не проводящий государственную итоговую аттестацию и не выдающий документы об образовании. Персональный маршрут носит рекомендательный характер; пользователь вправе свободно выбирать темы и пропускать материалы в пределах приобретённого доступа. Ответы ИИ-помощника носят вспомогательный характер и могут содержать неточности: пользователь самостоятельно перепроверяет значимые решения. Запрещены автоматизированные запросы вне интерфейса, передача аккаунта третьим лицам и копирование/публикация материалов банка заданий.'],
 ['subscription','Условия доступа и оплаты (НПД)','По умолчанию на первом коммерческом этапе действует разовая оплата выбранного периода доступа (30, 90 или 365 дней либо дополнительный пакет) без автоматического продления. Стоимость доступа фиксируется на момент заказа (tariff_version и terms_version). Если в будущем будет включено автопродление, его можно отключить в личном кабинете в один клик; доступ сохраняется до конца оплаченного периода. Электронная квитанция платёжного провайдера не является чеком НПД: чек формируется отдельно через «Мой налог» или уполномоченного партнёра ФНС с достоверным наименованием услуги («Предоставление доступа к сервису „без Шпор“ на N календарных дней»).'],
 ['refund','Условия возврата','Отказаться от договора и подать электронное обращение за возвратом (полным или частичным) можно в личном кабинете в любой момент — без ограничения по проценту использованных лимитов. Возврат рассчитывается и производится в соответствии со ст. 32 Закона РФ «О защите прав потребителей» и ст. 782 ГК РФ; при технических проблемах по нашей вине возвращается полная сумма. Отключение автопродления и отзыв платёжных реквизитов доступны отдельно в 1 клик.'],
-['consent','Согласия','При регистрации отдельно фиксируются: (1) акцепт договора/оферты (обязательно), (2) согласие на обработку персональных данных по 152-ФЗ (обязательно), (3) для учеников до 14 лет — согласие родителя / законного представителя, выступающего заказчиком и плательщиком, и (4) необязательное согласие на рекламные и маркетинговые сообщения, отказ от которого не ограничивает доступ к сервису.']];
+['consent','Согласие на обработку данных','Я согласен на автоматизированный сбор, запись, хранение, уточнение и использование идентификатора входа, имени или псевдонима, возрастной группы, настроек и результатов для ведения профиля, сохранения прогресса и подготовки рекомендаций. Согласие действует до удаления профиля или отзыва через поддержку. После отзыва обработка на этом основании прекращается. Рассылка, доступ родителя к статистике и покупка в это согласие не входят. Самостоятельная регистрация доступна с 14 лет.']];
 var SAMPLES={
-'math-profile':{t:'Пример разбора ИИ · профиль',q:'Найдите точку минимума функции f(x) = x² − 8x + 3.',steps:['f′(x) = 2x − 8','2x − 8 = 0 → x = 4','Знак f′ меняется с «−» на «+» → это минимум','Ответ: x = 4 · f(4) = −13']},
+'math-profile':{t:'Пример разбора ИИ · профиль',q:'При каком x функция принимает наименьшее значение? f(x) = x² − 8x + 3.',steps:['f′(x) = 2x − 8','2x − 8 = 0 → x = 4','Знак f′ меняется с «−» на «+» → это минимум','Ответ: x = 4 · f(4) = −13']},
 'math-base':{t:'Пример разбора ИИ · база',q:'Товар стоил 800 ₽ и подешевел на 15%. Сколько стоит теперь?',steps:['15% от 800 = 800 · 0,15 = 120 ₽','800 − 120 = 680 ₽','Быстрее: 800 · 0,85 = 680 ₽','Ответ: 680 ₽']},
 'inf-ege':{t:'Пример разбора ИИ · Python',q:'Сколько чисел от 1 до 1000 делятся на 15?',steps:['k = 0','for i in range(1, 1001):','    if i % 3 == 0 and i % 5 == 0: k += 1','print(k)  # 66']},
 'math-oge':{t:'Пример разбора ИИ · ОГЭ',q:'Решите уравнение 2x + 6 = 0.',steps:['2x = −6','x = −6 / 2','Ответ: x = −3','Проверка: 2·(−3) + 6 = 0 ✓']},
@@ -2287,9 +2163,9 @@ var ROUTES={
 '/parents':{html:function(){return pageHeroHTML('users','Для родителей','Будьте уверены в подготовке ребёнка','Прозрачная статистика, еженедельные отчёты и рекомендации ИИ — всё прямо в кабинете родителя на сайте.','<span class="chip chip-teal">отчёт каждый понедельник на сайте</span><span class="chip chip-blue">без доступа к переписке</span>')+'<section class="sec"><div class="container">'+pricingBandHTML()+'<div class="subj-ai-grid" style="margin-top:34px">'+[['calendar','Регулярность','Видно, сколько дней подряд занимается ребёнок и где выпадают недели.'],['chart','Динамика','Прогноз баллов по каждому предмету и история пробников.'],['users','Отчёты на сайте','Каждый понедельник обновляется сводка и рекомендации прямо в кабинете родителя.'],['shield','Безопасность','Никакой рекламы и внешних ссылок. Переписка с ИИ остаётся приватной.']].map(function(c,i){return '<div class="sa-card rv" style="--d:'+(i*0.06)+'s"><i>'+icon(c[0])+'</i><h3>'+c[1]+'</h3><p>'+c[2]+'</p></div>'}).join('')+'</div></div></section>'},
  init:function(){}},
 '/login':{html:function(){return '<section class="sec auth-page"><div class="container auth-pg-grid"><div class="auth-side"><span class="eyebrow">'+icon('zap')+'без Шпор</span><h1>Продолжай в своём темпе</h1><ul class="hero-benefits"><li>'+icon('checkCircle')+'План и прогресс сохранены</li><li>'+icon('checkCircle')+'ИИ помнит твои слабые темы</li><li>'+icon('checkCircle')+'Пробники — с того же места</li></ul></div><div class="auth-card card rv" id="pgAuth"></div></div></section>'},
- init:function(page){var box=$('#pgAuth',page);box.innerHTML=authHTML('login',{});wireAuth(box,function(){navigate('/dashboard')},'login',{})}},
-'/register':{html:function(){return '<section class="sec auth-page"><div class="container auth-pg-grid"><div class="auth-side"><span class="eyebrow">'+icon('zap')+'без Шпор</span><h1>Бесплатный старт подготовки</h1><ul class="hero-benefits"><li>'+icon('checkCircle')+'Диагностика и персональный план</li><li>'+icon('checkCircle')+'15 сообщений ИИ-репетитору</li><li>'+icon('checkCircle')+'Пробный экзамен в подарок</li><li>'+icon('checkCircle')+'Без карты — просто почта</li></ul></div><div class="auth-card card rv" id="pgAuth"></div></div></section>'},
- init:function(page){var box=$('#pgAuth',page);box.innerHTML=authHTML('register',{});wireAuth(box,function(){navigate('/dashboard')},'register',{})}},
+ init:function(){location.replace('/app/')}},
+'/register':{html:function(){return '<section class="sec auth-page"><div class="container auth-pg-grid"><div class="auth-side"><span class="eyebrow">'+icon('zap')+'без Шпор</span><h1>Бесплатный старт подготовки</h1><ul class="hero-benefits"><li>'+icon('checkCircle')+'Диагностика и персональный план</li><li>'+icon('checkCircle')+'15 сообщений ИИ-репетитору</li><li>'+icon('checkCircle')+'Пробный экзамен в подарок</li><li>'+icon('checkCircle')+'Без карты · VK ID или Яндекс ID</li></ul></div><div class="auth-card card rv" id="pgAuth"></div></div></section>'},
+ init:function(){location.replace('/app/')}},
 '/dashboard':{html:function(){return '<section class="sec"><div class="container">'+(S.user?'<div class="dash-banner ok rv">'+icon('checkCircle')+'<span>Кабинет пользователя <b>'+esc(S.user.name)+'</b> · демо-данные для примера</span></div>':'<div class="dash-banner rv">'+icon('info')+'<span>Это демо-кабинет с данными примера. <button type="button" class="link" data-auth="register">Создай аккаунт</button>, чтобы сохранять свой прогресс.</span></div>')+'<div class="dash-root rv"></div></div></section>'},
  init:function(page){createDashboard($('.dash-root',page))}},
 '/support':{html:function(){return pageHeroHTML('msg','Поддержка','Мы на связи','Отвечаем ежедневно с 9:00 до 21:00 мск, среднее время ответа — 2 часа.','<span class="chip chip-teal">'+icon('clock')+'~2 часа</span>')+'<section class="sec"><div class="container sup-grid"><div class="auth-card card rv" id="pgSup"></div><div class="sup-side">'+[['mail','Почта','support@bezshpor.ru — вопросы по оплате, доступу и технике.'],['users','Кабинет на сайте','Все уведомления, отчёты родителя и обращения работают прямо внутри сайта.'],['book','База ответов','19 подробных ответов в разделе «Вопросы» на главной.']].map(function(c,i){return '<div class="sa-card rv" style="--d:'+(i*0.06)+'s"><i>'+icon(c[0])+'</i><h3>'+c[1]+'</h3><p>'+c[2]+'</p></div>'}).join('')+'<button type="button" class="btn btn-soft btn-block rv" data-sec="faq">'+icon('search')+'Открыть вопросы и ответы</button></div></div></section>'},

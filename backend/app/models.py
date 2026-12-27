@@ -643,3 +643,14 @@ class PlatformSetting(Base):
 
 # Keep Float imported cleanly in case future scoring fields use it
 _UNUSED_FLOAT = Float
+
+
+class LoginFlow(Base):
+    """Short-lived browser binding. Only hashes of bearer values are stored."""
+    __tablename__ = "login_flows"
+    browser: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(12))
+    state_hash: Mapped[str] = mapped_column(String(64))
+    verifier: Mapped[str] = mapped_column(String(100))
+    expires: Mapped[datetime] = mapped_column(DateTime, index=True)
+    identity: Mapped[str | None] = mapped_column(String(64))

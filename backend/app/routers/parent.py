@@ -235,6 +235,8 @@ def create_parent_consent_request(
     import hashlib
     from app.content_governance import log_audit_event
 
+    if user.password_hash == "!social":
+        raise HTTPException(403, "Запросы по почте отключены для входа через ID.")
     email_norm = payload.parent_email.strip().lower()
     if "@" not in email_norm or "." not in email_norm.split("@")[-1]:
         raise HTTPException(status_code=400, detail="Укажите корректный email родителя / законного представителя.")

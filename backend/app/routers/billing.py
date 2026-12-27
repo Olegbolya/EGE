@@ -733,7 +733,7 @@ def request_order_refund(
         ticket_number=ticket_num,
         kind="support",
         name=user.name,
-        email=user.email,
+        email="" if user.password_hash == "!social" else user.email,
         topic="refund_request",
         message=f"Запрос возврата ({ref_info['refund_amount_rub']} ₽) по заказу {order.order_number}: {payload.reason}",
         meta={

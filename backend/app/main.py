@@ -17,7 +17,7 @@ from app.content_governance import (
 )
 from app.database import Base, SessionLocal, engine
 from app.models import Task
-from app.routers import admin, auth, billing, exams, learning, parent, public, tutor
+from app.routers import admin, auth, social, billing, exams, learning, parent, public, tutor
 from app.seed import seed_database
 
 
@@ -231,6 +231,7 @@ app.add_middleware(
 for _r in (
     public.router,
     auth.router,
+    social.router,
     learning.router,
     exams.router,
     tutor.router,

@@ -53,7 +53,8 @@ def is_parent_consent_valid(
     )
     status = getattr(user, "parent_consent_status", "not_required") or "not_required"
     if status == "not_required":
-        return True
+        # This checks representative approval, not eligibility for free use.
+        return getattr(user, "age_category", None) == "adult_18_plus"
     if status != "verified" or getattr(user, "parent_confirmed_at", None) is None:
         return False
 
@@ -137,7 +138,7 @@ def build_parent_child_view(
         if include_full_analytics:
             sub = _get_active_subscription(db, child.id)
             empty_view.update({
-                "email": child.email,
+                "email": None if child.password_hash == "!social" else child.email,
                 "topics_progress": [],
                 "subscription": _serialize_subscription(sub),
                 "mock_exams": [],
@@ -380,7 +381,7 @@ def build_parent_child_view(
     milestones.sort(key=lambda x: x["date"] or "", reverse=True)
 
     view.update({
-        "email": child.email,
+        "email": None if child.password_hash == "!social" else child.email,
         "topics_progress": summary["topics_progress"],
         "subscription": _serialize_subscription(sub),
         "mock_exams": mock_exams_list,

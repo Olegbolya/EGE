@@ -117,6 +117,19 @@ router = APIRouter()
 
 @router.post("/api/auth/register")
 def register(payload: RegisterIn, db: Session = Depends(get_db)):
+    if settings.PUBLICATION_MODE == "commercial" or payload.email.strip().lower().startswith("id:"):
+        raise HTTPException(403, "Войдите через VK ID или Яндекс ID.")
+    return create_user(payload, db)
+
+
+def create_user(payload: RegisterIn, db: Session, *, social=False):
+    commercial = settings.PUBLICATION_MODE == "commercial"
+    if (commercial or social) and ("age_category" not in payload.model_fields_set or payload.offer_accepted is not True):
+        raise HTTPException(400, "Укажите возрастную категорию и отдельно примите условия сервиса.")
+    if payload.role == "parent" and payload.age_category != "adult_18_plus":
+        raise HTTPException(400, "Родительский кабинет предназначен для взрослых.")
+    if commercial and payload.age_category == "under_14":
+        raise HTTPException(403, "Регистрация до 14 лет временно закрыта до проверки полномочий представителя.")
     if not payload.consent_pdn:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -133,7 +146,8 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
             detail="Для учеников младше 14 лет обязательно согласие родителя / законного представителя; оплату оформляет родитель.",
         )
     email_norm = payload.email.strip().lower()
-    check_rate_limit(f"auth_reg:{email_norm}", 10, 60)
+    if not social:
+        check_rate_limit(f"auth_reg:{email_norm}", 10, 60)
     if db.scalar(select(User).where(User.email == email_norm)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -148,11 +162,11 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
             referred_by_id = referrer.id
 
     now = utcnow()
-    is_minor_student = payload.role == "student" and payload.age_category in ("under_14", "age_14_17")
+    needs_representative = payload.role == "student" and payload.age_category == "under_14"
     user = User(
         name=payload.name.strip(),
         email=email_norm,
-        password_hash=hash_password(payload.password),
+        password_hash="!social" if social else hash_password(payload.password),
         role=payload.role,
         grade=payload.grade if payload.role == "student" else None,
         exam_type=payload.exam_type,
@@ -160,7 +174,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
         target_score=payload.target_score,
         exam_date=date.today() + timedelta(days=150) if payload.role == "student" else None,
         consent_pdn=True,
-        consent_parent=bool(payload.consent_parent),
+        consent_parent=needs_representative and bool(payload.consent_parent),
         age_category=payload.age_category,
         offer_accepted=True if payload.offer_accepted is None else bool(payload.offer_accepted),
         offer_version=payload.offer_version or settings.LEGAL_DOCS_VERSION,
@@ -169,9 +183,9 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
         consent_recorded_at=now,
         email_verified=False,
         parent_confirmed_at=None,
-        parent_consent_status="pending" if is_minor_student else "not_required",
-        parent_consent_version=(payload.offer_version or settings.LEGAL_DOCS_VERSION) if is_minor_student else None,
-        parent_stats_enabled=True,
+        parent_consent_status="pending" if needs_representative else "not_required",
+        parent_consent_version=(payload.offer_version or settings.LEGAL_DOCS_VERSION) if needs_representative else None,
+        parent_stats_enabled=not (commercial or social),
         referral_code=_unique_code(db, User.referral_code, "BS"),
         referred_by_id=referred_by_id,
         invite_code=_unique_code(db, User.invite_code, "INV"),
@@ -194,6 +208,8 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
 
 @router.post("/api/auth/login")
 def login(payload: LoginIn, db: Session = Depends(get_db)):
+    if settings.PUBLICATION_MODE == "commercial":
+        raise HTTPException(403, "Войдите через VK ID или Яндекс ID.")
     email_norm = payload.email.strip().lower()
     check_rate_limit(f"auth_login:{email_norm}", 15, 60)
     user = db.scalar(select(User).where(User.email == email_norm))
@@ -210,7 +226,7 @@ def login(payload: LoginIn, db: Session = Depends(get_db)):
 
 @router.post("/api/auth/demo-login")
 def demo_login(payload: DemoLoginIn, db: Session = Depends(get_db)):
-    if not settings.ENABLE_DEMO_LOGIN:
+    if settings.PUBLICATION_MODE == "commercial" or not settings.ENABLE_DEMO_LOGIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Демо-вход отключён.",
@@ -270,7 +286,7 @@ def update_profile(
                     detail="Без шпор! Нельзя перенести дату экзамена на ближайшие 3 дня ради досрочного открытия памятки.",
                 )
         user.exam_date = new_date
-    if payload.consent_parent is not None:
+    if payload.consent_parent is not None and user.age_category == "under_14":
         # User's declaration alone NEVER verifies legal-representative consent.
         user.consent_parent = bool(payload.consent_parent)
         if payload.consent_parent and getattr(user, "parent_consent_status", "not_required") == "not_required":

@@ -63,7 +63,8 @@ def _serialize_user(user: User) -> dict[str, Any]:
     return {
         "id": user.id,
         "name": user.name,
-        "email": user.email,
+        "email": None if user.password_hash == "!social" else user.email,
+        "login_provider": user.email.split(":")[1] if user.password_hash == "!social" else None,
         "role": user.role,
         "grade": user.grade,
         "exam_type": user.exam_type,

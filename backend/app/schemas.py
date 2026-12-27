@@ -93,8 +93,8 @@ PROMO_CODES = {
 class LeadIn(BaseModel):
     kind: Literal["lead", "support", "parent_report"] = "lead"
     name: str | None = None
-    email: str = Field(min_length=3, max_length=255)
-    contact: str | None = None
+    email: str = Field(default="", min_length=3, max_length=255)
+    contact: str | None = Field(default=None, min_length=3, max_length=120)
     topic: str | None = None
     message: str | None = None
     meta: dict[str, Any] | None = None
