@@ -357,11 +357,12 @@ def confirm_parent_consent(token: str, payload: ParentConsentConfirmIn, db: Sess
     if not req:
         raise HTTPException(status_code=404, detail="Запрос подтверждения не найден.")
     student = db.get(User, req.student_id)
-    if req.status == "pending" and req.expires_at <= utcnow():
-        req.status = "expired"
-        if student and getattr(student, "parent_consent_status", "not_required") == "pending":
-            student.parent_consent_status = "expired"
-        db.commit()
+    if req.status == "expired" or (req.status == "pending" and req.expires_at <= utcnow()):
+        if req.status != "expired":
+            req.status = "expired"
+            if student and getattr(student, "parent_consent_status", "not_required") == "pending":
+                student.parent_consent_status = "expired"
+            db.commit()
         raise HTTPException(status_code=410, detail="Срок действия ссылки подтверждения истёк.")
     if req.status != "pending":
         raise HTTPException(status_code=400, detail=f"Запрос уже в статусе «{req.status}».")
