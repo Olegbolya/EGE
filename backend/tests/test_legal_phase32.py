@@ -149,12 +149,12 @@ def test_p32_consent_03_confirm_requires_both_flags_and_blocks_demo_in_commercia
 
 def test_p32_consent_04_reject_and_expire_transitions(client: TestClient):
     tok, _ = _register_user(client, age_category="age_14_17", consent_parent=False)
-    r1 = client.post("/api/parent-consent/request", json={"parent_email": "p-rej@example.ru", "delivery_mode": "email"}, headers=_auth(tok))
+    r1 = client.post("/api/parent-consent/request", json={"parent_email": "p-rej@example.ru", "delivery_mode": "demo_test"}, headers=_auth(tok))
     t1 = r1.json()["request"]["token"]
     rej = client.post(f"/api/parent-consent/{t1}/reject", json={"reason": "Отказ"})
     assert rej.status_code == 200 and rej.json()["parent_consent_status"] == "rejected"
 
-    r2 = client.post("/api/parent-consent/request", json={"parent_email": "p-exp@example.ru", "delivery_mode": "email"}, headers=_auth(tok))
+    r2 = client.post("/api/parent-consent/request", json={"parent_email": "p-exp@example.ru", "delivery_mode": "demo_test"}, headers=_auth(tok))
     t2 = r2.json()["request"]["token"]
     with SessionLocal() as db:
         row = db.query(ParentConsentRequest).filter(ParentConsentRequest.token == t2).first()

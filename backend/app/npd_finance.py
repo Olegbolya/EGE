@@ -531,7 +531,7 @@ def build_npd_finance_summary(db: Session, year: int | None = None, month: int |
             year=eff_year,
             reason=f"Превышение годового лимита НПД ({net_year_income} > {annual_limit} ₽). Требуется ручная проверка статуса в ФНС.",
         )
-        db.flush()
+        db.commit()
 
     triggered_thresholds = [th for th in NPD_WARNING_THRESHOLDS if limit_used_pct >= th]
     limit_warnings = [
