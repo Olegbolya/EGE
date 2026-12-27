@@ -12,6 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.config import settings
+from app.content_governance import (
+    apply_task_publishable_sql_filter,
+    compute_norm_hash,
+    is_task_publishable,
+    is_version_publishable,
+)
 from app.database import get_db
 from app.generators import generate_batch_for_topic, generate_task
 from app.helpers import (
@@ -36,6 +42,7 @@ from app.helpers import (
     _touch_streak,
     _unique_code,
     _unlock_achievement,
+    evaluate_task_answer,
 )
 from app.lectures import get_lecture
 from app.llm_gateway import (
@@ -48,9 +55,12 @@ from app.llm_gateway import (
 from app.models import (
     Achievement,
     AnalyticsEvent,
+    AssessmentSession,
     Attempt,
     BonusLedger,
     Bookmark,
+    ContentItem,
+    ContentVersion,
     Lead,
     LectureCompletion,
     MockExam,
@@ -186,7 +196,7 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
                 "kind": "lecture",
                 "topic_id": tp["topic_id"],
                 "title": f"Лекция: {tp['title']}",
-                "subtitle": f"{prio_prefix}{'Кот Пифагор' if tp['subject'] == 'math' else 'Бобёр Байт'} • +{25} бонусов",
+                "subtitle": f"{prio_prefix}{'Кот Пифагор' if tp['subject'] == 'math' else 'Бобёр Байт'} • +5 бонусов",
                 "minutes": tp["estimated_minutes"],
                 "priority": is_prio,
             })
@@ -195,7 +205,7 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
                 "kind": "test",
                 "topic_id": tp["topic_id"],
                 "title": f"Контрольная (9 задач): {tp['title']}",
-                "subtitle": f"{prio_prefix}Порог зачёта 70% • +40 бонусов за первый зачёт",
+                "subtitle": f"{prio_prefix}Порог зачёта 70% • +10 бонусов за первый зачёт",
                 "minutes": 20,
                 "priority": is_prio,
             })
@@ -272,31 +282,56 @@ def get_topic_detail(topic_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Тема не найдена.")
     counts = {}
     for diff in (1, 2, 3):
-        counts[str(diff)] = db.scalar(
+        c_stmt = apply_task_publishable_sql_filter(
             select(func.count(Task.id)).where(
                 Task.topic_id == topic_id,
                 Task.difficulty == diff,
-                Task.is_active.is_(True),
             )
-        ) or 0
-    practice_rows = list(
-        db.scalars(
-            select(Task)
-            .where(Task.topic_id == topic_id, Task.is_active.is_(True))
-            .order_by(Task.difficulty.asc(), Task.id.asc())
-            .limit(3)
         )
-    )
+        counts[str(diff)] = db.scalar(c_stmt) or 0
+    p_stmt = apply_task_publishable_sql_filter(
+        select(Task).where(Task.topic_id == topic_id)
+    ).order_by(Task.difficulty.asc(), Task.id.asc()).limit(3)
+    practice_rows = [t for t in db.scalars(p_stmt) if is_task_publishable(db, t, channel="free_practice")[0]]
     if len(practice_rows) < 3:
         _ensure_test_tasks(db, topic_id)
-        practice_rows = list(
-            db.scalars(
-                select(Task)
-                .where(Task.topic_id == topic_id, Task.is_active.is_(True))
-                .order_by(Task.difficulty.asc(), Task.id.asc())
-                .limit(3)
-            )
-        )
+        p_stmt = apply_task_publishable_sql_filter(
+            select(Task).where(Task.topic_id == topic_id)
+        ).order_by(Task.difficulty.asc(), Task.id.asc()).limit(3)
+        practice_rows = [t for t in db.scalars(p_stmt) if is_task_publishable(db, t, channel="free_practice")[0]]
+
+    # R03: Filter out any lecture segment whose registered ContentVersion or dependency was withdrawn
+    raw_lec = get_lecture(topic_id)
+    safe_lec = raw_lec
+    if raw_lec and isinstance(raw_lec.get("segments"), list):
+        safe_segs: list[dict[str, Any]] = []
+        for seg in raw_lec["segments"]:
+            sid = seg.get("id")
+            if sid:
+                item = db.scalar(select(ContentItem).where(ContentItem.ref_key == f"lecture_seg:{sid}"))
+                if item:
+                    ver = db.scalar(
+                        select(ContentVersion)
+                        .where(ContentVersion.item_id == item.id)
+                        .order_by(desc(ContentVersion.revision), desc(ContentVersion.id))
+                        .limit(1)
+                    )
+                    ok_seg, seg_reason = is_version_publishable(db, ver, channel="free_practice")
+                    if not ok_seg:
+                        safe_segs.append({
+                            "id": sid,
+                            "title": seg.get("title") or "Блок временно недоступен",
+                            "withdrawn": True,
+                            "withdrawn_reason": seg_reason,
+                            "speech": "",
+                            "formula_or_code": "",
+                            "kind": seg.get("kind") or topic.subject,
+                            "widget": None,
+                        })
+                        continue
+            safe_segs.append(seg)
+        safe_lec = {**raw_lec, "segments": safe_segs}
+
     return {
         "topic": {
             "id": topic.id,
@@ -309,7 +344,7 @@ def get_topic_detail(topic_id: str, db: Session = Depends(get_db)):
             "is_free_trial": topic.is_free_trial,
             "estimated_minutes": topic.estimated_minutes,
         },
-        "lecture": get_lecture(topic_id),
+        "lecture": safe_lec,
         "task_counts": counts,
         "practice_tasks": [_serialize_task_public(t) for t in practice_rows],
     }
@@ -348,6 +383,7 @@ def complete_lecture(
 
 @router.get("/api/tasks")
 def list_tasks(
+    response: Response,
     subject: str | None = None,
     exam_type: str | None = None,
     topic_id: str | None = None,
@@ -355,18 +391,21 @@ def list_tasks(
     limit: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
-    stmt = select(Task).where(Task.is_active.is_(True))
+    base_stmt = apply_task_publishable_sql_filter(select(Task))
     if subject:
-        stmt = stmt.where(Task.subject == subject)
+        base_stmt = base_stmt.where(Task.subject == subject)
     if exam_type:
-        stmt = stmt.where(Task.exam_type == exam_type)
+        base_stmt = base_stmt.where(Task.exam_type == exam_type)
     if topic_id:
-        stmt = stmt.where(Task.topic_id == topic_id)
+        base_stmt = base_stmt.where(Task.topic_id == topic_id)
     if difficulty is not None:
-        stmt = stmt.where(Task.difficulty == difficulty)
-    stmt = stmt.order_by(Task.difficulty, Task.id).limit(limit)
-    tasks = list(db.scalars(stmt))
-    return [_serialize_task_public(t) for t in tasks]
+        base_stmt = base_stmt.where(Task.difficulty == difficulty)
+
+    # Filter publishable governance rules BEFORE LIMIT and COUNT
+    all_candidates = list(db.scalars(base_stmt.order_by(Task.difficulty, Task.id)))
+    eligible = [t for t in all_candidates if is_task_publishable(db, t, channel="free_practice")[0]]
+    response.headers["X-Total-Count"] = str(len(eligible))
+    return [_serialize_task_public(t) for t in eligible[:limit]]
 
 
 @router.post("/api/tasks/{task_id}/hint")
@@ -377,7 +416,7 @@ def get_task_hint(
     db: Session = Depends(get_db),
 ):
     task = db.get(Task, task_id)
-    if not task or not task.is_active:
+    if not task or not is_task_publishable(db, task, channel="free_practice")[0]:
         raise HTTPException(status_code=404, detail="Задача не найдена.")
     hints = task.hints or []
     if not hints:
@@ -415,7 +454,7 @@ def submit_attempt(
     db: Session = Depends(get_db),
 ):
     task = db.get(Task, task_id)
-    if not task or not task.is_active:
+    if not task or not is_task_publishable(db, task, channel="free_practice")[0]:
         raise HTTPException(status_code=404, detail="Задача не найдена.")
 
     used_hints_int = int(payload.used_hints) if not isinstance(payload.used_hints, bool) else (1 if payload.used_hints else 0)
@@ -435,7 +474,8 @@ def submit_attempt(
     ) is not None
     effective_hints = max(used_hints_int, 1 if (hint_ev or prev_hinted_att) else 0)
 
-    is_correct = _answers_match(payload.answer, task.answer)
+    eval_res = evaluate_task_answer(payload.answer, task)
+    is_correct = bool(eval_res["ok"])
 
     already_solved = db.scalar(
         select(Attempt.id).where(
@@ -503,9 +543,26 @@ def submit_attempt(
         "expected_answer": task.answer,
         "solution_md": task.solution_md,
         "mascot_comment": comment,
+        "format_hint": eval_res.get("format_hint"),
         "bonus_awarded": bonus_awarded,
         "bonus_points": user.bonus_points,
     }
+
+
+def _lecture_statement_norm_hashes(topic_id: str) -> set[str]:
+    lec = get_lecture(topic_id)
+    out: set[str] = set()
+    if not lec:
+        return out
+    for seg in lec.get("segments") or []:
+        ps = (seg.get("problem_statement") or "").strip()
+        if ps:
+            out.add(compute_norm_hash(ps))
+        chk = seg.get("check") or {}
+        cq = (chk.get("q") or "").strip()
+        if cq:
+            out.add(compute_norm_hash(cq))
+    return out
 
 
 @router.get("/api/topics/{topic_id}/test")
@@ -520,8 +577,7 @@ def get_topic_test(
     # R13: Exclude the 3 inline lecture practice tasks (+ student's already solved tasks) from the control test
     practice_ids = set(
         db.scalars(
-            select(Task.id)
-            .where(Task.topic_id == topic_id, Task.is_active.is_(True))
+            apply_task_publishable_sql_filter(select(Task.id).where(Task.topic_id == topic_id))
             .order_by(Task.difficulty.asc(), Task.id.asc())
             .limit(3)
         )
@@ -537,12 +593,41 @@ def get_topic_test(
             )
         )
         practice_ids |= solved_ids
-    tasks = _ensure_test_tasks(db, topic_id, exclude_ids=practice_ids)
+    # L03: Exclude any statement shown as a worked example or check inside the lecture
+    lec_hashes = _lecture_statement_norm_hashes(topic_id)
+    tasks = _ensure_test_tasks(db, topic_id, exclude_ids=practice_ids, exclude_norm_hashes=lec_hashes)
+    diff_counts = {1: 0, 2: 0, 3: 0}
+    for t in tasks:
+        if t.difficulty in diff_counts:
+            diff_counts[t.difficulty] += 1
+    is_complete = len(tasks) == 9 and diff_counts == {1: 4, 2: 3, 3: 2}
+    assessment_id: int | None = None
+    if user:
+        sess = AssessmentSession(
+            user_id=user.id,
+            scope="control_test",
+            topic_id=topic_id,
+            skill_matrix_version="2026-v2",
+            issued_task_ids=[t.id for t in tasks],
+            issued_version_ids=[t.content_version_id for t in tasks],
+            expected_count=9,
+            is_graded=is_complete,
+            scoring_revision="v2",
+            state="in_progress",
+        )
+        db.add(sess)
+        db.commit()
+        db.refresh(sess)
+        assessment_id = sess.id
     return {
         "topic_id": topic_id,
         "title": topic.title,
+        "assessment_id": assessment_id,
+        "is_graded": is_complete,
+        "expected_count": 9,
         "threshold_pct": 70,
         "total": len(tasks),
+        "incomplete_notice": None if is_complete else "Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.",
         "tasks": [_serialize_task_public(t) for t in tasks],
     }
 
@@ -558,87 +643,141 @@ def submit_topic_test(
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
 
-    seen_ids: set[int] = set()
+    session: AssessmentSession | None = None
+    if payload.assessment_id is not None:
+        session = db.get(AssessmentSession, payload.assessment_id)
+        if not session or session.user_id != user.id or session.topic_id != topic_id:
+            raise HTTPException(status_code=404, detail="Сессия контрольной не найдена.")
+        # G07: Idempotent replay — return saved result with zero duplicate events/bonuses
+        if session.state == "finished" and isinstance(session.result_payload, dict):
+            return {**session.result_payload, "bonus_awarded": 0, "idempotent_replay": True}
+
+    ans_by_id: dict[int, str] = {}
+    for ans in payload.answers:
+        if ans.task_id not in ans_by_id:
+            ans_by_id[ans.task_id] = ans.answer
+
     items: list[dict[str, Any]] = []
     correct_count = 0
-    for ans in payload.answers:
-        if ans.task_id in seen_ids or len(seen_ids) >= 9:
-            continue
-        seen_ids.add(ans.task_id)
-        task = db.get(Task, ans.task_id)
-        if not task or task.topic_id != topic_id:
-            continue
-        ok = _answers_match(ans.answer, task.answer)
-        if ok:
-            correct_count += 1
-        items.append({
-            "task_id": task.id,
-            "difficulty": task.difficulty,
-            "statement_md": task.statement_md,
-            "user_answer": ans.answer.strip(),
-            "expected_answer": task.answer,
-            "correct": ok,
-            "solution_md": task.solution_md,
-        })
-        db.add(
-            Attempt(
-                user_id=user.id,
-                task_id=task.id,
-                topic_id=topic_id,
-                user_answer=ans.answer.strip(),
-                correct=ok,
-                used_hints=0,
+    if session is not None:
+        # G06: Strict composition verification — only accept issued_task_ids
+        issued_ids = list(session.issued_task_ids or [])
+        is_graded = bool(session.is_graded and len(issued_ids) == session.expected_count)
+        for tid in issued_ids:
+            task = db.get(Task, tid)
+            if not task or task.topic_id != topic_id:
+                continue
+            raw_ans = ans_by_id.get(tid, "")
+            ok = bool(evaluate_task_answer(raw_ans, task)["ok"]) if raw_ans.strip() else False
+            if ok:
+                correct_count += 1
+            items.append({
+                "task_id": task.id,
+                "difficulty": task.difficulty,
+                "statement_md": task.statement_md,
+                "user_answer": raw_ans.strip(),
+                "expected_answer": task.answer,
+                "answer_type": task.answer_type,
+                "correct": ok,
+                "solution_md": task.solution_md,
+            })
+            db.add(
+                Attempt(
+                    user_id=user.id,
+                    task_id=task.id,
+                    topic_id=topic_id,
+                    user_answer=raw_ans.strip(),
+                    correct=ok,
+                    used_hints=0,
+                )
             )
-        )
+        total = len(issued_ids) or len(items)
+    else:
+        seen_ids: set[int] = set()
+        for ans in payload.answers:
+            if ans.task_id in seen_ids or len(seen_ids) >= 9:
+                continue
+            task = db.get(Task, ans.task_id)
+            if not task or task.topic_id != topic_id:
+                continue
+            seen_ids.add(ans.task_id)
+            ok = bool(evaluate_task_answer(ans.answer, task)["ok"]) if ans.answer.strip() else False
+            if ok:
+                correct_count += 1
+            items.append({
+                "task_id": task.id,
+                "difficulty": task.difficulty,
+                "statement_md": task.statement_md,
+                "user_answer": ans.answer.strip(),
+                "expected_answer": task.answer,
+                "answer_type": task.answer_type,
+                "correct": ok,
+                "solution_md": task.solution_md,
+            })
+            db.add(
+                Attempt(
+                    user_id=user.id,
+                    task_id=task.id,
+                    topic_id=topic_id,
+                    user_answer=ans.answer.strip(),
+                    correct=ok,
+                    used_hints=0,
+                )
+            )
+        total = len(items)
+        is_graded = total == 9
 
-    total = 9
-    score_pct = round(correct_count / total * 100)
-    passed = score_pct >= 70
-
-    already_passed = db.scalar(
-        select(TestSubmission.id).where(
-            TestSubmission.user_id == user.id,
-            TestSubmission.topic_id == topic_id,
-            TestSubmission.passed.is_(True),
-        )
-    ) is not None
+    # G05: Never divide an incomplete set by 9; mark incomplete set as ungraded practice
+    score_pct = round(correct_count / total * 100) if total > 0 else 0
+    # G08: Exact integer comparison before rounding (6/9 => 600 < 630 False; 7/9 => 700 >= 630 True)
+    passed = bool(is_graded and total > 0 and (correct_count * 100 >= 70 * total))
 
     bonus_awarded = 0
-    if passed and not already_passed:
-        bonus_awarded = 10
-        _add_bonus(db, user, bonus_awarded, "test_passed", f"Контрольная сдана: {topic.title}")
-        _unlock_achievement(db, user.id, "test_passed")
-
-    # Spaced repetition update: [1, 3, 7, 14, 30]
-    review = db.scalar(
-        select(SpacedReview).where(
-            SpacedReview.user_id == user.id,
-            SpacedReview.topic_id == topic_id,
-        )
-    )
+    next_days = 1
     now = utcnow()
-    if passed:
-        new_stage = min(len(REVIEW_INTERVALS) - 1, (review.stage + 1) if review else 0)
-    else:
-        new_stage = 0
-    next_days = REVIEW_INTERVALS[new_stage]
-    if not review:
-        review = SpacedReview(
-            user_id=user.id,
-            topic_id=topic_id,
-            stage=new_stage,
-            interval_days=next_days,
-            next_review_at=now + timedelta(days=next_days),
-            last_score_pct=score_pct,
-            updated_at=now,
+    if is_graded:
+        already_passed = db.scalar(
+            select(TestSubmission.id).where(
+                TestSubmission.user_id == user.id,
+                TestSubmission.topic_id == topic_id,
+                TestSubmission.passed.is_(True),
+            )
+        ) is not None
+
+        if passed and not already_passed:
+            bonus_awarded = 10
+            _add_bonus(db, user, bonus_awarded, "test_passed", f"Контрольная сдана: {topic.title}")
+            _unlock_achievement(db, user.id, "test_passed")
+
+        # Spaced repetition update: [1, 3, 7, 14, 30]
+        review = db.scalar(
+            select(SpacedReview).where(
+                SpacedReview.user_id == user.id,
+                SpacedReview.topic_id == topic_id,
+            )
         )
-        db.add(review)
-    else:
-        review.stage = new_stage
-        review.interval_days = next_days
-        review.next_review_at = now + timedelta(days=next_days)
-        review.last_score_pct = score_pct
-        review.updated_at = now
+        if passed:
+            new_stage = min(len(REVIEW_INTERVALS) - 1, (review.stage + 1) if review else 0)
+        else:
+            new_stage = 0
+        next_days = REVIEW_INTERVALS[new_stage]
+        if not review:
+            review = SpacedReview(
+                user_id=user.id,
+                topic_id=topic_id,
+                stage=new_stage,
+                interval_days=next_days,
+                next_review_at=now + timedelta(days=next_days),
+                last_score_pct=score_pct,
+                updated_at=now,
+            )
+            db.add(review)
+        else:
+            review.stage = new_stage
+            review.interval_days = next_days
+            review.next_review_at = now + timedelta(days=next_days)
+            review.last_score_pct = score_pct
+            review.updated_at = now
 
     db.add(
         TestSubmission(
@@ -649,10 +788,14 @@ def submit_topic_test(
             score_pct=score_pct,
             passed=passed,
             details=items,
+            assessment_id=session.id if session else None,
+            graded=is_graded,
+            scoring_revision="v2",
+            needs_regrade=False,
         )
     )
     _touch_streak(user)
-    if passed:
+    if is_graded and passed:
         _notify_linked_parents(
             db,
             user,
@@ -660,9 +803,13 @@ def submit_topic_test(
             f"Зачтена контрольная: {user.name}",
             f"Тема «{topic.title}» сдана на {score_pct}% ({correct_count}/{total}).",
         )
-    db.commit()
 
-    if topic.subject == "math":
+    if not is_graded:
+        mascot_summary = (
+            f"Тренировка без оценки завершена: {correct_count} из {total} ({score_pct}%). "
+            "Пока не хватает новых задач для зачёта — прогресс сохранён, на оценку не влияет."
+        )
+    elif topic.subject == "math":
         mascot_summary = (
             f"Мяу, блестяще! {correct_count} из {total} ({score_pct}%) — тема зачтена. Повторим через {next_days} дн.!"
             if passed
@@ -675,17 +822,27 @@ def submit_topic_test(
             else f"{correct_count} из {total} ({score_pct}%). Не беда — изучи разборы ниже, подкрутим слабые шаги и пересдадим!"
         )
 
-    return {
+    result_payload = {
+        "assessment_id": session.id if session else None,
+        "graded": is_graded,
+        "expected_count": 9,
         "correct_count": correct_count,
         "total": total,
         "score_pct": score_pct,
         "threshold_pct": 70,
         "passed": passed,
-        "next_review_days": next_days,
+        "next_review_days": next_days if is_graded else None,
+        "notice": None if is_graded else "Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.",
         "bonus_awarded": bonus_awarded,
         "mascot_summary": mascot_summary,
         "items": items,
     }
+    if session is not None:
+        session.state = "finished"
+        session.finished_at = now
+        session.result_payload = result_payload
+    db.commit()
+    return result_payload
 
 
 @router.post("/api/sprint/start")
@@ -793,7 +950,7 @@ def sprint_submit(
         task = db.get(Task, ans.task_id)
         if not task:
             continue
-        ok = _answers_match(ans.answer, task.answer) if ans.answer.strip() else False
+        ok = bool(evaluate_task_answer(ans.answer, task)["ok"]) if ans.answer.strip() else False
         if ok:
             correct_count += 1
         db.add(

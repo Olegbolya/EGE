@@ -173,59 +173,127 @@ export function renderMathHTML(raw, { displayMode = false, auto = false } = {}) 
   }
 }
 
-// Unified typed answer checker matching backend evaluate_typed_answer (R07)
+// Unified typed answer checker matching backend evaluate_typed_answer (G01–G04)
+function _gcdBig(a, b) {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1n;
+}
+
+function _parseExactFrac(raw) {
+  let s = String(raw ?? '').trim().replace(/,/g, '.').replace(/\s+/g, '').replace(/[−–—]/g, '-');
+  if (!s) return null;
+  const fm = s.match(/^(-?\d+)\/(-?\d+)$/);
+  if (fm) {
+    let n = BigInt(fm[1]);
+    let d = BigInt(fm[2]);
+    if (d === 0n) return null;
+    if (d < 0n) { n = -n; d = -d; }
+    const g = _gcdBig(n, d);
+    return { n: n / g, d: d / g };
+  }
+  const dm = s.match(/^(-?)(\d+)(?:\.(\d+))?$/);
+  if (dm) {
+    const sign = dm[1] === '-' ? -1n : 1n;
+    const intPart = dm[2];
+    const fracPart = dm[3] || '';
+    const scale = 10n ** BigInt(fracPart.length);
+    let n = sign * BigInt(intPart + fracPart);
+    let d = scale;
+    const g = _gcdBig(n, d);
+    return { n: n / g, d: d / g };
+  }
+  return null;
+}
+
 function _normAnsToken(raw) {
   let s = String(raw ?? '').trim().toLowerCase().replace(/,/g, '.').replace(/\s+/g, '');
   s = s.replace(/[−–—]/g, '-').replace(/ё/g, 'е');
   if (!s) return '';
   if (/^0\d+$/.test(s)) return s;
-  const fracM = s.match(/^(-?\d+)\/(-?\d+)$/);
-  if (fracM) {
-    const a = Number(fracM[1]);
-    const b = Number(fracM[2]);
-    if (b !== 0) return String(a / b);
-  }
-  if (/^-?\d+(?:\.\d+)?$/.test(s)) {
-    const n = Number(s);
-    if (Number.isFinite(n)) return String(n);
-  }
+  const fr = _parseExactFrac(s);
+  if (fr) return fr.d === 1n ? String(fr.n) : `${fr.n}/${fr.d}`;
   return s;
+}
+
+function _splitTupleJS(raw) {
+  let s = String(raw ?? '').trim();
+  if ((s.startsWith('(') && s.endsWith(')')) || (s.startsWith('[') && s.endsWith(']'))) {
+    s = s.slice(1, -1).trim();
+  }
+  if (s.includes(';')) return s.split(';').map((x) => x.trim()).filter(Boolean);
+  if (/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)*$/.test(s)) {
+    return s.split(',').map((x) => x.trim()).filter(Boolean);
+  }
+  return s ? [s] : [];
 }
 
 export function checkTypedAnswer(userAns, expectedAns, answerType = null) {
   const uRaw = String(userAns ?? '').trim().replace(/[−–—]/g, '-');
-  if (!uRaw) return false;
+  if (!uRaw) return { ok: false, formatHint: 'Введите ответ перед проверкой.' };
+  const rawType = String(answerType || '').trim().toLowerCase();
+  const atype = rawType === 'ordered_pair' ? 'ordered_tuple' : (rawType === 'code' ? 'digit_string' : rawType);
   const alts = String(expectedAns ?? '').split('|').map((x) => x.trim()).filter(Boolean);
+  let lastHint = null;
   for (const eRawRaw of alts) {
     const eRaw = eRawRaw.replace(/[−–—]/g, '-');
-    if (answerType === 'code' || /^0\d+$/.test(eRaw)) {
-      if (uRaw === eRaw) return true;
+    if (atype === 'digit_string' || /^0\d+$/.test(eRaw)) {
+      if (uRaw === eRaw) return { ok: true, formatHint: null };
+      lastHint = 'Сохрани ведущие нули и точную длину кода.';
       continue;
     }
-    if (answerType === 'ordered_pair' || (eRaw.startsWith('(') && eRaw.endsWith(')') && eRaw.includes(';'))) {
-      const up = uRaw.replace(/^[([\s]+|[)\]\s]+$/g, '').split(';').map(_normAnsToken).filter(Boolean);
-      const ep = eRaw.replace(/^[([\s]+|[)\]\s]+$/g, '').split(';').map(_normAnsToken).filter(Boolean);
-      if (up.length === ep.length && up.every((v, i) => v === ep[i])) return true;
+    if (atype === 'ordered_tuple' || (eRaw.startsWith('(') && eRaw.endsWith(')') && eRaw.includes(';'))) {
+      const up = _splitTupleJS(uRaw).map(_normAnsToken);
+      const ep = _splitTupleJS(eRaw).map(_normAnsToken);
+      if (up.length !== ep.length) {
+        lastHint = `Ожидается упорядоченная пара из ${ep.length} чисел (через точку с запятой).`;
+        continue;
+      }
+      if (up.every((v, i) => v === ep[i])) return { ok: true, formatHint: null };
       continue;
     }
-    if (answerType === 'boolean' || /^(true|false)$/i.test(eRaw)) {
-      if (uRaw.toLowerCase() === eRaw.toLowerCase()) return true;
+    if (atype === 'boolean' || /^(true|false)$/i.test(eRaw)) {
+      if (uRaw.toLowerCase() === eRaw.toLowerCase()) return { ok: true, formatHint: null };
+      lastHint = 'Введите True или False.';
       continue;
     }
-    const up = uRaw.split(';').map(_normAnsToken).filter(Boolean);
-    const ep = eRaw.split(';').map(_normAnsToken).filter(Boolean);
-    if (up.length === 1 && ep.length === 1) {
-      if (up[0] === ep[0]) return true;
-      const un = Number(up[0]);
-      const en = Number(ep[0]);
-      if (Number.isFinite(un) && Number.isFinite(en) && Math.abs(un - en) < 1e-6) return true;
-    } else if (up.length === ep.length) {
+    if (atype === 'integer') {
+      const ufr = _parseExactFrac(uRaw);
+      const efr = _parseExactFrac(eRaw);
+      if (!ufr || ufr.d !== 1n) { lastHint = 'Ожидается целое число.'; continue; }
+      if (efr && ufr.n === efr.n && ufr.d === efr.d) return { ok: true, formatHint: null };
+      continue;
+    }
+    if (atype === 'exact_fraction' || atype === 'fraction' || atype === 'decimal') {
+      const ufr = _parseExactFrac(uRaw);
+      const efr = _parseExactFrac(eRaw);
+      if (!ufr) { lastHint = atype === 'exact_fraction' ? 'Ожидается точная дробь (например, 1/3).' : 'Ожидается число.'; continue; }
+      if (efr && ufr.n === efr.n && ufr.d === efr.d) return { ok: true, formatHint: null };
+      continue;
+    }
+    if (atype === 'set' || eRaw.includes(';')) {
+      const up = uRaw.split(';').map(_normAnsToken).filter(Boolean);
+      const ep = eRaw.split(';').map(_normAnsToken).filter(Boolean);
+      if (new Set(up).size !== up.length) { lastHint = 'В ответе не должно быть повторяющихся элементов.'; continue; }
+      if (up.length !== ep.length) { lastHint = `Ожидается ровно ${ep.length} знач. через точку с запятой.`; continue; }
       const su = [...up].sort();
       const se = [...ep].sort();
-      if (su.every((v, i) => v === se[i])) return true;
+      if (su.every((v, i) => v === se[i])) return { ok: true, formatHint: null };
+      continue;
     }
+    const uTok = _normAnsToken(uRaw);
+    const eTok = _normAnsToken(eRaw);
+    if (uTok === eTok) return { ok: true, formatHint: null };
+    const ufr = _parseExactFrac(uRaw);
+    const efr = _parseExactFrac(eRaw);
+    if (ufr && efr && ufr.n === efr.n && ufr.d === efr.d) return { ok: true, formatHint: null };
   }
-  return false;
+  return { ok: false, formatHint: lastHint };
 }
 
 

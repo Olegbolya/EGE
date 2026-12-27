@@ -35,6 +35,7 @@ from app.helpers import (
     _touch_streak,
     _unique_code,
     _unlock_achievement,
+    evaluate_task_answer,
 )
 from app.route_engine import _ru_plural
 from app.lectures import get_lecture
@@ -385,6 +386,8 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
             "exam_type": child.exam_type,
             "subjects": child.subjects,
             "target_score": child.target_score,
+            "access_basis": "По коду-приглашению ученика",
+            "linked_at": lnk.created_at.isoformat() if lnk.created_at else None,
             "stats": {
                 "solved_total": summary["solved_total"],
                 "accuracy_pct": summary["accuracy_pct"],
@@ -406,14 +409,50 @@ def parent_children(user: User = Depends(get_current_user), db: Session = Depend
                 "accuracy_pct": round(weekly_correct / weekly_attempts * 100) if weekly_attempts else 0,
                 "tests_taken": weekly_tests,
                 "summary_text": (
-                    f"За последние 7 дней: {weekly_attempts} {_ru_plural(weekly_attempts, 'попытка', 'попытки', 'попыток')} "
+                    f"За последние 7 дней: {weekly_attempts} {_ru_plural(weekly_attempts, 'тренировочная попытка', 'тренировочные попытки', 'тренировочных попыток')} "
                     f"({weekly_correct} {_ru_plural(weekly_correct, 'верная', 'верные', 'верных')}), "
-                    f"{weekly_tests} {_ru_plural(weekly_tests, 'контрольная', 'контрольные', 'контрольных')}. "
+                    f"{weekly_tests} {_ru_plural(weekly_tests, 'оценённая контрольная', 'оценённые контрольные', 'оценённых контрольных')}. "
                     f"Приоритет: {summary['weak_topics'][0]['title'] if summary['weak_topics'] else 'закрепление пройденного'}."
                 ),
             },
         })
     return {"children": result}
+
+
+@router.delete("/api/parent/children/{child_id}")
+def unlink_parent_child(
+    child_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Revoke parent-child link across all devices (allowed for parent, child, or admin)."""
+    from app.content_governance import log_audit_event
+
+    links = list(
+        db.scalars(
+            select(ParentLink).where(
+                ((ParentLink.parent_id == user.id) & (ParentLink.child_id == child_id))
+                | ((ParentLink.child_id == user.id) & (ParentLink.parent_id == child_id))
+            )
+        )
+    )
+    if not links and user.role == "admin":
+        links = list(db.scalars(select(ParentLink).where(ParentLink.child_id == child_id)))
+    if not links:
+        raise HTTPException(status_code=404, detail="Связь родителя и ученика не найдена.")
+    for lnk in links:
+        log_audit_event(
+            db,
+            actor_id=user.id,
+            object_type="parent_link",
+            object_id=f"{lnk.parent_id}:{lnk.child_id}",
+            old_status="linked",
+            new_status="revoked",
+            reason="Отзыв связи пользователем",
+        )
+        db.delete(lnk)
+    db.commit()
+    return {"ok": True, "revoked_count": len(links)}
 
 
 @router.get("/api/notifications")
@@ -581,7 +620,7 @@ def diagnostic_submit(
         task = db.get(Task, ans.task_id)
         if not task:
             continue
-        is_ok = _answers_match(ans.answer, task.answer) if ans.answer.strip() else False
+        is_ok = bool(evaluate_task_answer(ans.answer, task)["ok"]) if ans.answer.strip() else False
         if is_ok:
             correct_count += 1
             right_topics.add(task.topic_id)

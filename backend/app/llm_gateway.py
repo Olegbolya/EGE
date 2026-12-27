@@ -224,6 +224,7 @@ def ask_mascot(
     task_statement: str | None = None,
     lecture_segment_id: str | None = None,
     lite_mode: bool = False,
+    external_ai_allowed: bool = True,
 ) -> dict[str, Any]:
     subj = subject if subject in MASCOT_META else "math"
     meta = MASCOT_META[subj]
@@ -250,6 +251,18 @@ def ask_mascot(
             "cache_hit": True,
             "blocked_cheatsheet": False,
             "lite_mode": lite_mode,
+        }
+
+    # R02: If external AI transmission of task text is prohibited, NEVER call external LLM with it!
+    if not external_ai_allowed:
+        return {
+            "mascot": meta["mascot"],
+            "mascot_name": meta["mascot_name"],
+            "reply": "Для этого задания доступен разбор редактора. Открыть первый шаг.",
+            "cache_hit": False,
+            "blocked_cheatsheet": False,
+            "lite_mode": True,
+            "ai_context_restricted": True,
         }
 
     # 3. Anonymize before any external LLM call (152-FZ)

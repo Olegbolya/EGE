@@ -163,10 +163,18 @@ def tutor_chat(
     lite_mode = quota["messages_used"] >= quota["messages_limit"]
 
     task_statement: str | None = None
+    external_ai_allowed = True
     if payload.task_id:
+        from app.content_governance import is_task_publishable
+
         task = db.get(Task, payload.task_id)
         if task:
-            task_statement = task.statement_md
+            ok_ai, _ = is_task_publishable(db, task, channel="external_ai")
+            if ok_ai:
+                task_statement = task.statement_md
+            else:
+                external_ai_allowed = False
+                task_statement = None
 
     meta = MASCOT_META[payload.subject]
     # Save user message
@@ -190,6 +198,7 @@ def tutor_chat(
         task_statement=task_statement,
         lecture_segment_id=payload.lecture_segment_id,
         lite_mode=lite_mode,
+        external_ai_allowed=external_ai_allowed,
     )
 
     # Save assistant message
@@ -224,6 +233,7 @@ def tutor_chat(
         "cache_hit": result["cache_hit"],
         "blocked_cheatsheet": result["blocked_cheatsheet"],
         "lite_mode": result["lite_mode"],
+        "ai_context_restricted": bool(result.get("ai_context_restricted", False)),
         "quota": updated_quota,
     }
 
@@ -356,12 +366,40 @@ def code_run(
 def tts_synthesize(
     payload: TtsIn,
     _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     import base64
     import json
+    from app.content_governance import is_task_publishable, is_version_publishable
+    from app.models import ContentItem, ContentVersion
 
     if _current_user.role != "admin":
         check_rate_limit(f"tts:{_current_user.id}", 90, 60)
+
+    # R03/R04: Re-check audio channel rights, dependencies, and expiry right before calling TTS provider
+    if payload.content_version_id is not None:
+        ver = db.get(ContentVersion, payload.content_version_id)
+        ok_aud, reason_aud = is_version_publishable(db, ver, channel="audio", now=utcnow())
+        if not ok_aud:
+            raise HTTPException(status_code=403, detail=f"Озвучка недоступна: {reason_aud}")
+    if payload.task_id is not None:
+        task = db.get(Task, payload.task_id)
+        ok_aud, reason_aud = is_task_publishable(db, task, channel="audio", now=utcnow())
+        if not ok_aud:
+            raise HTTPException(status_code=403, detail=f"Озвучка недоступна: {reason_aud}")
+    if payload.lecture_segment_id:
+        item = db.scalar(select(ContentItem).where(ContentItem.ref_key == f"lecture_seg:{payload.lecture_segment_id}"))
+        if item:
+            ver = db.scalar(
+                select(ContentVersion)
+                .where(ContentVersion.item_id == item.id)
+                .order_by(desc(ContentVersion.revision), desc(ContentVersion.id))
+                .limit(1)
+            )
+            ok_aud, reason_aud = is_version_publishable(db, ver, channel="audio", now=utcnow())
+            if not ok_aud:
+                raise HTTPException(status_code=403, detail=f"Озвучка недоступна: {reason_aud}")
+
     try:
         audio, media_type, hit, voice, timings = synthesize_speech_with_timings(payload.text, payload.mascot)
     except (RuntimeError, httpx.HTTPError) as exc:

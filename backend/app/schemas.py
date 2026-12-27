@@ -161,6 +161,7 @@ class TestAnswerItem(BaseModel):
 
 class TestSubmitIn(BaseModel):
     answers: list[TestAnswerItem]
+    assessment_id: int | None = None
 
 
 class MockExamStartIn(BaseModel):
@@ -188,6 +189,11 @@ class OrderCreateIn(BaseModel):
     promo_code: str | None = None
     payment_method: Literal["sbp", "card"] = "sbp"
     beneficiary_id: int | None = None
+    idempotency_key: str | None = Field(default=None, max_length=80)
+
+
+class RefundRequestIn(BaseModel):
+    reason: str = Field(default="Запрос возврата от пользователя", min_length=2, max_length=1000)
 
 
 class ParentLinkIn(BaseModel):
@@ -201,20 +207,78 @@ class AdminGenerateIn(BaseModel):
 
 class AdminTaskCreateIn(BaseModel):
     topic_id: str
-    kim_number: str = "1"
+    kim_number: str = "OUT_OF_KIM"
     difficulty: int = Field(default=1, ge=1, le=3)
     statement_md: str
     answer: str
     solution_md: str
     hints: list[str] = Field(default_factory=list)
-    source: str = "methodist"
-    license: str = "own"
-    is_active: bool = True
+    origin: str | None = None
+    source: str | None = None
+    license: str = "unknown"
+    answer_type: str | None = None
+    answer_spec: dict[str, Any] | None = None
+    is_active: bool = False  # Ignored on create: all new manual tasks start as blocked drafts (R01)
 
 
 class AdminTaskPatchIn(BaseModel):
     is_active: bool | None = None
     source: str | None = None
+    origin: str | None = None
+    kim_number: str | None = None
+    answer_type: str | None = None
+    answer_spec: dict[str, Any] | None = None
+    hints: list[str] | None = None
+
+
+class AdminTaskReviewIn(BaseModel):
+    subject_status: Literal["draft", "reviewed", "rejected"] = "reviewed"
+    editorial_status: Literal["draft", "reviewed", "rejected"] = "reviewed"
+    audio_status: Literal["draft", "reviewed", "rejected"] = "draft"
+    comment: str | None = None
+
+
+class AdminTaskRightsIn(BaseModel):
+    rights_status: Literal["unknown", "reviewing", "approved", "limited", "rejected", "expired", "revoked"] = "approved"
+    basis_type: str = Field(default="staff", max_length=40)
+    holder: str = Field(default="Команда «без Шпор»", max_length=160)
+    agreement_ref: str | None = Field(default=None, max_length=160)
+    territory: str = Field(default="RU", max_length=32)
+    term_type: Literal["perpetual", "fixed", "unknown"] = "perpetual"
+    valid_until: str | None = None
+    allowed_channels: list[str] = Field(default_factory=list)
+    attribution_text: str | None = None
+    commercial: bool = True
+    reason: str | None = None
+
+
+class AdminTaskPublishIn(BaseModel):
+    channel: str = "free_practice"
+    status: Literal["blocked", "staged", "live"] = "live"
+    reason: str | None = None
+
+
+class AdminTaskWithdrawIn(BaseModel):
+    reason: str = Field(default="Отозвано администратором", min_length=2, max_length=500)
+    revoke_rights: bool = False
+
+
+class AdminTaskReviseKeyIn(BaseModel):
+    new_answer: str = Field(min_length=1, max_length=255)
+    new_answer_type: str | None = None
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ContentIssueCreateIn(BaseModel):
+    task_id: int | None = None
+    lecture_segment_id: str | None = Field(default=None, max_length=64)
+    content_version_id: int | None = None
+    reason: Literal["wrong_key", "typo", "unclear", "formatting", "rights", "other"] = "other"
+    comment: str | None = Field(default=None, max_length=1500)
+
+
+class ContentIssuePatchIn(BaseModel):
+    status: Literal["new", "reviewing", "resolved", "rejected"]
 
 
 class Part2CheckIn(BaseModel):
@@ -260,6 +324,9 @@ class CodeRunIn(BaseModel):
 class TtsIn(BaseModel):
     text: str = Field(..., min_length=1, max_length=2500)
     mascot: Literal["pifagor", "bayt"] = "pifagor"
+    task_id: int | None = None
+    content_version_id: int | None = None
+    lecture_segment_id: str | None = Field(default=None, max_length=64)
 
 
 class RoutePrefsPatchIn(BaseModel):

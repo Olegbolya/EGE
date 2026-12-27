@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.content_governance import is_family_withdrawn, register_task_governance
 from app.generators import generate_batch_for_topic
 from app.models import (
     Achievement,
@@ -711,6 +712,9 @@ def _unlock_achievement_if_missing(db: Session, user_id: int, code: str) -> None
         db.add(UserAchievement(user_id=user_id, achievement_id=ach.id))
 
 
+from app.topic_seeds import TOPIC_SEED_PREFIXES
+
+
 def seed_database(db: Session) -> None:
     # 1. Topics
     for idx, tdata in enumerate(TOPICS_SEED):
@@ -726,11 +730,14 @@ def seed_database(db: Session) -> None:
             db.add(Achievement(**adata))
     db.flush()
 
-    # 3. Parametric tasks (12 per topic: 5 lvl1, 4 lvl2, 3 lvl3)
-    for topic_idx, tdata in enumerate(TOPICS_SEED, start=1):
+    # 3. Parametric tasks (12 per topic: 5 lvl1, 4 lvl2, 3 lvl3) using stable prefixes.
+    # R05: Never replenish or re-clone tasks for a topic whose template/record was explicitly withdrawn.
+    for tdata in TOPICS_SEED:
         tid = tdata["id"]
-        current_count = db.scalar(select(func.count(Task.id)).where(Task.topic_id == tid)) or 0
-        if current_count < 12:
+        if is_family_withdrawn(db, tid):
+            continue
+        total_records = db.scalar(select(func.count(Task.id)).where(Task.topic_id == tid)) or 0
+        if total_records < 12:
             counts_by_diff = {}
             for diff, target in ((1, 5), (2, 4), (3, 3)):
                 existing_d = db.scalar(
@@ -739,9 +746,13 @@ def seed_database(db: Session) -> None:
                 if existing_d < target:
                     counts_by_diff[diff] = target - existing_d
             if counts_by_diff:
-                batch = generate_batch_for_topic(tid, counts=counts_by_diff, seed_prefix=100 + topic_idx)
+                stable_prefix = TOPIC_SEED_PREFIXES.get(tid, 500)
+                batch = generate_batch_for_topic(tid, counts=counts_by_diff, seed_prefix=stable_prefix)
                 for item in batch:
-                    db.add(Task(**item))
+                    new_t = Task(**item)
+                    db.add(new_t)
+                    db.flush()
+                    register_task_governance(db, new_t, approved_internal=True)
     db.flush()
 
     # 4. Demo accounts (only when ENABLE_DEMO_LOGIN=true)

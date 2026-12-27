@@ -38,7 +38,7 @@ def _task(
 
 def _gen_math14(difficulty: int, rng: random.Random) -> dict[str, Any]:
     if difficulty == 1:
-        k = rng.randint(2, 10)
+        k = rng.randint(2, 20)
         c = k * k
         return _task(
             "math-14", "math", "ege", "18", 1,
@@ -68,18 +68,20 @@ def _gen_math14(difficulty: int, rng: random.Random) -> dict[str, Any]:
                 "Условие касания равносильно `D = 0`.",
             ],
         )
-    # difficulty 3: even function x^2 - 2|x| = a has exact number of roots (3 roots -> a = 0; 2 roots -> a > 0; 4 roots -> -1 < a < 0)
-    k = rng.randint(2, 6)
-    # x^2 - 2k|x| = a: min value at |x| = k is -k^2; at x = 0 value is 0 (gives 3 roots).
+    # difficulty 3: even function x^2 - 2k|x| + c = a has minimum value c - k^2 at |x| = k (gives exactly 2 roots)
+    k = rng.randint(2, 12)
+    c = rng.randint(-6, 12)
+    shift_str = f" + {c}" if c > 0 else (f" − {abs(c)}" if c < 0 else "")
+    ans_val = c - k * k
     return _task(
         "math-14", "math", "ege", "18", 3,
-        f"При каком наименьшем значении параметра `a` уравнение `x² − {2 * k}|x| = a` имеет ровно `2` различных корня? "
-        f"(Подсказка: построй график функции `f(x) = x² − {2 * k}|x|` и проведи горизонталь `y = a`.)",
-        str(-k * k),
-        f"На минимумах при `x = ±{k}` значение `f = −{k*k}`. При `a = −{k*k}` горизонталь касается обеих впадин — ровно `2` корня!",
+        f"При каком наименьшем значении параметра `a` уравнение `x² − {2 * k}|x|{shift_str} = a` имеет ровно `2` различных корня? "
+        f"(Подсказка: построй график функции `f(x) = x² − {2 * k}|x|{shift_str}` и проведи горизонталь `y = a`.)",
+        str(ans_val),
+        f"На минимумах при `x = ±{k}` значение `f = {k}² − {2*k}·{k}{shift_str} = {ans_val}`. При `a = {ans_val}` горизонталь касается обеих впадин — ровно `2` корня!",
         [
             "Функция `f(x)` чётна, поэтому её график симметричен относительно оси `Y`.",
-            f"Найди вершину правой параболы `x² − {2*k}x` при `x ≥ 0`: это `x = {k}`.",
+            f"Найди вершину правой параболы `x² − {2*k}x{shift_str}` при `x ≥ 0`: это `x = {k}`.",
             "Посчитай значение `y` в этой вершине — при нём горизонталь касается ровно двух точек.",
         ],
     )

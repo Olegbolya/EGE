@@ -95,31 +95,40 @@ def _gen_math12(difficulty: int, rng: random.Random) -> dict[str, Any]:
                 "Посчитай все попавшие значения для обеих серий.",
             ],
         )
-    # difficulty 3: find the unique integer multiple of pi/2 or exact coefficient m in x = m*pi/6
-    # Use equation sin(x) = -1/2 or cos(x) = -1/2 on [k*pi; (k+1)*pi], ask numerator of x = m*pi/6 (always unique on odd/even)
-    k0 = rng.choice([1, 2, 3, 4])
-    # cos x = 1/2 -> pi/3 + 2pi*m and -pi/3 + 2pi*m; on [k0*pi; (k0+1)*pi] exactly ONE root!
+    # difficulty 3: unique root on a half-circle interval [k0*pi; (k0+1)*pi]
+    eq_spec = rng.choice([
+        ("cos x = 1/2", "cos", 3, (1, -1), "±π/3 + 2πk"),
+        ("cos x = −1/2", "cos", 3, (2, -2), "±2π/3 + 2πk"),
+        ("cos x = √2/2", "cos", 4, (1, -1), "±π/4 + 2πk"),
+        ("cos x = −√2/2", "cos", 4, (3, -3), "±3π/4 + 2πk"),
+        ("cos x = √3/2", "cos", 6, (1, -1), "±π/6 + 2πk"),
+        ("cos x = −√3/2", "cos", 6, (5, -5), "±5π/6 + 2πk"),
+    ])
+    eq_txt, _mode, denom, pair_nums, series_lbl = eq_spec
+    k0 = rng.randint(-5, 7)
     k1 = k0 + 1
     found = []
-    for m in range(-2, 6):
-        for num in (1, -1):  # num * pi / 3 + 2*pi*m = (num + 6*m) * pi / 3
-            n_val = num + 6 * m
-            if k0 * 3 - 1e-9 <= n_val <= k1 * 3 + 1e-9:
+    for m in range(-6, 9):
+        for num in pair_nums:
+            n_val = num + 2 * denom * m
+            if k0 * denom <= n_val <= k1 * denom:
                 found.append(n_val)
     assert len(found) == 1
     n_ans = found[0]
-    return _task(
+    t_obj = _task(
         "math-12", "math", "ege", "13", 3,
-        f"На отрезке `[{k0}π; {k1}π]` уравнение `cos x = 1/2` имеет ровно один корень `x = m·π/3`. "
+        f"На отрезке `[{k0}π; {k1}π]` уравнение `{eq_txt}` имеет ровно один корень `x = m·π/{denom}`. "
         f"В ответе укажите целое число `m`.",
         str(n_ans),
-        f"Из серий `x = ±π/3 + 2πk` на отрезок `[{k0}π; {k1}π]` попадает ровно один корень: `x = {n_ans}π/3`, значит `m = {n_ans}`.",
+        f"Из серий `x = {series_lbl}` на отрезок `[{k0}π; {k1}π]` попадает ровно один корень: `x = {n_ans}π/{denom}`, значит `m = {n_ans}`.",
         [
-            "Уравнение `cos x = 1/2` имеет серии `±π/3 + 2πk`.",
+            f"Уравнение `{eq_txt}` имеет серии `{series_lbl}`.",
             "На каждой полуокружности `[kπ; (k+1)π]` лежит ровно одна из двух точек.",
-            f"Переведи найденный корень к виду `m·π/3` и запиши числитель `m`.",
+            f"Переведи найденный корень к виду `m·π/{denom}` и запиши числитель `m`.",
         ],
     )
+    t_obj["answer_type"] = "integer"
+    return t_obj
 
 
 # ---------------------------------------------------------------------------

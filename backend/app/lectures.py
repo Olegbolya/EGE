@@ -500,9 +500,11 @@ LECTURES.update(OGE_INF_FULL_LECTURES)
 LECTURES["math-1"] = MATH1_FULL_LECTURE
 
 from app.lectures_worked_examples import attach_worked_examples  # noqa: E402
+from app.lecture_pedagogy import apply_lecture_pedagogy  # noqa: E402
 from app.lecture_sync import enrich_lectures_sync  # noqa: E402
 
 attach_worked_examples(LECTURES)
+apply_lecture_pedagogy(LECTURES)
 enrich_lectures_sync(LECTURES)
 
 

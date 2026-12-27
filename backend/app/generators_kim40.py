@@ -283,22 +283,44 @@ def _gen_math11(difficulty: int, rng: random.Random) -> dict[str, Any]:
 # ЕГЭ Информатика: inf-10 (Условие Фано и префиксные коды, КИМ 4)
 # ---------------------------------------------------------------------------
 
+def _random_fano_tree_codes(letters: list[str], rng: random.Random) -> dict[str, str]:
+    """Build a valid prefix-free binary code table with >= 1 free subtree remaining."""
+    leaves = ["0", "1"]
+    # Expand randomly until we have len(letters) + 1 or +2 leaves so free codes exist
+    target_leaves = len(letters) + rng.choice([1, 2])
+    safety = 0
+    while len(leaves) < target_leaves and safety < 30:
+        safety += 1
+        expandable = [lf for lf in leaves if len(lf) < 4]
+        if not expandable:
+            break
+        pick = rng.choice(expandable)
+        leaves.remove(pick)
+        leaves.extend([pick + "0", pick + "1"])
+    rng.shuffle(leaves)
+    chosen = sorted(leaves[: len(letters)], key=lambda c: (len(c), c))
+    assigned = list(chosen)
+    if rng.random() < 0.35:
+        rng.shuffle(assigned)
+    return dict(zip(letters, assigned))
+
+
 def _gen_inf10(difficulty: int, rng: random.Random) -> dict[str, Any]:
     if difficulty == 1:
-        presets = [
-            {"А": "0", "Б": "10", "В": "110"},
-            {"А": "1", "Б": "00", "В": "010"},
-            {"А": "00", "Б": "01", "В": "10"},
-            {"А": "0", "Б": "11", "В": "100"},
-            {"А": "10", "Б": "11", "В": "00"},
-        ]
-        table = rng.choice(presets)
+        alphabet_choice = rng.choice([
+            ["А", "Б", "В", "Г"],
+            ["К", "Л", "М", "Н"],
+            ["П", "Р", "С", "Т"],
+            ["Е", "Ж", "З", "И"],
+        ])
+        used_letters, target_letter = alphabet_choice[:3], alphabet_choice[3]
+        table = _random_fano_tree_codes(used_letters, rng)
         ans = _shortest_free_fano_code(list(table.values()))
         pairs = ", ".join(f"`{k} = {v}`" for k, v in table.items())
-        return _task(
+        t_obj = _task(
             "inf-10", "inf", "ege", "4", 1,
             f"По прямому условию Фано закодированы буквы: {pairs}. "
-            f"Укажите **наименьшее** (по длине, а при равенстве — числовому значению) двоичное кодовое слово для буквы `Г`.",
+            f"Укажите **наименьшее** (по длине, а при равенстве — числовому значению) двоичное кодовое слово для буквы `{target_letter}`.",
             ans,
             f"Проверяем дерево префиксов: заняты {pairs}. "
             f"Самый короткий и лексикографически минимальный свободный код — `{ans}`.",
@@ -308,20 +330,23 @@ def _gen_inf10(difficulty: int, rng: random.Random) -> dict[str, Any]:
                 "Найди самую высокую свободную вершину; при равной глубине бери меньшее двоичное число.",
             ],
         )
+        t_obj["answer_type"] = "digit_string"
+        return t_obj
     if difficulty == 2:
-        presets = [
-            {"А": "00", "Б": "01", "В": "10", "Г": "110"},
-            {"А": "0", "Б": "100", "В": "101", "Г": "110"},
-            {"А": "1", "Б": "000", "В": "001", "Г": "010"},
-            {"А": "01", "Б": "10", "В": "11", "Г": "000"},
-        ]
-        table = rng.choice(presets)
+        alphabet_choice = rng.choice([
+            ["А", "Б", "В", "Г", "Д"],
+            ["К", "Л", "М", "Н", "О"],
+            ["П", "Р", "С", "Т", "У"],
+            ["В", "Г", "Д", "Е", "Ж"],
+        ])
+        used_letters, target_letter = alphabet_choice[:4], alphabet_choice[4]
+        table = _random_fano_tree_codes(used_letters, rng)
         min_code = _shortest_free_fano_code(list(table.values()))
         pairs = ", ".join(f"`{k} = {v}`" for k, v in table.items())
-        return _task(
+        t_obj = _task(
             "inf-10", "inf", "ege", "4", 2,
-            f"Для передачи букв А, Б, В, Г, Д используется префиксный код (прямое условие Фано). "
-            f"Известны коды: {pairs}. Какова **минимальная длина** кодового слова для буквы `Д`?",
+            f"Для передачи букв {', '.join(alphabet_choice)} используется префиксный код (прямое условие Фано). "
+            f"Известны коды: {pairs}. Какова **минимальная длина** кодового слова для буквы `{target_letter}`?",
             str(len(min_code)),
             f"В двоичном дереве свободно слово `{min_code}`, его длина равна `{len(min_code)}`.",
             [
@@ -330,19 +355,15 @@ def _gen_inf10(difficulty: int, rng: random.Random) -> dict[str, Any]:
                 "В ответе укажи именно **длину** найденного кода, а не само слово.",
             ],
         )
+        t_obj["answer_type"] = "integer"
+        return t_obj
     # difficulty 3: minimum total bit length for 2 remaining letters with frequencies
-    presets = [
-        {"А": "00", "Б": "01", "В": "10"},
-        {"А": "0", "Б": "100", "В": "101"},
-        {"А": "1", "Б": "00", "В": "010"},
-        {"А": "01", "Б": "10", "В": "110"},
-    ]
-    table = rng.choice(presets)
-    w1 = rng.randint(4, 9)
+    table = _random_fano_tree_codes(["А", "Б", "В"], rng)
+    w1 = rng.randint(4, 15)
     w2 = rng.randint(1, w1 - 1)
     ans = _min_total_fano_bits(list(table.values()), [w1, w2])
     pairs = ", ".join(f"`{k} = {v}`" for k, v in table.items())
-    return _task(
+    t_obj = _task(
         "inf-10", "inf", "ege", "4", 3,
         f"Алфавит состоит из 5 букв: А, Б, В, Г, Д. Код удовлетворяет прямому условию Фано. "
         f"Коды первых трёх букв: {pairs}. В сообщении буква `Г` встречается `{w1}` раз, буква `Д` — `{w2}` раз. "
@@ -356,6 +377,8 @@ def _gen_inf10(difficulty: int, rng: random.Random) -> dict[str, Any]:
             "Назначь более короткий код букве с большей частотой и посчитай `w₁·d₁ + w₂·d₂`.",
         ],
     )
+    t_obj["answer_type"] = "integer"
+    return t_obj
 
 
 # ---------------------------------------------------------------------------
@@ -573,34 +596,29 @@ def _gen_oge_inf8(difficulty: int, rng: random.Random) -> dict[str, Any]:
             ],
         )
     if difficulty == 2:
-        # Non-prefix-free code where exactly ONE message decodes uniquely
-        code_map = {"А": "•–", "Б": "–•••", "В": "–•", "Г": "–", "Д": "•–•"}
-        # Build candidates using deterministic check
-        unique_pool = ["АБД", "БАГ", "ДАБ", "ВБГ", "ГБД", "АГБ"]
-        rng.shuffle(unique_pool)
-        word = unique_pool[0]
-        encoded = "".join(code_map[c] for c in word)
-        dec = _count_decodings(encoded, code_map)
-        table_str = ", ".join(f"`{k}: {v}`" for k, v in code_map.items())
-        if len(dec) == 1:
-            return _task(
-                "oge-inf-8", "inf", "oge", "2", 2,
-                f"Морзе-таблица: {table_str}. Расшифруйте сообщение `{encoded}` и запишите получившееся слово.",
-                word,
-                f"Единственная допустимая расшифровка: `{' | '.join(code_map[c] for c in word)}` ⇒ `{word}`.",
-                [
-                    "Попробуй все возможные первые буквы, с кода которых начинается строка.",
-                    "Если остаток строки не разбивается по таблице — ветка тупиковая.",
-                    "Проверь, что не осталось лишних символов.",
-                ],
-            )
-        # Guaranteed unique fallback with binary non-trivial codes
-        bin_map = {"А": "10", "Б": "101", "В": "01", "Г": "110", "Д": "00"}
-        word = "АГД"
-        encoded = "".join(bin_map[c] for c in word)
-        assert _count_decodings(encoded, bin_map) == [word]
+        # Dynamically sample a uniquely decodable message over a non-prefix binary table
+        base_codes = ["10", "101", "01", "110", "00"]
+        letters = rng.choice([
+            ["А", "Б", "В", "Г", "Д"],
+            ["К", "Л", "М", "Н", "О"],
+            ["П", "Р", "С", "Т", "У"],
+        ])
+        perm_codes = list(base_codes)
+        rng.shuffle(perm_codes)
+        bin_map = dict(zip(letters, perm_codes))
+        word = ""
+        encoded = ""
+        for _ in range(40):
+            cand = "".join(rng.choices(letters, k=rng.randint(3, 5)))
+            enc = "".join(bin_map[c] for c in cand)
+            if _count_decodings(enc, bin_map) == [cand]:
+                word, encoded = cand, enc
+                break
+        if not word:
+            word = letters[0] + letters[3] + letters[4]
+            encoded = "".join(bin_map[c] for c in word)
         table_str = ", ".join(f"`{k}: {v}`" for k, v in bin_map.items())
-        return _task(
+        t_obj = _task(
             "oge-inf-8", "inf", "oge", "2", 2,
             f"Кодовая таблица: {table_str}. Расшифруйте однозначно декодируемую цепочку `{encoded}`.",
             word,
@@ -611,14 +629,31 @@ def _gen_oge_inf8(difficulty: int, rng: random.Random) -> dict[str, Any]:
                 "Собери буквы в правильном порядке слева направо.",
             ],
         )
+        t_obj["answer_type"] = "text"
+        return t_obj
     # difficulty 3: uniquely decodable message with overlapping prefixes
-    uniq_map = {"А": "01", "Б": "010", "В": "11", "Г": "100", "Д": "101"}
-    uniq_words = ["ВГД", "ДГВ", "ГДВ", "АВГ", "ВАД", "ВДА", "ГВГ", "ДВД"]
-    word = rng.choice(uniq_words)
-    encoded = "".join(uniq_map[c] for c in word)
-    assert _count_decodings(encoded, uniq_map) == [word]
+    base_codes_3 = ["01", "010", "11", "100", "101"]
+    letters_3 = rng.choice([
+        ["А", "Б", "В", "Г", "Д"],
+        ["З", "И", "К", "Л", "М"],
+        ["С", "Т", "У", "Ф", "Х"],
+    ])
+    perm_3 = list(base_codes_3)
+    rng.shuffle(perm_3)
+    uniq_map = dict(zip(letters_3, perm_3))
+    word = ""
+    encoded = ""
+    for _ in range(50):
+        cand = "".join(rng.choices(letters_3, k=rng.randint(3, 5)))
+        enc = "".join(uniq_map[c] for c in cand)
+        if _count_decodings(enc, uniq_map) == [cand]:
+            word, encoded = cand, enc
+            break
+    if not word:
+        word = letters_3[2] + letters_3[3] + letters_3[4]
+        encoded = "".join(uniq_map[c] for c in word)
     table_str = ", ".join(f"`{k}: {v}`" for k, v in uniq_map.items())
-    return _task(
+    t_obj = _task(
         "oge-inf-8", "inf", "oge", "2", 3,
         f"Используется неравномерный код: {table_str}. "
         f"Цепочка `{encoded}` расшифровывается единственным образом. "
@@ -631,6 +666,8 @@ def _gen_oge_inf8(difficulty: int, rng: random.Random) -> dict[str, Any]:
             "Оставь только ту ветку, где вся строка разобралась без остатка.",
         ],
     )
+    t_obj["answer_type"] = "text"
+    return t_obj
 
 
 # ---------------------------------------------------------------------------

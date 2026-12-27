@@ -110,6 +110,9 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")  # pending | paid | cancelled
     auto_renew: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     subscription_id: Mapped[int | None] = mapped_column(ForeignKey("subscriptions.id", ondelete="SET NULL"), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
+    payment_method_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    refund_status: Mapped[str | None] = mapped_column(String(24), nullable=True)  # requested | approved | completed | rejected
 
     receipt_demo: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
@@ -176,9 +179,29 @@ class Task(Base):
     answer: Mapped[str] = mapped_column(String(255), nullable=False)
     solution_md: Mapped[str] = mapped_column(Text, nullable=False)
     hints: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    source: Mapped[str] = mapped_column(String(40), nullable=False, default="generated")  # generated | methodist | fipi
-    license: Mapped[str] = mapped_column(String(40), nullable=False, default="own")
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    source: Mapped[str] = mapped_column(String(40), nullable=False, default="legacy_unknown")
+    legacy_source: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    license: Mapped[str] = mapped_column(String(40), nullable=False, default="unknown")
+    origin: Mapped[str] = mapped_column(String(32), nullable=False, default="legacy_unknown")
+    rights_status: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    review_status: Mapped[str] = mapped_column(String(24), nullable=False, default="draft")
+    publish_status: Mapped[str] = mapped_column(String(24), nullable=False, default="blocked")
+    allowed_channels: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    answer_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    answer_spec: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    family_id: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
+    template_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    seed_value: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    parameters: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    raw_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    norm_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    territory: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    term_type: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    attribution_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    responsible_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    content_version_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
@@ -206,6 +229,10 @@ class TestSubmission(Base):
     score_pct: Mapped[int] = mapped_column(Integer, nullable=False)
     passed: Mapped[bool] = mapped_column(Boolean, nullable=False)
     details: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    assessment_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    graded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    scoring_revision: Mapped[str] = mapped_column(String(24), nullable=False, default="v2")
+    needs_regrade: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
@@ -339,6 +366,154 @@ class Bookmark(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class ContentItem(Base):
+    __tablename__ = "content_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), index=True, nullable=False)  # task | lecture_seg | diagram | static_demo
+    family_id: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
+    topic_id: Mapped[str | None] = mapped_column(String(40), index=True, nullable=True)
+    skill_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    origin: Mapped[str] = mapped_column(String(32), nullable=False, default="legacy_unknown")
+    responsible_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ref_key: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class ContentVersion(Base):
+    __tablename__ = "content_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("content_items.id", ondelete="CASCADE"), index=True, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    raw_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False, default="")
+    norm_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False, default="")
+    generator_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    seed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    parameters: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    answer_spec: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    withdrawn: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class ContentDependency(Base):
+    __tablename__ = "content_dependencies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("content_versions.id", ondelete="CASCADE"), index=True, nullable=False)
+    component_version_id: Mapped[int] = mapped_column(ForeignKey("content_versions.id", ondelete="CASCADE"), index=True, nullable=False)
+    relation: Mapped[str] = mapped_column(String(32), nullable=False, default="embeds")
+    required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class RightsBasis(Base):
+    __tablename__ = "rights_bases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    type: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    holder: Mapped[str] = mapped_column(String(160), nullable=False, default="unknown")
+    agreement_ref: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    evidence_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    attribution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    territory: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    term_type: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")  # perpetual | fixed | unknown
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    reviewed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class ContentPermission(Base):
+    __tablename__ = "content_permissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    basis_id: Mapped[int] = mapped_column(ForeignKey("rights_bases.id", ondelete="CASCADE"), index=True, nullable=False)
+    version_id: Mapped[int] = mapped_column(ForeignKey("content_versions.id", ondelete="CASCADE"), index=True, nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    commercial: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    restrictions: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class ContentReview(Base):
+    __tablename__ = "content_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("content_versions.id", ondelete="CASCADE"), index=True, nullable=False)
+    subject_status: Mapped[str] = mapped_column(String(24), nullable=False, default="draft")  # draft | reviewed | rejected
+    legal_status: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    editorial_status: Mapped[str] = mapped_column(String(24), nullable=False, default="draft")
+    audio_status: Mapped[str] = mapped_column(String(24), nullable=False, default="draft")
+    reviewer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ContentRelease(Base):
+    __tablename__ = "content_releases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("content_versions.id", ondelete="CASCADE"), index=True, nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="blocked")  # blocked | staged | live | withdrawn
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AssessmentSession(Base):
+    __tablename__ = "assessment_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    scope: Mapped[str] = mapped_column(String(32), nullable=False, default="control_test")
+    topic_id: Mapped[str | None] = mapped_column(String(40), index=True, nullable=True)
+    skill_matrix_version: Mapped[str] = mapped_column(String(32), nullable=False, default="2026-v2")
+    issued_task_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list)
+    issued_version_ids: Mapped[list[int | None]] = mapped_column(JSON, nullable=False, default=list)
+    expected_count: Mapped[int] = mapped_column(Integer, nullable=False, default=9)
+    is_graded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    scoring_revision: Mapped[str] = mapped_column(String(24), nullable=False, default="v2")
+    state: Mapped[str] = mapped_column(String(24), nullable=False, default="in_progress")  # in_progress | finished
+    result_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    object_type: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
+    object_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    old_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    new_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    meta: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class ContentIssueReport(Base):
+    __tablename__ = "content_issue_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ticket_number: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    task_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    lecture_segment_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    content_version_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str] = mapped_column(String(64), nullable=False, default="other")
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="new")  # new | reviewing | resolved | rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
 # Keep Float imported cleanly in case future scoring fields use it

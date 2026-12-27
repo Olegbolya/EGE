@@ -12,6 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.config import settings
+from app.content_governance import (
+    apply_task_publishable_sql_filter,
+    is_family_withdrawn,
+    is_task_publishable,
+    register_task_governance,
+)
 from app.database import get_db
 from app.generators import generate_batch_for_topic, generate_task
 from app.helpers import (
@@ -35,6 +41,7 @@ from app.helpers import (
     _touch_streak,
     _unique_code,
     _unlock_achievement,
+    evaluate_task_answer,
 )
 from app.lectures import get_lecture
 from app.llm_gateway import (
@@ -151,44 +158,65 @@ def _assemble_mock_exam_tasks(
     chosen_ids: set[int] = set()
 
     plan_counts = ((1, 6), (2, 7), (3, 5)) if mode == "full" else ((1, 4), (2, 4), (3, 2))
+    # Rotate topic cursor across ALL difficulties so exams cover maximum distinct topics (skill matrix v2)
+    topic_pick_counts: dict[str, int] = {t.id: 0 for t in topics}
+    global_cursor = 0
+
     for diff, needed in plan_counts:
         buckets: dict[str, list[Task]] = {}
         for t in topics:
             rows = list(
                 db.scalars(
-                    select(Task)
-                    .where(
-                        Task.topic_id == t.id,
-                        Task.difficulty == diff,
-                        Task.is_active.is_(True),
-                    )
-                    .order_by(Task.id)
+                    apply_task_publishable_sql_filter(
+                        select(Task).where(
+                            Task.topic_id == t.id,
+                            Task.difficulty == diff,
+                        )
+                    ).order_by(Task.id)
                 )
             )
-            buckets[t.id] = [r for r in rows if r.id not in chosen_ids]
+            buckets[t.id] = [
+                r for r in rows
+                if r.id not in chosen_ids and is_task_publishable(db, r, channel="exam")[0]
+            ]
 
         picked_for_diff = 0
-        topic_idx = 0
         safety = 0
-        while picked_for_diff < needed and safety < 60:
+        while picked_for_diff < needed and safety < 80:
             safety += 1
-            topic = topics[topic_idx % len(topics)]
-            topic_idx += 1
-            pool = buckets[topic.id]
-            if pool:
-                task = pool.pop(0)
-                if task.id in chosen_ids:
+            # Prefer least-covered topics first while rotating cleanly
+            ordered_topics = sorted(
+                range(len(topics)),
+                key=lambda i: (topic_pick_counts[topics[i].id], (i - global_cursor) % len(topics)),
+            )
+            picked_this_round = False
+            for idx in ordered_topics:
+                topic = topics[idx]
+                pool = buckets[topic.id]
+                if pool:
+                    task = pool.pop(0)
+                    if task.id in chosen_ids:
+                        continue
+                    chosen.append(task)
+                    chosen_ids.add(task.id)
+                    topic_pick_counts[topic.id] += 1
+                    global_cursor = (idx + 1) % len(topics)
+                    picked_for_diff += 1
+                    picked_this_round = True
+                    break
+            if not picked_this_round:
+                topic = topics[global_cursor % len(topics)]
+                global_cursor = (global_cursor + 1) % len(topics)
+                if is_family_withdrawn(db, topic.id):
                     continue
-                chosen.append(task)
-                chosen_ids.add(task.id)
-                picked_for_diff += 1
-            elif safety >= len(topics):
                 new_data = generate_task(topic.id, diff)
                 new_task = Task(**new_data)
                 db.add(new_task)
                 db.flush()
+                register_task_governance(db, new_task, approved_internal=True)
                 chosen.append(new_task)
                 chosen_ids.add(new_task.id)
+                topic_pick_counts[topic.id] += 1
                 picked_for_diff += 1
 
     return chosen, topic_map
@@ -245,6 +273,8 @@ def start_mock_exam(
         "exam_id": exam.id,
         "subject": exam.subject,
         "exam_type": exam.exam_type,
+        "skill_matrix_version": "2026-v2",
+        "covered_topics_count": len({t.topic_id for t in tasks}),
         "time_limit_sec": exam.time_limit_sec,
         "started_at": exam.started_at.isoformat(),
         "tasks": [
@@ -254,6 +284,8 @@ def start_mock_exam(
                 "topic_title": topic_map[t.topic_id].title if t.topic_id in topic_map else t.topic_id,
                 "kim_number": t.kim_number,
                 "difficulty": t.difficulty,
+                "answer_type": t.answer_type,
+                "content_version_id": t.content_version_id,
                 "statement_md": t.statement_md,
             }
             for t in tasks
@@ -317,7 +349,7 @@ def submit_mock_exam(
         if not task:
             continue
         user_ans = answer_map.get(tid, "")
-        ok = _answers_match(user_ans, task.answer)
+        ok = bool(evaluate_task_answer(user_ans, task)["ok"]) if user_ans else False
         if ok:
             correct_count += 1
         elif task.topic_id not in weak_seen:

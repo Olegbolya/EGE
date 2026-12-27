@@ -10,6 +10,15 @@ from typing import Any
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
+from app.content_governance import (
+    apply_task_publishable_sql_filter,
+    compute_norm_hash,
+    infer_answer_type,
+    is_family_withdrawn,
+    is_task_publishable,
+    origin_display_label,
+    register_task_governance,
+)
 from app.generators import generate_batch_for_topic
 from app.models import (
     Achievement,
@@ -151,6 +160,8 @@ def _serialize_order(order: Order) -> dict[str, Any]:
         "auto_renew": order.auto_renew,
         "subscription_id": order.subscription_id,
         "receipt_demo": order.receipt_demo,
+        "payment_method_revoked": bool(getattr(order, "payment_method_revoked", False)),
+        "refund_status": getattr(order, "refund_status", None),
         "created_at": order.created_at.isoformat(),
         "paid_at": order.paid_at.isoformat() if order.paid_at else None,
     }
@@ -237,27 +248,61 @@ def _parse_numeric_fraction(raw: str) -> Fraction | None:
     return None
 
 
-def _single_answer_matches(user_answer: str, expected_answer: str, answer_type: str | None = None) -> dict[str, Any]:
+def _split_tuple_parts(raw: str) -> list[str]:
+    s = (raw or "").strip()
+    if (s.startswith("(") and s.endswith(")")) or (s.startswith("[") and s.endswith("]")):
+        s = s[1:-1].strip()
+    if ";" in s:
+        return [p.strip() for p in s.split(";") if p.strip()]
+    # Support "(−5, 6)" style comma-separated coordinates when there are no decimal commas
+    if re.fullmatch(r"-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)*", s):
+        return [p.strip() for p in s.split(",") if p.strip()]
+    return [s] if s else []
+
+
+def _single_answer_matches(
+    user_answer: str,
+    expected_answer: str,
+    answer_type: str | None = None,
+    answer_spec: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     u_raw = (user_answer or "").strip().replace("−", "-").replace("–", "-").replace("—", "-")
     e_raw = (expected_answer or "").strip().replace("−", "-").replace("–", "-").replace("—", "-")
     if not u_raw:
         return {"ok": False, "format_error": True, "format_hint": "Введите ответ перед проверкой."}
 
     atype = (answer_type or "").strip().lower() or None
+    if atype == "ordered_pair":
+        atype = "ordered_tuple"
+    elif atype == "code":
+        atype = "digit_string"
 
-    # Auto-detect ordered pair e.g. "(-5; 6)" or "(x; y)"
-    if atype == "ordered_pair" or (e_raw.startswith("(") and e_raw.endswith(")") and ";" in e_raw):
-        u_clean = u_raw.strip("()[] ")
-        e_clean = e_raw.strip("()[] ")
-        u_parts = [p for p in (_normalize_token(x) for x in u_clean.split(";")) if p]
-        e_parts = [p for p in (_normalize_token(x) for x in e_clean.split(";")) if p]
+    if atype == "free_response":
+        return {
+            "ok": False,
+            "format_only": True,
+            "format_error": False,
+            "format_hint": "Проверили оформление ответа. Правильность рассуждения ещё не оценена.",
+        }
+
+    # G01: Ordered tuple — order strictly enforced (e.g. "(-5, 6)" != "(6, -5)")
+    if atype == "ordered_tuple" or (e_raw.startswith("(") and e_raw.endswith(")") and ";" in e_raw):
+        u_parts = [_normalize_token(x) for x in _split_tuple_parts(u_raw)]
+        e_parts = [_normalize_token(x) for x in _split_tuple_parts(e_raw)]
         if len(u_parts) != len(e_parts):
-            return {"ok": False, "format_error": True, "format_hint": f"Ожидается упорядоченная пара из {len(e_parts)} чисел через точку с запятой."}
+            return {
+                "ok": False,
+                "format_error": True,
+                "format_hint": f"Ожидается упорядоченная пара из {len(e_parts)} чисел в заданном порядке (через точку с запятой).",
+            }
         return {"ok": u_parts == e_parts, "format_error": False, "format_hint": None}
 
-    # Auto-detect bitstring/code with leading zeros (e.g. "001")
-    if atype == "code" or re.fullmatch(r"0\d+", e_raw):
-        return {"ok": u_raw.strip() == e_raw.strip(), "format_error": False, "format_hint": None}
+    # G02: Digit string / code — preserve leading zeros & exact length ("001" != "1")
+    if atype == "digit_string" or re.fullmatch(r"0\d+", e_raw):
+        u_clean = u_raw.strip()
+        if not u_clean:
+            return {"ok": False, "format_error": True, "format_hint": "Введите точную последовательность символов."}
+        return {"ok": u_clean == e_raw.strip(), "format_error": False, "format_hint": None}
 
     # Boolean answers
     if atype == "boolean" or e_raw.lower() in ("true", "false"):
@@ -267,52 +312,98 @@ def _single_answer_matches(user_answer: str, expected_answer: str, answer_type: 
             return {"ok": ul == el, "format_error": False, "format_hint": None}
         return {"ok": False, "format_error": True, "format_hint": "Введите True или False."}
 
-    # Explicit numeric types (fraction / decimal / integer)
-    if atype in ("fraction", "decimal", "integer"):
+    # G03: Exact numeric types (integer / decimal / exact_fraction)
+    if atype == "integer":
         u_fr = _parse_numeric_fraction(u_raw)
         e_fr = _parse_numeric_fraction(e_raw)
-        if u_fr is None:
-            return {"ok": False, "format_error": True, "format_hint": "Ожидается число или дробь (например, 0,5 или 1/3)."}
+        if u_fr is None or u_fr.denominator != 1:
+            return {"ok": False, "format_error": True, "format_hint": "Ожидается целое число."}
         if e_fr is not None:
             return {"ok": u_fr == e_fr, "format_error": False, "format_hint": None}
 
-    # Multi-value set separated by ";"
-    u_list = [p for p in (_normalize_token(x) for x in u_raw.split(";")) if p]
-    e_list = [p for p in (_normalize_token(x) for x in e_raw.split(";")) if p]
-    if not u_list or not e_list:
-        return {"ok": False, "format_error": False, "format_hint": None}
-    if len(u_list) == 1 and len(e_list) == 1:
-        if u_list[0] == e_list[0]:
-            return {"ok": True, "format_error": False, "format_hint": None}
-        # Exact rational comparison fallback for decimal vs fraction like 0.50 vs 0.5 or 2/6 vs 1/3
+    if atype in ("exact_fraction", "fraction"):
         u_fr = _parse_numeric_fraction(u_raw)
         e_fr = _parse_numeric_fraction(e_raw)
-        if u_fr is not None and e_fr is not None:
+        if u_fr is None:
+            return {"ok": False, "format_error": True, "format_hint": "Ожидается точная дробь (например, 1/3)."}
+        if e_fr is not None:
             return {"ok": u_fr == e_fr, "format_error": False, "format_hint": None}
-        return {"ok": False, "format_error": False, "format_hint": None}
-    return {"ok": sorted(u_list) == sorted(e_list), "format_error": False, "format_hint": None}
+
+    if atype == "decimal":
+        u_fr = _parse_numeric_fraction(u_raw)
+        e_fr = _parse_numeric_fraction(e_raw)
+        if u_fr is None:
+            return {"ok": False, "format_error": True, "format_hint": "Ожидается десятичная дробь (например, 0,5)."}
+        if e_fr is not None:
+            tol = (answer_spec or {}).get("tolerance")
+            if tol is not None:
+                try:
+                    return {"ok": abs(float(u_fr) - float(e_fr)) <= float(tol), "format_error": False, "format_hint": None}
+                except (ValueError, TypeError):
+                    pass
+            return {"ok": u_fr == e_fr, "format_error": False, "format_hint": None}
+
+    # G04: Unordered set separated by ";" — reject duplicates, missing, or extra elements
+    if atype == "set" or ";" in e_raw:
+        u_list = [p for p in (_normalize_token(x) for x in u_raw.split(";")) if p]
+        e_list = [p for p in (_normalize_token(x) for x in e_raw.split(";")) if p]
+        if not u_list or not e_list:
+            return {"ok": False, "format_error": False, "format_hint": None}
+        allow_dups = bool((answer_spec or {}).get("allow_duplicates", False))
+        if not allow_dups and len(u_list) != len(set(u_list)):
+            return {"ok": False, "format_error": True, "format_hint": "В множестве ответа есть повторяющиеся элементы."}
+        if len(u_list) != len(e_list):
+            return {"ok": False, "format_error": False, "format_hint": f"Ожидается ровно {len(e_list)} знач. через точку с запятой."}
+        return {"ok": sorted(u_list) == sorted(e_list), "format_error": False, "format_hint": None}
+
+    if atype == "text":
+        u_norm = re.sub(r"\s+", " ", u_raw.lower().replace("ё", "е")).strip()
+        e_norm = re.sub(r"\s+", " ", e_raw.lower().replace("ё", "е")).strip()
+        return {"ok": u_norm == e_norm, "format_error": False, "format_hint": None}
+
+    # Fallback single-value comparison with exact rational equality
+    u_tok = _normalize_token(u_raw)
+    e_tok = _normalize_token(e_raw)
+    if u_tok == e_tok:
+        return {"ok": True, "format_error": False, "format_hint": None}
+    u_fr = _parse_numeric_fraction(u_raw)
+    e_fr = _parse_numeric_fraction(e_raw)
+    if u_fr is not None and e_fr is not None:
+        return {"ok": u_fr == e_fr, "format_error": False, "format_hint": None}
+    return {"ok": False, "format_error": False, "format_hint": None}
 
 
 def evaluate_typed_answer(
     user_answer: str,
     expected_answer: str,
     answer_type: str | None = None,
+    answer_spec: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Unified typed answer evaluator (R07) supporting alternatives separated by '|'."""
+    """Unified typed answer evaluator (G01–G04) supporting alternatives separated by '|'."""
     alternatives = [alt.strip() for alt in (expected_answer or "").split("|") if alt.strip()]
     if not alternatives:
         return {"ok": False, "format_error": False, "format_hint": None}
     last_res: dict[str, Any] = {"ok": False, "format_error": False, "format_hint": None}
     for alt in alternatives:
-        res = _single_answer_matches(user_answer, alt, answer_type=answer_type)
+        res = _single_answer_matches(user_answer, alt, answer_type=answer_type, answer_spec=answer_spec)
         if res["ok"]:
             return res
         last_res = res
     return last_res
 
 
-def _answers_match(user_answer: str, expected_answer: str, answer_type: str | None = None) -> bool:
-    return bool(evaluate_typed_answer(user_answer, expected_answer, answer_type=answer_type)["ok"])
+def evaluate_task_answer(user_answer: str, task: Task) -> dict[str, Any]:
+    atype = task.answer_type or infer_answer_type(task.statement_md, task.answer)
+    return evaluate_typed_answer(user_answer, task.answer, answer_type=atype, answer_spec=task.answer_spec)
+
+
+def _answers_match(
+    user_answer: str,
+    expected_answer: str,
+    answer_type: str | None = None,
+    answer_spec: dict[str, Any] | None = None,
+) -> bool:
+    return bool(evaluate_typed_answer(user_answer, expected_answer, answer_type=answer_type, answer_spec=answer_spec)["ok"])
 
 
 def _format_topic_progress_row(
@@ -581,44 +672,74 @@ def _ensure_test_tasks(
     db: Session,
     topic_id: str,
     exclude_ids: set[int] | None = None,
+    exclude_norm_hashes: set[str] | None = None,
+    allow_generate: bool = True,
 ) -> list[Task]:
     needed = {1: 4, 2: 3, 3: 2}
     excl = set(exclude_ids or ())
+    excl_hashes = set(exclude_norm_hashes or ())
     chosen: list[Task] = []
-    existing_statements = {
-        s.strip()
-        for s in db.scalars(select(Task.statement_md).where(Task.topic_id == topic_id))
-        if s
+    existing_norm_hashes = {
+        (nh or compute_norm_hash(st))
+        for st, nh in db.execute(select(Task.statement_md, Task.norm_hash).where(Task.topic_id == topic_id)).all()
+        if st
     }
+    topic_withdrawn = is_family_withdrawn(db, topic_id)
+    can_gen = bool(allow_generate and not topic_withdrawn)
+
     for diff in (1, 2, 3):
-        stmt = select(Task).where(
-            Task.topic_id == topic_id,
-            Task.difficulty == diff,
-            Task.is_active.is_(True),
+        stmt = apply_task_publishable_sql_filter(
+            select(Task).where(
+                Task.topic_id == topic_id,
+                Task.difficulty == diff,
+            )
         )
         if excl:
             stmt = stmt.where(~Task.id.in_(excl))
-        existing = list(db.scalars(stmt.order_by(Task.id).limit(needed[diff])))
-        if len(existing) < needed[diff]:
+        raw_candidates = list(db.scalars(stmt.order_by(Task.id).limit(needed[diff] * 4)))
+        existing: list[Task] = []
+        for cand in raw_candidates:
+            c_nh = cand.norm_hash or compute_norm_hash(cand.statement_md)
+            if c_nh in excl_hashes:
+                continue
+            ok_pub, _ = is_task_publishable(db, cand, channel="assessment")
+            if not ok_pub:
+                continue
+            existing.append(cand)
+            if len(existing) >= needed[diff]:
+                break
+
+        if len(existing) < needed[diff] and can_gen:
             missing = needed[diff] - len(existing)
-            batch = generate_batch_for_topic(topic_id, counts={diff: missing + 6}, seed_prefix=1700 + len(existing_statements))
+            batch = generate_batch_for_topic(
+                topic_id,
+                counts={diff: missing + 12},
+                seed_prefix=1700 + len(existing_norm_hashes) + diff * 37,
+            )
+            created_any = False
             for item in batch:
                 if len(existing) >= needed[diff]:
                     break
                 st_txt = (item.get("statement_md") or "").strip()
-                if st_txt in existing_statements:
+                nh = compute_norm_hash(st_txt)
+                if nh in existing_norm_hashes or nh in excl_hashes:
                     continue
                 new_t = Task(**item)
                 db.add(new_t)
                 db.flush()
-                existing_statements.add(st_txt)
+                register_task_governance(db, new_t, approved_internal=True)
+                existing_norm_hashes.add(nh)
                 existing.append(new_t)
-            db.commit()
+                created_any = True
+            if created_any:
+                db.commit()
         chosen.extend(existing[: needed[diff]])
     return chosen
 
 
 def _serialize_task_public(task: Task) -> dict[str, Any]:
+    atype = task.answer_type or infer_answer_type(task.statement_md, task.answer)
+    orig = task.origin or "legacy_unknown"
     return {
         "id": task.id,
         "topic_id": task.topic_id,
@@ -628,7 +749,14 @@ def _serialize_task_public(task: Task) -> dict[str, Any]:
         "difficulty": task.difficulty,
         "statement_md": task.statement_md,
         "hints_count": len(task.hints or []),
-        "source": task.source,
+        "answer_type": atype,
+        "answer_spec": task.answer_spec,
+        "source": orig,
+        "origin": orig,
+        "origin_label": origin_display_label(orig, task.review_status, task.rights_status),
+        "family_id": task.family_id,
+        "content_version_id": task.content_version_id,
+        "attribution_text": task.attribution_text,
     }
 
 
@@ -639,6 +767,18 @@ def _serialize_task_admin(task: Task) -> dict[str, Any]:
         "solution_md": task.solution_md,
         "hints": task.hints or [],
         "license": task.license,
+        "legacy_source": task.legacy_source,
+        "rights_status": task.rights_status,
+        "review_status": task.review_status,
+        "publish_status": task.publish_status,
+        "allowed_channels": task.allowed_channels or [],
+        "territory": task.territory,
+        "term_type": task.term_type,
+        "valid_until": task.valid_until.isoformat() if task.valid_until else None,
+        "raw_hash": task.raw_hash,
+        "norm_hash": task.norm_hash,
+        "template_version": task.template_version,
+        "seed_value": task.seed_value,
         "is_active": task.is_active,
         "created_at": task.created_at.isoformat(),
     })

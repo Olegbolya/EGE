@@ -689,8 +689,36 @@ def _gen_inf2(difficulty: int, rng: random.Random) -> dict[str, Any]:
     }
 
 
-def generate_task(topic_id: str, difficulty: int, seed: int | None = None) -> dict[str, Any]:
-    rng = random.Random(seed) if seed is not None else random.SystemRandom()
+def _attach_generator_meta(item: dict[str, Any], topic_id: str, difficulty: int, seed: int | None) -> dict[str, Any]:
+    from app.content_governance import (
+        DEFAULT_INTERNAL_CHANNELS,
+        compute_norm_hash,
+        compute_raw_hash,
+        infer_answer_type,
+    )
+
+    stmt = str(item.get("statement_md") or "")
+    ans = str(item.get("answer") or "")
+    item["origin"] = item.get("origin") or "internal_template"
+    item["source"] = item["origin"]
+    item["license"] = item.get("license") if item.get("license") not in (None, "", "own") else "internal_template"
+    item["rights_status"] = "approved"
+    item["review_status"] = "reviewed"
+    item["publish_status"] = "live"
+    item["territory"] = "RU"
+    item["term_type"] = "perpetual"
+    item["allowed_channels"] = list(DEFAULT_INTERNAL_CHANNELS)
+    item["family_id"] = item.get("family_id") or f"{topic_id}:d{difficulty}"
+    item["template_version"] = item.get("template_version") or "2026.2"
+    item["seed_value"] = seed
+    item["raw_hash"] = compute_raw_hash(stmt)
+    item["norm_hash"] = compute_norm_hash(stmt)
+    item["answer_type"] = item.get("answer_type") or infer_answer_type(stmt, ans)
+    item["is_active"] = True
+    return item
+
+
+def _dispatch_generate(topic_id: str, difficulty: int, rng: random.Random) -> dict[str, Any]:
     if topic_id == "math-1":
         return _gen_math1(difficulty, rng)
     if topic_id == "math-2":
@@ -735,6 +763,12 @@ def generate_task(topic_id: str, difficulty: int, seed: int | None = None) -> di
     if kim52 is not None:
         return kim52(difficulty, rng)
     raise ValueError(f"Unknown topic_id: {topic_id}")
+
+
+def generate_task(topic_id: str, difficulty: int, seed: int | None = None) -> dict[str, Any]:
+    rng = random.Random(seed) if seed is not None else random.SystemRandom()
+    item = _dispatch_generate(topic_id, difficulty, rng)
+    return _attach_generator_meta(item, topic_id, difficulty, seed)
 
 
 def generate_batch_for_topic(

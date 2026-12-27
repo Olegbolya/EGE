@@ -88,6 +88,7 @@ from app.schemas import (
     Part2CheckIn,
     ProfilePatchIn,
     REVIEW_INTERVALS,
+    RefundRequestIn,
     RegisterIn,
     SiteAssistantIn,
     SprintSubmitIn,
@@ -252,6 +253,18 @@ def create_order(
     if not tariff:
         raise HTTPException(status_code=404, detail="Тариф не найден.")
 
+    # U02: Idempotent order creation when idempotency_key is provided
+    idem_key = (payload.idempotency_key or "").strip() or None
+    if idem_key:
+        existing_order = db.scalar(
+            select(Order).where(
+                Order.buyer_id == user.id,
+                Order.idempotency_key == idem_key,
+            )
+        )
+        if existing_order:
+            return {"order": _serialize_order(existing_order), "idempotent_replay": True}
+
     beneficiary_id = user.id
     if payload.beneficiary_id and payload.beneficiary_id != user.id:
         link = db.scalar(
@@ -297,6 +310,7 @@ def create_order(
         payment_method=payload.payment_method,
         status="pending",
         auto_renew=not tariff["is_booster"],
+        idempotency_key=idem_key,
     )
     db.add(order)
     db.commit()
@@ -321,7 +335,7 @@ def confirm_order_demo(
     if order.buyer_id != user.id and user.role != "admin":
         raise HTTPException(status_code=403, detail="Нет доступа к этому заказу.")
     if order.status == "paid":
-        return {"order": _serialize_order(order), "receipt_demo": order.receipt_demo}
+        return {"order": _serialize_order(order), "receipt_demo": order.receipt_demo, "idempotent_replay": True}
 
     tariff = TARIFF_MAP[order.tariff_code]
     buyer = db.get(User, order.buyer_id)
@@ -386,14 +400,15 @@ def confirm_order_demo(
 
     receipt = {
         "fiscal_mode": "54-FZ-DEMO",
-        "receipt_id": f"CHK-{secrets.randbelow(900000) + 100000}",
+        "is_fiscal_receipt": False,
+        "receipt_id": f"DEMO-{secrets.randbelow(900000) + 100000}",
         "order_number": order.order_number,
         "item": order.tariff_title,
         "amount_rub": order.final_price_rub,
         "payment_method": order.payment_method,
-        "tax_system": "УСН Доходы 6%",
+        "tax_system": "Демо-режим (тестовый контур)",
         "issued_at": now.isoformat(),
-        "note": "Демо-чек (без реального списания).",
+        "note": "ДЕМО-КВИТАНЦИЯ (тестовый режим, без реального списания; не является фискальным чеком 54-ФЗ).",
     }
 
     order.status = "paid"
@@ -439,4 +454,99 @@ def cancel_order_renew(
             sub.auto_renew = False
     db.commit()
     db.refresh(order)
-    return {"order": _serialize_order(order)}
+    return {
+        "order": _serialize_order(order),
+        "message": "Продление отключено. Следующего списания по этой подписке не будет.",
+    }
+
+
+@router.post("/api/orders/{order_id}/revoke-payment-method")
+def revoke_order_payment_method(
+    order_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.content_governance import log_audit_event
+
+    order = db.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Заказ не найден.")
+    if order.buyer_id != user.id and order.beneficiary_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Нет доступа к этому заказу.")
+    order.payment_method_revoked = True
+    order.auto_renew = False
+    if order.subscription_id:
+        sub = db.get(Subscription, order.subscription_id)
+        if sub:
+            sub.auto_renew = False
+    log_audit_event(
+        db,
+        actor_id=user.id,
+        object_type="order_payment_method",
+        object_id=order.id,
+        old_status="saved",
+        new_status="revoked",
+        reason="Отказ от использования сохранённых реквизитов",
+    )
+    db.commit()
+    db.refresh(order)
+    return {
+        "order": _serialize_order(order),
+        "message": "Сохранённые реквизиты отозваны, автопродление отключено.",
+    }
+
+
+@router.post("/api/orders/{order_id}/refund-request")
+def request_order_refund(
+    order_id: int,
+    payload: RefundRequestIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.content_governance import log_audit_event
+
+    order = db.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Заказ не найден.")
+    if order.buyer_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Нет доступа к этому заказу.")
+    if order.status != "paid":
+        raise HTTPException(status_code=400, detail="Возврат возможен только по оплаченному заказу.")
+    if order.refund_status in ("requested", "approved", "completed"):
+        return {"order": _serialize_order(order), "refund_status": order.refund_status, "idempotent_replay": True}
+
+    order.refund_status = "requested"
+    order.auto_renew = False
+    if order.subscription_id:
+        sub = db.get(Subscription, order.subscription_id)
+        if sub:
+            sub.auto_renew = False
+    ticket_num = _new_ticket_number()
+    db.add(Lead(
+        ticket_number=ticket_num,
+        kind="support",
+        name=user.name,
+        email=user.email,
+        topic="refund_request",
+        message=f"Запрос возврата по заказу {order.order_number}: {payload.reason}",
+        meta={"order_id": order.id, "order_number": order.order_number, "amount_rub": order.final_price_rub},
+        status="new",
+    ))
+    log_audit_event(
+        db,
+        actor_id=user.id,
+        object_type="order_refund",
+        object_id=order.id,
+        old_status="none",
+        new_status="requested",
+        reason=payload.reason,
+        meta={"ticket_number": ticket_num},
+    )
+    db.commit()
+    db.refresh(order)
+    return {
+        "order": _serialize_order(order),
+        "refund_status": order.refund_status,
+        "ticket_number": ticket_num,
+        "message": f"Заявка на возврат #{ticket_num} зарегистрирована. Продление отключено.",
+    }

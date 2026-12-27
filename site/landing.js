@@ -76,11 +76,10 @@ function icon(n,c){return '<svg class="ic'+(c?' '+c:'')+'" viewBox="0 0 24 24" f
 var S={user:LS.get('user',null),route:'/',cookies:LS.get('cookies',null),examHistory:LS.get('examHistory',null),diag:LS.get('diag',null)};
 if(!S.examHistory){S.examHistory=[{d:'02.12.2026',t:'ЕГЭ',score:58,correct:3,total:5,dur:'8:12'},{d:'09.12.2026',t:'ЕГЭ',score:64,correct:3,total:5,dur:'7:40'},{d:'16.12.2026',t:'ОГЭ',score:71,correct:4,total:5,dur:'6:55'}];LS.set('examHistory',S.examHistory)}
 var DIRS=[
-{id:'math-profile',path:'/ege/math-profile',exam:'ЕГЭ',title:'Математика профильная',short:'Математика · профиль',desc:'Алгебра, геометрия, производные, задачи с параметрами',ic:'sigma',hue:'blue',tasks:1240,topics:38,fmt:'19 заданий · 3 ч 55 мин'},
-{id:'math-base',path:'/ege/math-base',exam:'ЕГЭ',title:'Математика базовая',short:'Математика · база',desc:'Вычисления, уравнения, геометрия, практические задачи',ic:'percent',hue:'teal',tasks:680,topics:24,fmt:'21 задание · 3 ч'},
-{id:'inf-ege',path:'/ege/informatics',exam:'ЕГЭ',title:'Информатика',short:'Информатика ЕГЭ',desc:'Python, алгоритмы, логика, системы счисления',ic:'code',hue:'violet',tasks:520,topics:31,fmt:'27 заданий · 3 ч 55 мин'},
-{id:'math-oge',path:'/oge/math',exam:'ОГЭ',title:'Математика',short:'Математика ОГЭ',desc:'Алгебра, геометрия, функции, текстовые задачи',ic:'tri',hue:'amber',tasks:460,topics:22,fmt:'25 заданий · 3 ч 55 мин'},
-{id:'inf-oge',path:'/oge/informatics',exam:'ОГЭ',title:'Информатика',short:'Информатика ОГЭ',desc:'Алгоритмы, программирование, электронные таблицы, логика',ic:'grid',hue:'coral',tasks:240,topics:18,fmt:'15 заданий · 2 ч 30 мин'}
+{id:'math-profile',path:'/ege/math-profile',exam:'ЕГЭ',title:'Математика профильная',short:'Математика · профиль',desc:'Алгебра, геометрия, производные, задачи с параметрами',ic:'sigma',hue:'blue',tasks:168,topics:14,fmt:'19 заданий · 3 ч 55 мин'},
+{id:'inf-ege',path:'/ege/informatics',exam:'ЕГЭ',title:'Информатика',short:'Информатика ЕГЭ',desc:'Python, алгоритмы, логика, системы счисления',ic:'code',hue:'violet',tasks:168,topics:14,fmt:'27 заданий · 3 ч 55 мин'},
+{id:'math-oge',path:'/oge/math',exam:'ОГЭ',title:'Математика',short:'Математика ОГЭ',desc:'Алгебра, геометрия, функции, текстовые задачи',ic:'tri',hue:'amber',tasks:144,topics:12,fmt:'25 заданий · 3 ч 55 мин'},
+{id:'inf-oge',path:'/oge/informatics',exam:'ОГЭ',title:'Информатика',short:'Информатика ОГЭ',desc:'Алгоритмы, программирование, электронные таблицы, логика',ic:'grid',hue:'coral',tasks:144,topics:12,fmt:'15 заданий · 2 ч 30 мин'}
 ];
 var PROGRAMS={
 'math-profile':[
@@ -129,7 +128,7 @@ var FEATURES=[
 {ic:'shield',t:'Проверка решений',d:'Находит ошибки и объясняет их причины, а не просто ставит «неверно».',cls:'b-check'},
 {ic:'code',t:'Проверка кода',d:'Анализирует программы на Python и помогает исправлять ошибки.',cls:'b-code'},
 {ic:'calendar',t:'Персональный план',d:'Формирует индивидуальную программу подготовки под цель и свободное время.',cls:'b-plan'},
-{ic:'list',t:'Банк заданий',d:'3 140 заданий по темам и уровням сложности — по формату ФИПИ.',cls:'b-bank'},
+{ic:'list',t:'Банк заданий',d:'624+ параметрических задания по 52 темам и 3 уровням сложности — по спецификациям ФИПИ.',cls:'b-bank'},
 {ic:'timer',t:'Пробные экзамены',d:'Тренировка в формате ЕГЭ и ОГЭ: таймер, бланки, автопроверка.',cls:'b-exam'},
 {ic:'chart',t:'Аналитика прогресса',d:'Отслеживание результатов и слабых тем по каждому предмету.',cls:'b-analytics'},
 {ic:'refresh',t:'Работа над ошибками',d:'Автоматическое повторение неправильно решённых заданий.',cls:'b-mistakes'},
@@ -140,8 +139,8 @@ var FEATURES=[
 var FAQ=[
 ['Как работает ИИ-репетитор?','ИИ анализирует ваш вопрос, уровень и историю ошибок, а затем объясняет материал простыми словами, даёт подсказки и подбирает похожие задания. Он не просто выдаёт ответ, а ведёт к решению по шагам.'],
 ['Можно ли подготовиться с нуля?','Да. Диагностика определит стартовый уровень, и план начнётся с базовых тем. Для старта с нуля есть упрощённая траектория с дополнительными повторениями и короткими занятиями.'],
-['Какие предметы доступны?','На старте — математика (базовая и профильная) и информатика для ЕГЭ и ОГЭ. Всего 5 направлений подготовки в одной подписке.'],
-['Есть ли базовая и профильная математика?','Да, это отдельные направления с разными программами, банками заданий и пробными экзаменами. Уровень можно сменить в любой момент.'],
+['Какие предметы доступны?','На старте — профильная математика и информатика для ЕГЭ и ОГЭ. Всего 4 направления подготовки в одной подписке.'],
+['Есть ли базовая математика?','Сейчас в каталоге профильная математика ЕГЭ, математика ОГЭ, информатика ЕГЭ и ОГЭ. Базовую математику планируем добавить отдельно.'],
 ['Можно ли одновременно готовиться к математике и информатике?','Да, оба предмета входят в одну подписку. Персональный план автоматически распределяет время между предметами с учётом ваших целей.'],
 ['Нужно ли устанавливать Python?','Нет. Код запускается прямо в браузере: встроенный редактор с подсветкой синтаксиса, консолью и проверкой на тестах.'],
 ['Можно ли запускать код прямо на сайте?','Да — попробуйте демо-редактор на этой странице. Поддерживаются циклы, условия, списки, строки и стандартные функции Python.'],
@@ -149,11 +148,11 @@ var FAQ=[
 ['Как проверяются развёрнутые решения?','ИИ анализирует логику по шагам, находит место первой ошибки и объясняет, почему шаг неверен. Спорные случаи помечаются как требующие самопроверки.'],
 ['Чем платформа отличается от ChatGPT?','Мы специализированы на ЕГЭ и ОГЭ: задания по актуальному формату, проверка по критериям, персональный план, пробники с таймером и аналитика прогресса. Универсальный чат-бот этого не даёт.'],
 ['Может ли ИИ ошибаться?','Да, как и любой ИИ. Поэтому платформа показывает ход рассуждений, чтобы вы могли перепроверить важные шаги, и просит отмечать неточные ответы — это улучшает проверку.'],
-['Соответствуют ли задания актуальному формату экзаменов?','Банк заданий строится по спецификациям и демоверсиям ФИПИ и обновляется при изменении формата. Пробники повторяют структуру реального экзамена.'],
+['Соответствуют ли задания актуальному формату экзаменов?','Задания строятся по собственным шаблонам команды по темам спецификаций ФИПИ. Тренировочные варианты (10 заданий за 30 мин или 18 заданий за 90 мин) не являются полным официальным КИМ — полный вариант в разработке.'],
 ['Как формируется индивидуальный план?','Из цели (экзамен и желаемый балл), результатов диагностики и свободного времени. План пересобирается еженедельно по вашим фактическим результатам.'],
 ['Можно ли заниматься со смартфона?','Да, интерфейс адаптирован под смартфоны и планшеты: чат, тренажёры, теория и пробники работают в мобильном браузере без установки приложений.'],
-['Что входит в бесплатный тариф?','Диагностика, базовый план, ограниченный доступ к банку заданий, 15 стартовых сообщений ИИ-репетитору (далее — обновление по 5 в день) и один тренировочный вариант.'],
-['Какие ограничения действуют на использование ИИ?','Без регистрации на лендинге доступно 3 пробных сообщения. После бесплатной регистрации — 15 стартовых сообщений (обновляются по 5 в день) и базовые проверки. В PRO — 300 / 550 сообщений и 30 / 55 проверок в месяц.'],
+['Что входит в бесплатный тариф?','Диагностика, базовый план, доступ к стартовому банку заданий, 15 сообщений ИИ-репетитору и один тренировочный вариант.'],
+['Какие ограничения действуют на использование ИИ?','Без регистрации на лендинге доступно 3 демо-сообщения. После бесплатной регистрации — 15 сообщений ИИ-репетитору. В PRO — 300 / 550 сообщений и 30 / 55 проверок 2-й части в месяц.'],
 ['Как отменить подписку?','В личном кабинете: «Подписка → Отменить». Доступ к PRO сохранится до конца оплаченного периода, автосписание отключится сразу.'],
 ['Как вернуть деньги?','В течение 14 дней после оплаты, если использовано менее 20% лимитов периода. Напишите в поддержку — вернём средства на карту за 3–10 рабочих дней.'],
 ['Будут ли добавляться другие предметы?','Да. После запуска математики и информатики планируем физику и русский язык. Анонсы публикуем прямо на сайте и в личном кабинете.']
@@ -161,11 +160,11 @@ var FAQ=[
 var PRICING={
 single:[{m:1,total:890,price:890}],
 periods:[{m:1,total:1490,price:1490},{m:3,total:4020,price:1340},{m:12,total:14300,price:1192}],
-rows:[['Стоимость','0 ₽','890 ₽/мес. (1 предм.) · 1 490 ₽/мес. (2 предм.)'],['Математика','Ограниченно','Полный доступ с Котом Пифагором'],['Информатика','Ограниченно','Полный доступ с Бобром Байтом'],['ЕГЭ и ОГЭ','Да','Да'],['ИИ-репетитор','3 на лендинге · 15 после рег. (+5/день)','300 / 550 сообщений в мес.'],['Проверки 2-й части','—','30 / 55 в мес. + Бустер 190 ₽'],['Диагностика','Да','Да'],['Интерактивные лекции','1 тема целиком','Безлимит + быстрые ответы'],['Проверка кода','Ограниченно','Песочница + разбор'],['Персональный план','Базовый','Полный, с пересборкой'],['Банк заданий','Ограниченно','Полный доступ'],['Контрольные и повторения','1 тема','Без ограничений (интервалы)'],['Подробная статистика','—','Да и отчёты родителям']]};
+rows:[['Стоимость','0 ₽','890 ₽/мес. (1 предм.) · 1 490 ₽/мес. (2 предм.)'],['Математика','Ограниченно','Полный доступ с Котом Пифагором'],['Информатика','Ограниченно','Полный доступ с Бобром Байтом'],['ЕГЭ и ОГЭ','Да','Да'],['ИИ-репетитор','3 демо-сообщения · 15 после рег.','300 / 550 сообщений в мес.'],['Проверки 2-й части','—','30 / 55 в мес. + Бустер 190 ₽'],['Диагностика','Да','Да'],['Интерактивные лекции','1 тема целиком','Безлимит + быстрые ответы'],['Проверка кода','Ограниченно','Песочница + разбор'],['Персональный план','Базовый','Полный, с пересборкой'],['Банк заданий','Ограниченно','Полный доступ'],['Контрольные и повторения','1 тема','Без ограничений (интервалы)'],['Подробная статистика','—','Да и отчёты родителям']]};
 var EXAMQ={
 ege:[
 {q:'Найдите корень уравнения log\u2082(x \u2212 1) = 3.',type:'text',ans:'9',expl:'По определению логарифма x \u2212 1 = 2\u00B3 = 8, значит x = 9.',topic:'Логарифмы'},
-{q:'Вычислите: 2\u2075 \u00B7 2\u00B3 \u22F7 2\u2076.',type:'choice',opts:['2','4','8','16'],ans:1,expl:'При умножении степени складываются, при делении вычитаются: 2\u2078\u207B\u2076 = 2\u00B2 = 4.',topic:'Степени'},
+{q:'Вычислите: 2\u2075 \u00B7 2\u00B3 \u00F7 2\u2076.',type:'choice',opts:['2','4','8','16'],ans:1,expl:'При умножении степени складываются, при делении вычитаются: 2\u2078\u207B\u2076 = 2\u00B2 = 4.',topic:'Степени'},
 {q:'Найдите значение производной функции f(x) = x\u00B3 \u2212 3x в точке x = 1.',type:'choice',opts:['0','1','\u22123','3'],ans:0,expl:'f\u2032(x) = 3x\u00B2 \u2212 3. Подставляем x = 1: 3 \u2212 3 = 0.',topic:'Производная'},
 {q:'В прямоугольном треугольнике катеты равны 5 и 12. Найдите гипотенузу.',type:'text',ans:'13',expl:'По теореме Пифагора c = \u221A(25 + 144) = \u221A169 = 13.',topic:'Геометрия'},
 {q:'Сколько целых решений имеет неравенство |x| \u2264 3?',type:'choice',opts:['3','5','6','7'],ans:3,expl:'Подходят \u22123, \u22122, \u22121, 0, 1, 2, 3 — всего 7 целых чисел.',topic:'Неравенства'}],
@@ -1613,10 +1612,10 @@ return '<section id="hero"><div class="hero-bg" aria-hidden="true"><i class="blo
 '<div class="container hero-grid"><div class="hero-copy">'+
 '<span class="eyebrow rv">'+icon('spark')+'ИИ-школа для ЕГЭ и ОГЭ · математика + информатика</span>'+
 '<h1 class="rv" style="--d:.06s">Сдай ЕГЭ и ОГЭ <span class="grad-txt">на максимум</span> с ИИ-репетитором</h1>'+
-'<p class="hero-sub rv" style="--d:.12s">Персональная подготовка по математике и информатике. Понятные объяснения, проверка решений и индивидуальный план занятий в любое время.</p>'+
+'<p class="hero-sub rv" style="--d:.12s">Готовься к математике и информатике по шагам. Разбери пример, попробуй сам и узнай, на каком шаге возникла ошибка.</p>'+
 '<div class="hero-cta rv" style="--d:.18s"><button type="button" class="btn btn-primary btn-lg" data-auth="register">Начать бесплатно '+icon('arrowR')+'</button><button type="button" class="btn btn-ghost btn-lg" data-sec="ai-demo">'+icon('play')+'Попробовать ИИ-репетитора</button></div>'+
 '<ul class="hero-benefits rv" style="--d:.24s"><li>'+icon('checkCircle')+'Персональный подход</li><li>'+icon('clock')+'Доступ 24/7</li><li>'+icon('layers')+'Два предмета в одной подписке</li><li>'+icon('target')+'Бесплатная диагностика знаний</li></ul>'+
-'<div class="hero-trust rv" style="--d:.3s"><div class="ava-stack"><i>АК</i><i>МД</i><i>СВ</i><i>ЕЛ</i></div><div><div class="stars">'+icon('star')+icon('star')+icon('star')+icon('star')+icon('star')+'<b>4.9</b></div><span>2 400+ учеников уже готовятся с нами</span></div></div>'+
+'<div class="hero-trust rv" style="--d:.3s"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="chip chip-teal">52 темы · 4 трека ЕГЭ и ОГЭ</span><span class="chip chip-blue">Пошаговая проверка ответов</span><a class="chip" href="https://fipi.ru/ege/otkrytyy-bank-zadaniy-ege" target="_blank" rel="noopener noreferrer" title="Ты перейдёшь на официальный сайт ФИПИ">Банк ФИПИ ↗</a></div></div>'+
 '</div>'+
 '<div class="hero-visual rv" style="--d:.15s" id="heroVisual">'+
 '<div class="hv-main pdark" data-depth="14"><div class="hv-head"><span class="win-dots"><i></i><i></i><i></i></span><span>Личный кабинет · Алексей</span><span class="hv-live">LIVE</span></div>'+
@@ -1626,7 +1625,7 @@ return '<section id="hero"><div class="hero-bg" aria-hidden="true"><i class="blo
 '<div class="hv-exam pdark" data-depth="20"><svg viewBox="0 0 84 84" class="hv-gauge"><circle cx="42" cy="42" r="34" class="gg-bg"/><circle cx="42" cy="42" r="34" class="gg-fg" id="hvGauge"/></svg><div class="hv-exam-txt"><b id="hvExamN">86</b><span>баллов · пробный ЕГЭ</span><em class="up">'+icon('arrowUp')+'+12 за месяц</em></div></div>'+
 '<div class="hv-streak" data-depth="30">'+icon('flame')+'<b>16 дней</b><span>серия занятий</span></div>'+
 '</div></div>'+
-'<div class="container hero-stats rv" style="--d:.36s"><div><b class="count" data-to="3140">0</b><span>заданий в банке</span></div><div><b class="count" data-to="133">0</b><span>тем по 5 направлениям</span></div><div><b>24/7</b><span>ИИ-репетитор на связи</span></div><div><b class="count" data-to="2">0</b><span>предмета в одной подписке</span></div></div></section>';
+'<div class="container hero-stats rv" style="--d:.36s"><div><b class="count" data-to="624" id="heroTasksStat">0</b><span>заданий в стартовом банке</span></div><div><b class="count" data-to="52" id="heroTopicsStat">0</b><span>темы по 4 направлениям</span></div><div><b>24/7</b><span>ИИ-репетитор на связи</span></div><div><b class="count" data-to="2">0</b><span>предмета в одной подписке</span></div></div></section>';
 }
 var HV_MSGS=[
 [['Как решить x² − 5x + 6 = 0?','D = 25 − 24 = 1 → x = (5 ± 1)/2. Корни: <b>3 и 2</b> ✓'],['user','ai']],
@@ -1685,7 +1684,7 @@ function render(exam){
  grid.innerHTML=list.map(dirCard).join('');
  grid.classList.toggle('two',list.length===2);
  refreshReveals(grid);
- $('.dir-count',sec).textContent=list.length+' '+plural(list.length,'направление','направления','направлений')+' · всего на старте 5';
+ $('.dir-count',sec).textContent=list.length+' '+plural(list.length,'направление','направления','направлений')+' · всего на старте 4';
 }
 on(sec,'click','.exam-toggle button',function(e,b){render(b.getAttribute('data-exam'))});
 render('ЕГЭ');
@@ -1701,7 +1700,7 @@ function aiDemoHTML(){
 return '<section id="ai-demo" class="sec sec-tint"><div class="container ai-grid">'+
 '<div class="ai-copy"><span class="eyebrow rv">'+icon('robot')+'Демо · без регистрации</span><h2 class="rv" style="--d:.05s">Попробуй своего будущего репетитора</h2><p class="sec-sub rv" style="--d:.1s">Переключайся между <b>Котом Пифагором</b> по математике и <b>Бобром Байтом</b> по информатике: спроси про логарифмы, попроси проверить решение или дай задачу на Python. Первые 3 сообщения — бесплатно, без аккаунта.</p>'+
 '<ul class="ai-points rv" style="--d:.15s"><li><i class="hue-blue">'+icon('bulb')+'</i><div><b>Объясняет по шагам</b><span>и умеет «объяснить проще», если с первого раза непонятно</span></div></li><li><i class="hue-violet">'+icon('camera')+'</i><div><b>Понимает фото заданий</b><span>прикрепи снимок из тетради или сборника</span></div></li><li><i class="hue-teal">'+icon('repeat')+'</i><div><b>Тренирует до автоматизма</b><span>подсказки и похожие задания с проверкой ответа</span></div></li></ul>'+
-'<div class="ai-note rv" style="--d:.2s">'+icon('info')+'Демо отвечает по ключевым темам. Полный ИИ-репетитор открывается после регистрации.</div></div>'+
+'<div class="ai-note rv" style="--d:.2s">'+icon('info')+'Демо-сценарий отвечает по ключевым темам. Полный ИИ-репетитор открывается после регистрации. <a href="https://fipi.ru/ege/otkrytyy-bank-zadaniy-ege" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;margin-left:6px">Открыть банк ФИПИ в новой вкладке ↗</a></div></div>'+
 '<div class="chat-root rv" style="--d:.12s"></div></div></section>';
 }
 /* ---------- features bento ---------- */
@@ -1723,7 +1722,7 @@ function practiceHTML(){
 return '<section id="practice" class="sec sec-dark"><div class="container">'+
 '<div class="sec-head rv"><span class="eyebrow">'+icon('zap')+'Главная фишка · тренажёры</span><h2>Не верь на слово — попробуй сам</h2><p class="sec-sub">Реши уравнение с графиком и запусти настоящий Python прямо здесь. Так выглядит каждый день подготовки в «без Шпор».</p></div>'+
 '<div class="prac-tabs rv" role="tablist"><button type="button" class="on" data-prac="math">'+icon('sigma')+'Математика, которую ты поймёшь</button><button type="button" data-prac="code">'+icon('code')+'Информатика: код и экзаменационные задачи</button></div>'+
-'<div class="prac-panel" data-panel="math"><div class="math-root"></div><div class="prac-cta"><a href="#/ege/math-profile" data-nav="/ege/math-profile" class="btn btn-lime btn-lg">Начать изучать математику '+icon('arrowR')+'</a><span>5 интерактивных заданий в демо · 1 240+ в полной версии</span></div></div>'+
+'<div class="prac-panel" data-panel="math"><div class="math-root"></div><div class="prac-cta"><a href="#/ege/math-profile" data-nav="/ege/math-profile" class="btn btn-lime btn-lg">Начать изучать математику '+icon('arrowR')+'</a><span>5 интерактивных заданий в демо · 168+ в стартовом банке</span></div></div>'+
 '<div class="prac-panel" data-panel="code" hidden><div class="code-root"></div><div class="prac-cta"><a href="#/ege/informatics" data-nav="/ege/informatics" class="btn btn-lime btn-lg">Начать изучать информатику '+icon('arrowR')+'</a><span>Код исполняется по-настоящему: циклы, условия, строки, списки</span></div></div>'+
 '</div></section>';
 }
@@ -1936,7 +1935,7 @@ var panels={
  math:function(){return '<div class="dash-card"><div class="dc-head"><b>Математика · профиль · 74/100</b><button type="button" class="btn btn-soft btn-sm" data-sec="practice">Открыть тренажёр</button></div>'+barsHTML(DASH.topicsMath,'var(--blue)')+'<p class="dash-note">'+icon('bulb')+'ИИ советует: стереометрия и параметры — ближайшие точки роста. +8 баллов за 3 недели.</p></div>'},
  inf:function(){return '<div class="dash-card"><div class="dc-head"><b>Информатика · 82/100</b><button type="button" class="btn btn-soft btn-sm" data-sec="practice">Открыть редактор</button></div>'+barsHTML(DASH.topicsInf,'var(--violet)')+'<p class="dash-note">'+icon('bulb')+'Теория игр (задания 19–21) — последняя непройденная зона. Разберём за 4 занятия.</p></div>'},
  ai:function(){return '<div class="dash-card"><div class="dc-head"><b>ИИ-репетитор</b><span class="chip chip-teal">онлайн 24/7</span></div><div class="mini-chat"><div class="mc-u">Не понимаю, зачем в range второе число больше на 1</div><div class="mc-a">Правая граница не включается — так удобно считать «до N включительно»: range(1, N+1). Покажу на примере суммы 1…100 👇</div><div class="mc-u">А, то есть range(1, 101) включает 100!</div><div class="mc-a">Именно ✅ Проверь себя: что выведет range(2, 20, 3)?</div></div><button type="button" class="btn btn-primary" data-nav="/ai">Открыть полный чат '+icon('arrowR')+'</button></div>'},
- bank:function(){return '<div class="dash-card"><div class="dc-head"><b>Банк заданий · 3 140</b><div class="bank-filters"><select data-bf="s"><option value="all">Все предметы</option><option>Математика</option><option>Информатика</option></select><select data-bf="d"><option value="all">Любая сложность</option><option value="1">★ лёгкие</option><option value="2">★★ средние</option><option value="3">★★★ сложные</option></select></div></div><div class="bank-list">'+bankRows()+'</div></div>'},
+ bank:function(){return '<div class="dash-card"><div class="dc-head"><b>Банк заданий · 624+</b><div class="bank-filters"><select data-bf="s"><option value="all">Все предметы</option><option>Математика</option><option>Информатика</option></select><select data-bf="d"><option value="all">Любая сложность</option><option value="1">★ лёгкие</option><option value="2">★★ средние</option><option value="3">★★★ сложные</option></select></div></div><div class="bank-list">'+bankRows()+'</div></div>'},
  exams:function(){return '<div class="dash-card"><div class="dc-head"><b>Пробные экзамены</b></div><div class="exam-btns"><button type="button" class="btn btn-primary" data-exam="ege">'+icon('timer')+'Пройти пробный ЕГЭ</button><button type="button" class="btn btn-soft" data-exam="oge">'+icon('timer')+'Пройти пробный ОГЭ</button></div><div class="exam-hist">'+examRows()+'</div></div>'},
  mistakes:function(){return '<div class="dash-card"><div class="dc-head"><b>Работа над ошибками · 4 темы</b><span class="chip chip-amber">умное повторение</span></div>'+DASH.mistakes.map(function(m,i){return '<div class="mist-row'+(st.mist[i]?' done':'')+'"><i>'+icon('refresh')+'</i><div><b>'+m.t+'</b><span>'+m.s+' · '+m.n+'</span></div>'+(st.mist[i]?'<em class="ok">'+icon('check')+'повторено</em>':'<button type="button" class="btn btn-soft btn-sm" data-mist="'+i+'">Повторить</button>')+'</div>'}).join('')+'</div>'},
  stats:function(){return '<div class="dash-card"><div class="dc-head"><b>Динамика за 4 месяца</b><span class="legend"><i class="lg-b"></i>математика <i class="lg-v"></i>информатика</span></div>'+lineChartSVG([{data:DASH.series.math,color:'#315CFF'},{data:DASH.series.inf,color:'#7054F6'}],DASH.series.labels)+'</div><div class="stat-grid">'+statCard('Правильных ответов','86%','+9% за месяц','checkCircle','teal')+statCard('Серия занятий','16 дней','рекорд: 16','flame','coral')+statCard('Среднее время','37 мин','в день','clock','blue')+statCard('Пробников пройдено','3','лучший: 71','timer','violet')+'</div>'},
@@ -2260,7 +2259,7 @@ function examPageHTML(exam){
 var list=DIRS.filter(function(d){return d.exam===exam});
 var isE=exam==='ЕГЭ';
 return crumbHTML([['Главная','/'],[exam,isE?'/ege':'/oge']])+
-pageHeroHTML('grad','Подготовка · '+exam,isE?'Подготовка к ЕГЭ на максимум баллов':'Подготовка к ОГЭ без стресса',isE?'Профильная и базовая математика, информатика. ИИ-репетитор, пробники и персональный план до самого экзамена.':'Математика и информатика для 9 класса. Понятные объяснения, тренажёры и пробники в формате ОГЭ.','<span class="chip chip-blue">'+list.length+' направления</span><span class="chip chip-violet">'+fmt(list.reduce(function(a,d){return a+d.tasks},0))+' заданий</span><span class="chip chip-teal">ИИ 24/7</span>')+
+pageHeroHTML('grad','Подготовка · '+exam,isE?'Подготовка к ЕГЭ на максимум баллов':'Подготовка к ОГЭ без стресса',isE?'Профильная математика и информатика. ИИ-репетитор, тренировочные варианты и персональный план.':'Математика и информатика для 9 класса. Понятные объяснения, тренажёры и тренировочные варианты ОГЭ.','<span class="chip chip-blue">'+list.length+' направления</span><span class="chip chip-violet">'+fmt(list.reduce(function(a,d){return a+d.tasks},0))+' заданий</span><span class="chip chip-teal">ИИ 24/7</span>')+
 '<section class="sec"><div class="container"><div class="dir-grid'+(list.length===2?' two':'')+'">'+list.map(dirCard).join('')+'</div>'+
 '<div class="fmt-table card rv"><table><thead><tr><th>Направление</th><th>Формат экзамена</th><th>Заданий в банке</th></tr></thead><tbody>'+list.map(function(d){return '<tr><td><a href="#'+d.path+'" data-nav="'+d.path+'">'+d.title+' '+icon('arrowR')+'</a></td><td>'+d.fmt+'</td><td>'+fmt(d.tasks)+'</td></tr>'}).join('')+'</tbody></table><p class="calc-note">'+icon('info')+'Форматы — по демоверсиям ФИПИ 2026. При изменении структуры экзамена обновляем банк и пробники.</p></div></div></section>'+
 '<section class="sec">'+ctaBandHTML('Начни готовиться к '+exam+' сегодня','Бесплатная диагностика · персональный план · два предмета в одной подписке.')+'</section>';
@@ -2278,7 +2277,7 @@ return '<div class="parents-band rv"><div class="pb-copy"><span class="eyebrow">
 var ROUTES={
 '/ege':{html:function(){return examPageHTML('ЕГЭ')}},
 '/oge':{html:function(){return examPageHTML('ОГЭ')}},
-'/ai':{html:function(){return pageHeroHTML('robot','ИИ-репетитор · демо','Спроси — и поймёшь','Живой чат без регистрации: 3 сообщения бесплатно. Объяснения по шагам, подсказки, похожие задания и проверка ответов.','<span class="chip chip-teal">онлайн 24/7</span><span class="chip chip-blue">математика</span><span class="chip chip-violet">информатика</span>')+'<section class="sec"><div class="container ai-page-grid"><div class="chat-root rv"></div><div class="ai-side">'+[['zap','Как устроен демо-чат','Отвечает по ключевым темам экзамена. Полный репетитор помнит твой прогресс и ошибки.'],['camera','Фото заданий','Прикрепи снимок — покажу, как ИИ распознаёт и разбирает условие.'],['lock','Лимиты','3 сообщения без регистрации, 5 в день на бесплатном тарифе, расширенный доступ в PRO.']].map(function(c,i){return '<div class="sa-card rv" style="--d:'+(i*0.07)+'s"><i>'+icon(c[0])+'</i><h3>'+c[1]+'</h3><p>'+c[2]+'</p></div>'}).join('')+'<button type="button" class="btn btn-primary btn-block rv" data-auth="register">Открыть полный доступ '+icon('arrowR')+'</button></div></div></section>'},
+'/ai':{html:function(){return pageHeroHTML('robot','ИИ-репетитор · демо-сценарий','Спроси — и поймёшь','Демо-чат без регистрации: 3 сообщения бесплатно. Объяснения по шагам, подсказки, похожие задания и проверка ответов.','<span class="chip chip-teal">Демо-сценарий</span><span class="chip chip-blue">математика</span><span class="chip chip-violet">информатика</span>')+'<section class="sec"><div class="container ai-page-grid"><div class="chat-root rv"></div><div class="ai-side">'+[['zap','Как устроен демо-чат','Отвечает по ключевым темам экзамена. Полный репетитор помнит твой прогресс и ошибки.'],['camera','Фото заданий','Прикрепи снимок — покажу, как ИИ распознаёт и разбирает условие.'],['lock','Лимиты','3 сообщения без регистрации, 15 после регистрации на бесплатном тарифе, расширенный доступ в PRO.']].map(function(c,i){return '<div class="sa-card rv" style="--d:'+(i*0.07)+'s"><i>'+icon(c[0])+'</i><h3>'+c[1]+'</h3><p>'+c[2]+'</p></div>'}).join('')+'<button type="button" class="btn btn-primary btn-block rv" data-auth="register">Открыть полный доступ '+icon('arrowR')+'</button></div></div></section>'},
  init:function(page){var c=createChat($('.chat-root',page));pageCleanups.push(function(){c.destroy()})}},
 '/diagnostics':{html:function(){return pageHeroHTML('target','Бесплатная диагностика','Узнай, насколько ты готов к экзамену','5 вопросов о цели + короткий тест по предмету. В конце — уровень, сильные стороны, слабые темы и предварительный план.','<span class="chip chip-teal">бесплатно</span><span class="chip chip-blue">~3 минуты</span>')+'<section class="sec"><div class="container"><div class="diag-root rv"></div></div></section>'},
  init:function(page){var d=createDiagnostics($('.diag-root',page));pageCleanups.push(function(){d.destroy()})}},
@@ -2288,7 +2287,7 @@ var ROUTES={
  init:function(){}},
 '/login':{html:function(){return '<section class="sec auth-page"><div class="container auth-pg-grid"><div class="auth-side"><span class="eyebrow">'+icon('zap')+'без Шпор</span><h1>Продолжай в своём темпе</h1><ul class="hero-benefits"><li>'+icon('checkCircle')+'План и прогресс сохранены</li><li>'+icon('checkCircle')+'ИИ помнит твои слабые темы</li><li>'+icon('checkCircle')+'Пробники — с того же места</li></ul></div><div class="auth-card card rv" id="pgAuth"></div></div></section>'},
  init:function(page){var box=$('#pgAuth',page);box.innerHTML=authHTML('login',{});wireAuth(box,function(){navigate('/dashboard')},'login',{})}},
-'/register':{html:function(){return '<section class="sec auth-page"><div class="container auth-pg-grid"><div class="auth-side"><span class="eyebrow">'+icon('zap')+'без Шпор</span><h1>Бесплатный старт подготовки</h1><ul class="hero-benefits"><li>'+icon('checkCircle')+'Диагностика и персональный план</li><li>'+icon('checkCircle')+'5 сообщений ИИ каждый день</li><li>'+icon('checkCircle')+'Пробный экзамен в подарок</li><li>'+icon('checkCircle')+'Без карты — просто почта</li></ul></div><div class="auth-card card rv" id="pgAuth"></div></div></section>'},
+'/register':{html:function(){return '<section class="sec auth-page"><div class="container auth-pg-grid"><div class="auth-side"><span class="eyebrow">'+icon('zap')+'без Шпор</span><h1>Бесплатный старт подготовки</h1><ul class="hero-benefits"><li>'+icon('checkCircle')+'Диагностика и персональный план</li><li>'+icon('checkCircle')+'15 сообщений ИИ-репетитору</li><li>'+icon('checkCircle')+'Пробный экзамен в подарок</li><li>'+icon('checkCircle')+'Без карты — просто почта</li></ul></div><div class="auth-card card rv" id="pgAuth"></div></div></section>'},
  init:function(page){var box=$('#pgAuth',page);box.innerHTML=authHTML('register',{});wireAuth(box,function(){navigate('/dashboard')},'register',{})}},
 '/dashboard':{html:function(){return '<section class="sec"><div class="container">'+(S.user?'<div class="dash-banner ok rv">'+icon('checkCircle')+'<span>Кабинет пользователя <b>'+esc(S.user.name)+'</b> · демо-данные для примера</span></div>':'<div class="dash-banner rv">'+icon('info')+'<span>Это демо-кабинет с данными примера. <button type="button" class="link" data-auth="register">Создай аккаунт</button>, чтобы сохранять свой прогресс.</span></div>')+'<div class="dash-root rv"></div></div></section>'},
  init:function(page){createDashboard($('.dash-root',page))}},
@@ -2400,6 +2399,12 @@ initCookieBanner();
 applyRoute();
 W.addEventListener('hashchange',applyRoute);
 Bus.on('exam',renderExamHist);
+fetch('/api/meta/version').then(function(r){return r.ok?r.json():null}).then(function(m){
+ if(!m||!m.catalog)return;
+ var ts=D.getElementById('heroTasksStat'),tp=D.getElementById('heroTopicsStat');
+ if(ts&&m.catalog.active_tasks_total){ts.setAttribute('data-to',String(m.catalog.active_tasks_total));ts.textContent=fmt(m.catalog.active_tasks_total);}
+ if(tp&&m.catalog.topics_total){tp.setAttribute('data-to',String(m.catalog.topics_total));tp.textContent=fmt(m.catalog.topics_total);}
+}).catch(function(){});
 }
 init();
 })();

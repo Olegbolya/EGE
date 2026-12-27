@@ -219,8 +219,12 @@ const state = {
   // Bank
   bankFilters: { exam_type: '', subject: '', topic_id: '', difficulty: '', status: 'all' },
   bankTasks: [],
+  bankTotalCount: null,
   bankHints: {},
   bankAttempts: {},
+  issueDraft: null,
+  myIssues: [],
+  segTransferResult: null,
   // Tutor
   tutorSubject: 'math',
   tutorHistory: [],
@@ -257,6 +261,8 @@ const state = {
   // Admin
   adminOverview: null,
   adminFunnel: null,
+  adminInventory: null,
+  adminIssues: [],
   adminTasks: [],
   adminLeads: [],
   // Assistant widget
@@ -470,7 +476,41 @@ async function api(path, options = {}) {
     err.data = data;
     throw err;
   }
+  const xTotal = res.headers.get('X-Total-Count');
+  if (xTotal !== null && xTotal !== '') {
+    state.lastTotalCount = Number(xTotal);
+  }
   return data;
+}
+
+function clampTargetScore(examType, val) {
+  const isOge = String(examType || '').toLowerCase() === 'oge';
+  const n = Number(val);
+  if (isOge) {
+    if (!Number.isFinite(n)) return 4;
+    return Math.min(5, Math.max(3, Math.round(n)));
+  }
+  if (!Number.isFinite(n)) return 80;
+  return Math.min(100, Math.max(40, Math.round(n)));
+}
+
+function renderTaskAnswerInput(task, inputAttrs, placeholderText = 'Введи ответ') {
+  const atype = String(task?.answer_type || '').toLowerCase();
+  if (atype === 'ordered_tuple' || atype === 'ordered_pair') {
+    const val = String(inputAttrs?.value || '');
+    const parts = val.split(';').map((s) => s.trim());
+    const xv = parts[0] || '';
+    const yv = parts[1] || '';
+    const tid = esc(task.id);
+    const scope = esc(inputAttrs?.scope || 'bank');
+    return `
+      <div class="tuple-inputs" data-tuple-wrap="${scope}-${tid}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1;min-width:210px">
+        <label class="xs muted" style="display:inline-flex;align-items:center;gap:4px"><b>x</b><input type="text" data-tuple-x="${scope}-${tid}" value="${esc(xv)}" placeholder="x" style="width:90px;padding:8px 10px;border:1.5px solid var(--line2);border-radius:10px;background:var(--bg)"></label>
+        <label class="xs muted" style="display:inline-flex;align-items:center;gap:4px"><b>y</b><input type="text" data-tuple-y="${scope}-${tid}" value="${esc(yv)}" placeholder="y" style="width:90px;padding:8px 10px;border:1.5px solid var(--line2);border-radius:10px;background:var(--bg)"></label>
+        <input type="hidden" name="${esc(inputAttrs?.name || 'answer')}" ${inputAttrs?.extraAttr || ''} data-tuple-hidden="${scope}-${tid}" value="${esc(val)}">
+      </div>`;
+  }
+  return `<input type="text" name="${esc(inputAttrs?.name || 'answer')}" ${inputAttrs?.extraAttr || ''} value="${esc(inputAttrs?.value || '')}" placeholder="${esc(placeholderText)}" class="${esc(inputAttrs?.cls || '')}" ${inputAttrs?.style ? `style="${inputAttrs.style}"` : ''} ${inputAttrs?.required ? 'required' : ''}>`;
 }
 
 function saveSession(token, user) {
@@ -890,19 +930,21 @@ function stopSpeech() {
   updateMascotDOM();
 }
 
-async function fetchSegmentAudioUrl(text, mascot, signal) {
+async function fetchSegmentAudioUrl(text, mascot, signal, lectureSegmentId = null) {
   const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500);
   if (!clean) return null;
-  const key = `${mascot}:${clean}`;
+  const key = `${mascot}:${lectureSegmentId || ''}:${clean}`;
   if (ttsBlobCache.has(key)) return ttsBlobCache.get(key);
   if (!state.token) return null;
+  const body = { text: clean, mascot };
+  if (lectureSegmentId) body.lecture_segment_id = String(lectureSegmentId);
   const resp = await fetch('/api/tts', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${state.token}`
     },
-    body: JSON.stringify({ text: clean, mascot }),
+    body: JSON.stringify(body),
     signal
   });
   if (!resp.ok) return null;
@@ -921,7 +963,7 @@ function prefetchNextSegment(topic, currentIdx) {
   if (!next) return;
   const text = _segSpeechText(next);
   const mascot = _segMascot(topic);
-  fetchSegmentAudioUrl(text, mascot).catch(() => { /* silent prefetch */ });
+  fetchSegmentAudioUrl(text, mascot, undefined, next.id).catch(() => { /* silent prefetch */ });
 }
 
 function _speakBrowserFallback(clean, onDone) {
@@ -1699,7 +1741,7 @@ async function playSegment(idx, resumeSec = 0) {
   speechAbort = ac;
   let url = null;
   try {
-    url = await fetchSegmentAudioUrl(clean, mascot, ac.signal);
+    url = await fetchSegmentAudioUrl(clean, mascot, ac.signal, seg?.id || null);
   } catch (err) {
     if (err && err.name === 'AbortError') return;
     url = null;
@@ -2204,15 +2246,19 @@ async function loadCurrentTabData() {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
     } else if (t === 'admin') {
-      const [ov, ts, ls, topicsRes, fnRes] = await Promise.all([
+      const [ov, ts, ls, topicsRes, fnRes, invRes, issRes] = await Promise.all([
         api('/api/admin/overview').catch(() => null),
         api('/api/admin/tasks').catch(() => api('/api/tasks').catch(() => [])),
         api('/api/admin/leads').catch(() => []),
         api('/api/topics').catch(() => []),
-        api('/api/admin/funnel').catch(() => null)
+        api('/api/admin/funnel').catch(() => null),
+        api('/api/admin/inventory').catch(() => null),
+        api('/api/admin/issues').catch(() => [])
       ]);
       state.adminOverview = ov;
       state.adminFunnel = fnRes;
+      state.adminInventory = invRes;
+      state.adminIssues = Array.isArray(issRes) ? issRes : [];
       state.adminTasks = Array.isArray(ts) ? ts : (ts?.items || ts?.tasks || []);
       state.adminLeads = Array.isArray(ls) ? ls : (ls?.items || ls?.leads || []);
       state.topics = Array.isArray(topicsRes) ? topicsRes : (topicsRes?.items || []);
@@ -2232,8 +2278,11 @@ async function fetchBankTasks() {
   if (state.bankFilters.topic_id) qs.set('topic_id', state.bankFilters.topic_id);
   if (state.bankFilters.difficulty) qs.set('difficulty', state.bankFilters.difficulty);
   const query = qs.toString() ? `?${qs.toString()}` : '';
+  state.lastTotalCount = null;
   const res = await api(`/api/tasks${query}`);
-  return Array.isArray(res) ? res : (res.items || res.tasks || []);
+  const arr = Array.isArray(res) ? res : (res.items || res.tasks || []);
+  state.bankTotalCount = Number.isFinite(state.lastTotalCount) ? state.lastTotalCount : arr.length;
+  return arr;
 }
 
 async function loadTutorHistory() {
@@ -2296,6 +2345,10 @@ async function startTopicTest(topicId) {
     const matchedTopic = (state.topics || []).find((t) => String(t.topic_id || t.id) === String(topicId));
     state.activeTest = {
       topicId,
+      assessmentId: data.assessment_id ?? null,
+      isGraded: data.is_graded !== false,
+      expectedCount: data.expected_count ?? 9,
+      incompleteNotice: data.incomplete_notice || null,
       topicTitle: data.title || data.topic_title || matchedTopic?.title || 'Контрольная работа',
       subject: data.subject || matchedTopic?.subject || 'math',
       tasks: data.tasks || data.items || (Array.isArray(data) ? data : []),
@@ -2726,8 +2779,8 @@ function renderTodayInteractiveSlot() {
           <button type="button" class="${state.diagExamType === 'oge' ? 'on' : ''}" data-diag-exam="oge">ОГЭ</button>
         </div>
         <label class="xs muted" style="display:flex;align-items:center;gap:6px">
-          Цель баллов:
-          <input type="number" id="diag-target-input" min="3" max="100" value="${esc(state.diagTarget)}" style="width:68px;padding:5px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)">
+          ${state.diagExamType === 'oge' ? 'Целевая оценка (3–5):' : 'Цель баллов:'}
+          <input type="number" id="diag-target-input" min="${state.diagExamType === 'oge' ? 3 : 40}" max="${state.diagExamType === 'oge' ? 5 : 100}" value="${esc(clampTargetScore(state.diagExamType, state.diagTarget))}" style="width:68px;padding:5px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)">
         </label>
         <label class="xs muted" style="display:flex;align-items:center;gap:6px">
           Часов/нед:
@@ -3452,7 +3505,7 @@ function renderLecturePlayerView() {
           </div>
           <div class="stage-meta">
             <b>${esc(topic.title)}</b>
-            <span>Блок ${idx + 1} из ${segs.length} · ${esc(seg.title || topic.title)}</span>
+            <span>Блок ${idx + 1} из ${segs.length} · ${esc(seg.title || topic.title)}${seg.module_part ? ` <em class="chip xs" style="margin-left:6px;background:rgba(255,255,255,.16);color:#fff">${esc(seg.module_part)}</em>` : ''}</span>
           </div>
         </div>
         <div class="stage-controls">
@@ -3466,7 +3519,9 @@ function renderLecturePlayerView() {
 
       <div class="cinema-body">
         <div class="cinema-content-col">
-          ${renderLectureVisualBoard(seg, topic, stepIdx)}
+          ${seg.withdrawn
+            ? `<div class="notice notice-warn" style="margin:24px auto;max-width:560px"><span>⛔ Этот блок временно снят с показа (${esc(seg.withdrawn_reason || 'проверка материалов')}). Переходи к следующему блоку.</span></div>`
+            : renderLectureVisualBoard(seg, topic, stepIdx)}
         </div>
       </div>
 
@@ -3617,11 +3672,13 @@ function renderLecturePlayerView() {
           </form>
           ${renderAnswerQuickPad(inf ? 'inf' : 'math')}
         `}
-        ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${fmtMd(state.segCheckResult.msg)}</div>` : ''}
-        <div class="signal-row">
-          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="fast">🐢 Слишком быстро</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="step">🔍 Не понимаю переход</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="simpler">💡 Объясни проще</button>
+        ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${fmtMd(state.segCheckResult.msg)}${!state.segCheckResult.ok && (state.segCheckAttempts[seg.id] || 0) >= 2 ? `<div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-seg-replay-step>↩ Вернуться к шагу объяснения</button></div>` : ''}</div>` : ''}
+        <div class="signal-row" aria-label="Что именно непонятно?">
+          <span class="xs muted" style="align-self:center;font-weight:700">Что именно непонятно?</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="why_formula">Почему эта формула</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="where_number">Откуда число</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="show_visual">Покажи на рисунке</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="simpler">Объясни проще</button>
         </div>
       </section>
     ` : ''}
@@ -4115,8 +4172,9 @@ function renderControlTestView() {
   <div class="player-shell">
     <div class="player-head">
       <button type="button" class="btn btn-ghost btn-sm" data-exit-test>${ICONS.arrowL} Назад к лекции</button>
-      <span class="chip chip-amber">9 задач: 4 + 3 + 2 · порог ${test.passThreshold || 70}%</span>
+      <span class="chip ${test.isGraded === false ? 'chip-amber' : 'chip-blue'}">${test.isGraded === false ? `Тренировка без оценки (${test.tasks.length} из ${test.expectedCount || 9})` : `9 задач: 4 + 3 + 2 · порог ${test.passThreshold || 70}%`}</span>
     </div>
+    ${test.isGraded === false ? `<div class="notice notice-warn" style="margin-bottom:12px"><span>${esc(test.incompleteNotice || 'Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.')}</span></div>` : ''}
     <form id="control-test-form">
       ${test.tasks.map((task, idx) => `
         <div class="test-item">
@@ -4125,11 +4183,11 @@ function renderControlTestView() {
             <span class="stars-diff">${diffStars(task.difficulty)}</span>
           </div>
           <p style="font-size:.95rem;margin-bottom:10px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.question)}</p>
-          <input type="text" class="field-input" data-test-task="${esc(task.id)}" value="${esc(state.testAnswers[task.id] || '')}" placeholder="Введи ответ" style="width:100%;max-width:340px;background:var(--bg);border:1.5px solid var(--line2);border-radius:11px;padding:10px 13px">
+          ${renderTaskAnswerInput(task, { scope: 'test', name: `test_${task.id}`, extraAttr: `data-test-task="${esc(task.id)}"`, cls: 'field-input', value: state.testAnswers[task.id] || '', style: 'width:100%;max-width:340px;background:var(--bg);border:1.5px solid var(--line2);border-radius:11px;padding:10px 13px' }, 'Введи ответ')}
           ${renderAnswerQuickPad(inf ? 'inf' : 'math')}
         </div>
       `).join('')}
-      <button type="submit" class="btn btn-lime btn-lg">Сдать контрольную на проверку →</button>
+      <button type="submit" class="btn btn-lime btn-lg">${test.isGraded === false ? 'Завершить тренировку →' : 'Сдать контрольную на проверку →'}</button>
     </form>
   </div>`;
 }
@@ -4400,10 +4458,9 @@ function renderBankTab() {
     : statusFilter === 'unsolved'
       ? baseTasks.filter((t) => !state.bankAttempts[t.id]?.ok)
       : baseTasks;
-  const srcLabel = (s) => {
-    const k = String(s || '').toLowerCase();
-    if (!k || k === 'generated' || k === 'own' || k === 'seed') return 'Авторская';
-    return s;
+  const srcLabel = (task) => {
+    if (task && typeof task === 'object' && task.origin_label) return task.origin_label;
+    return 'На проверке';
   };
   return `
   <div class="filter-bar">
@@ -4444,12 +4501,13 @@ function renderBankTab() {
   </div>
 
   ${baseTasks.length > 0 ? `
-    <div class="bank-status-row">
+    <div class="bank-status-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <div class="seg-filter" role="group" aria-label="Статус задач">
-        <button type="button" class="${statusFilter === 'all' ? 'on' : ''}" data-bank-status="all">Все (${baseTasks.length})</button>
+        <button type="button" class="${statusFilter === 'all' ? 'on' : ''}" data-bank-status="all">Показано (${baseTasks.length})</button>
         <button type="button" class="${statusFilter === 'unsolved' ? 'on' : ''}" data-bank-status="unsolved">Нерешённые (${unsolvedCount})</button>
         <button type="button" class="${statusFilter === 'solved' ? 'on' : ''}" data-bank-status="solved">Решённые (${solvedCount})</button>
       </div>
+      <span class="xs muted">Доступно ${state.topics.length} тем · Показано ${baseTasks.length} из ${state.bankTotalCount ?? baseTasks.length}</span>
     </div>
   ` : ''}
 
@@ -4481,20 +4539,36 @@ function renderBankTab() {
           <span class="chip ${isInf(task.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(task.subject))}</span>
           ${tExam ? `<span class="chip ${tExam === 'oge' ? 'chip-amber' : 'chip-teal'}">${examTypeLabel(tExam)}</span>` : ''}
           ${task.kim_number ? `<span class="chip">КИМ №${esc(task.kim_number)}</span>` : ''}
-          ${task.source ? `<span class="chip xs">${esc(srcLabel(task.source))}</span>` : ''}
+          ${task.origin_label || task.source ? `<span class="chip xs">${esc(srcLabel(task))}</span>` : ''}
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
         <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `КИМ №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
-        <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:.72rem" data-report-task="${esc(task.id)}" title="Сообщить об ошибке в задаче">🚩 Ошибка?</button>
+        <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:.72rem" data-report-task="${esc(task.id)}" data-report-ver="${esc(task.content_version_id || '')}" title="Сообщить об ошибке в задании">🚩 Ошибка?</button>
       </div>
       <p style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.title)}</p>
       <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
-        <input name="answer" type="text" required placeholder="Введи ответ">
+        ${renderTaskAnswerInput(task, { scope: 'bank', name: 'answer', required: true }, 'Введи ответ')}
         <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
         <button type="button" class="btn btn-soft btn-sm" data-task-hint="${esc(task.id)}" data-hint-step="${nextStep}" ${nextStep > 3 ? 'disabled' : ''}>
           ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки открыты'}
         </button>
       </form>
+      ${String(state.issueDraft?.taskId) === String(task.id) ? `
+        <form class="issue-inline-form" data-issue-form style="margin-top:10px;padding:10px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input type="hidden" name="task_id" value="${esc(task.id)}">
+          <input type="hidden" name="content_version_id" value="${esc(task.content_version_id || '')}">
+          <select name="reason" style="padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--sur)">
+            <option value="wrong_key">Неверный ответ/ключ</option>
+            <option value="typo">Опечатка</option>
+            <option value="unclear">Непонятное условие</option>
+            <option value="formatting">Ошибка оформления</option>
+            <option value="other">Другое</option>
+          </select>
+          <input type="text" name="comment" placeholder="Комментарий (необязательно)" style="flex:1;min-width:160px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--sur)">
+          <button type="submit" class="btn btn-primary btn-sm">Отправить</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-cancel-issue>Отмена</button>
+        </form>
+      ` : ''}
       ${renderAnswerQuickPad(isInf(task.subject) ? 'inf' : 'math')}
       ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
       ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${fmtMd(attempt.msg)}</div>` : ''}
@@ -4596,7 +4670,7 @@ function renderTutorTab() {
             <span class="xs muted">${esc(state.part2PhotoName || 'photo.jpg')}</span>
             <button type="button" class="btn btn-ghost btn-sm" data-clear-part2-photo>✕</button>
           </div>
-        ` : `<span class="xs muted">JPG/PNG/WEBP до 5 МБ (распознавание OCR)</span>`}
+        ` : `<span class="xs muted">Обрежь снимок до условия. Убери имя, школу и другие личные данные. Снимок передаётся в Yandex Vision OCR для распознавания текста и не сохраняется в общий банк (JPG/PNG/WEBP до 5 МБ).</span>`}
       </div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <button type="submit" class="btn btn-primary btn-sm" ${state.part2Loading ? 'disabled' : ''}>${state.part2Loading ? 'Проверяю по критериям…' : 'Проверить по ФИПИ'}</button>
@@ -4610,7 +4684,7 @@ function renderTutorTab() {
       <div class="attempt-box ${p2.blocked_cheatsheet ? 'bad' : isUnavailable ? '' : p2.score >= p2.max_points ? 'ok' : ''}" style="margin-top:12px">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
           ${isUnavailable
-            ? `<span class="chip chip-amber">⏳ ИИ-проверка временно недоступна (квота не списана)</span>`
+            ? `<span class="chip chip-amber">⏳ Проверили оформление ответа. Правильность рассуждения ещё не оценена (квота не списана).</span>`
             : `<span class="chip ${p2.score >= p2.max_points ? 'chip-teal' : p2.score > 0 ? 'chip-amber' : 'chip-coral'}">Балл: ${p2.score} / ${p2.max_points}</span>`}
           <b>${esc(p2.verdict || (isUnavailable ? 'Проверка правильности временно недоступна' : ''))}</b>
           ${p2.free_demo ? '<span class="chip chip-blue">Демо-проверка</span>' : ''}
@@ -4956,10 +5030,11 @@ function renderBillingTab() {
     </div>
 
     <div style="background:var(--bg);border:1px solid var(--line2);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:.86rem;display:grid;gap:4px">
-      <div><b>Тариф:</b> ${esc(calc.plan.title)} ${durDays > 0 ? `(${durDays} дней, до ${endDateStr})` : '(разовое начисление)'}</div>
+      <div><b>Сегодня спишется:</b> ${fmtMoney(calc.total)} за ${esc(calc.plan.title)}${durDays > 0 ? ` (${durDays} дн., доступ до ${endDateStr})` : ' (разовое начисление)'}.</div>
       <div><b>Получатель:</b> ${isParent ? (selectedChild ? esc(`${selectedChild.name}${selectedChild.grade ? ` (${selectedChild.grade} кл.)` : ''}`) : 'не выбран') : esc(state.user?.name || 'Текущий аккаунт')}</div>
       <div><b>Полная цена:</b> ${fmtMoney(calc.subtotal)} · <b>Бонусы:</b> −${calc.bonusUsed} ₽</div>
       <div><b>Продление:</b> ${calc.plan.oneTime ? 'Без автопродления (разовая покупка).' : 'Автопродление можно выключить в 1 клик в истории заказов.'}</div>
+      <div class="xs muted">Тестовый режим — реального списания нет, квитанция не является фискальным чеком 54-ФЗ.</div>
     </div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)">
@@ -4990,9 +5065,15 @@ function renderBillingTab() {
                 <td>${esc(String(o.payment_method || 'sbp').toUpperCase())}</td>
                 <td><span class="chip ${paid ? 'chip-teal' : 'chip-amber'}">${paid ? 'Оплачен' : 'Ожидает оплаты'}</span></td>
                 <td>
-                  ${!paid ? `<button type="button" class="btn btn-lime btn-sm" data-confirm-order="${esc(o.id)}">Подтвердить тест-оплату</button>` : ''}
-                  ${paid && o.auto_renew ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-order-renew="${esc(o.id)}">Отменить автопродление</button>` : ''}
-                  ${paid && !o.auto_renew ? `<span class="xs muted">Автопродление выкл.</span>` : ''}
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    ${!paid ? `<button type="button" class="btn btn-lime btn-sm" data-confirm-order="${esc(o.id)}">Подтвердить тест-оплату</button>` : ''}
+                    ${paid && o.auto_renew ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-order-renew="${esc(o.id)}">Отменить продление</button>` : ''}
+                    ${paid && !o.auto_renew ? `<span class="xs muted">Продление выкл.</span>` : ''}
+                    ${paid && !o.payment_method_revoked ? `<button type="button" class="btn btn-ghost btn-sm" data-revoke-order-pm="${esc(o.id)}">Отозвать реквизиты</button>` : ''}
+                    ${paid && o.payment_method_revoked ? `<span class="xs muted">Реквизиты отозваны</span>` : ''}
+                    ${paid && !o.refund_status ? `<button type="button" class="btn btn-soft btn-sm" data-refund-order="${esc(o.id)}">Запросить возврат</button>` : ''}
+                    ${paid && o.refund_status ? `<span class="chip chip-amber xs">Возврат: ${esc(o.refund_status)}</span>` : ''}
+                  </div>
                 </td>
               </tr>`;
             }).join('')}
@@ -5120,7 +5201,7 @@ function renderParentTab() {
         <div class="card-head">
           <div>
             <h3 class="card-title">${esc(c.name || 'Ученик')}</h3>
-            <span class="xs muted">${c.grade ? `${c.grade} класс · ` : ''}${String(c.exam_type || 'ЕГЭ').toUpperCase()}</span>
+            <span class="xs muted">${c.grade ? `${c.grade} класс · ` : ''}${String(c.exam_type || 'ЕГЭ').toUpperCase()}${c.access_basis ? ` · ${esc(c.access_basis)}` : ''}</span>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
             <span class="chip ${sub ? 'chip-teal' : ''}">${esc(subLabel)}</span>
@@ -5227,7 +5308,10 @@ function renderParentTab() {
             </div>
           `).join('') : `<p class="xs muted">Пробники пока не сдавались.</p>`}
         </div>
-        <button type="button" class="btn btn-lime btn-block" data-pay-for-child="${esc(c.id)}">Оплатить подписку за ребёнка</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-lime" style="flex:1" data-pay-for-child="${esc(c.id)}">Оплатить подписку за ребёнка</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-unlink-child="${esc(c.id)}">Отвязать</button>
+        </div>
       </article>`;
     }).join('') : `<div class="empty-state" style="grid-column:1/-1"><b>Дети пока не привязаны</b><p class="small">Введите код приглашения ученика в форме выше.</p></div>`}
   </div>`;
@@ -5260,13 +5344,29 @@ function renderAdminTab() {
     </section>
   ` : ''}
 
+  ${state.adminInventory ? `
+    <section class="card" style="margin-bottom:16px">
+      <div class="card-head">
+        <h3 class="card-title">🗂 Инвентаризация контента (без ПДн)</h3>
+        <span class="chip chip-blue">Тем: ${state.adminInventory.topics_total ?? 52} · Сегментов: ${state.adminInventory.lecture_segments_total ?? 484}</span>
+      </div>
+      <div class="kpi-grid" style="margin-bottom:8px">
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Всего / активных</span><b class="kpi-val">${state.adminInventory.tasks_total ?? 0} / ${state.adminInventory.tasks_active ?? 0}</b></div>
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Скрытых / черновиков</span><b class="kpi-val">${state.adminInventory.tasks_inactive ?? 0}</b></div>
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Опубликовано live</span><b class="kpi-val teal">${state.adminInventory.by_publish_status?.live ?? 0}</b></div>
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Конфликтов ключей</span><b class="kpi-val">${state.adminInventory.conflicting_duplicate_statements ?? 0}</b></div>
+      </div>
+      <div class="xs muted">Статусы прав: ${Object.entries(state.adminInventory.by_rights_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')}</div>
+    </section>
+  ` : ''}
+
   <div class="grid-2">
     <section class="card">
       <div class="card-head">
         <h3 class="card-title">Генератор задач</h3>
         <span class="chip chip-lime">Safe-by-Design</span>
       </div>
-      <p class="small muted" style="margin-bottom:12px">Создаёт новые параметрические задачи для математики и информатики и добавляет их в банк на проверку методиста.</p>
+      <p class="small muted" style="margin-bottom:12px">Создаёт новые параметрические задачи по внутреннему шаблону команды (с метаданными версии и хеша).</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn btn-primary" data-admin-generate="math">${ICONS.sparkles} Сгенерировать задачи (математика)</button>
         <button type="button" class="btn btn-violet" data-admin-generate="inf">${ICONS.sparkles} Сгенерировать задачи (информатика)</button>
@@ -5274,12 +5374,16 @@ function renderAdminTab() {
     </section>
 
     <section class="card">
-      <h3 class="card-title" style="margin-bottom:12px">Добавить задачу вручную</h3>
+      <h3 class="card-title" style="margin-bottom:12px">Создать черновик задачи (без автопубликации)</h3>
       <form id="admin-task-form">
         <div class="field-row-3">
           <div class="field"><label>Тема</label><select name="topic_id">${state.topics.map((tp) => `<option value="${esc(tp.topic_id || tp.id)}">${esc(tp.title)}</option>`).join('')}</select></div>
           <div class="field"><label>Сложность</label><select name="difficulty"><option value="1">★ 1</option><option value="2">★★ 2</option><option value="3">★★★ 3</option></select></div>
-          <div class="field"><label>Источник</label><select name="source"><option value="methodist">methodist</option><option value="generator">generator</option><option value="ai_draft">ai_draft</option></select></div>
+          <div class="field"><label>Происхождение</label><select name="origin"><option value="staff">staff</option><option value="contractor">contractor</option><option value="internal_template">internal_template</option><option value="licensed">licensed</option><option value="ai_assisted">ai_assisted</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>КИМ № (или OUT_OF_KIM)</label><input name="kim_number" type="text" value="OUT_OF_KIM" placeholder="OUT_OF_KIM"></div>
+          <div class="field"><label>Тип ответа</label><select name="answer_type"><option value="">Авто</option><option value="integer">integer</option><option value="decimal">decimal</option><option value="exact_fraction">exact_fraction</option><option value="ordered_tuple">ordered_tuple</option><option value="set">set</option><option value="digit_string">digit_string</option><option value="boolean">boolean</option><option value="text">text</option></select></div>
         </div>
         <div class="field"><label>Условие</label><textarea name="statement_md" rows="2" required placeholder="Текст задания"></textarea></div>
         <div class="field-row">
@@ -5287,33 +5391,37 @@ function renderAdminTab() {
           <div class="field"><label>Подсказка</label><input name="hint" type="text" placeholder="Первый шаг решения"></div>
         </div>
         <div class="field"><label>Решение</label><input name="solution_md" type="text" required placeholder="Краткий разбор решения"></div>
-        <button type="submit" class="btn btn-teal btn-sm">Сохранить задачу</button>
+        <button type="submit" class="btn btn-teal btn-sm">Сохранить как черновик</button>
       </form>
     </section>
   </div>
 
   <section class="card" style="margin-bottom:16px">
-    <h3 class="card-title" style="margin-bottom:12px">Банк задач (${tasks.length})</h3>
+    <h3 class="card-title" style="margin-bottom:12px">Банк задач и допуск (${tasks.length})</h3>
     <div class="table-wrap">
       <table class="tbl">
-        <thead><tr><th>ID</th><th>Предмет</th><th>Условие</th><th>Сложность</th><th>Источник</th><th>Активна</th></tr></thead>
+        <thead><tr><th>ID</th><th>Предмет</th><th>Условие</th><th>Происх. / Статусы</th><th>Действия</th></tr></thead>
         <tbody>
           ${tasks.slice(0, 60).map((t) => `
             <tr>
-              <td class="mono xs">#${esc(t.id)}</td>
-              <td><span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span></td>
-              <td style="max-width:300px">${esc(String(t.statement_md || t.prompt || '').slice(0, 120))}</td>
-              <td class="stars-diff">${diffStars(t.difficulty)}</td>
+              <td class="mono xs">#${esc(t.id)}<div class="xs muted">${t.content_version_id ? `v${esc(t.content_version_id)}` : ''}</div></td>
+              <td><span class="chip ${isInf(t.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(t.subject))}</span><div class="xs muted">${diffStars(t.difficulty)}</div></td>
+              <td style="max-width:260px">${esc(String(t.statement_md || t.prompt || '').slice(0, 110))}</td>
               <td>
-                <select data-admin-task-source="${esc(t.id)}" style="background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:5px 8px;font-size:.78rem">
-                  ${['methodist', 'generator', 'author', 'ai_draft'].map((src) => `<option value="${src}" ${t.source === src ? 'selected' : ''}>${src}</option>`).join('')}
-                </select>
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                  <span class="chip xs">${esc(t.origin || t.source || 'legacy_unknown')}</span>
+                  <span class="chip xs ${t.review_status === 'reviewed' ? 'chip-teal' : 'chip-amber'}">рек: ${esc(t.review_status || 'draft')}</span>
+                  <span class="chip xs ${t.rights_status === 'approved' || t.rights_status === 'limited' ? 'chip-teal' : 'chip-coral'}">права: ${esc(t.rights_status || 'unknown')}</span>
+                  <span class="chip xs ${t.publish_status === 'live' ? 'chip-lime' : ''}">${esc(t.publish_status || 'blocked')}</span>
+                </div>
               </td>
               <td>
-                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
-                  <input type="checkbox" data-admin-task-active="${esc(t.id)}" ${t.is_active !== false ? 'checked' : ''}>
-                  <span class="xs">${t.is_active !== false ? 'Да' : 'Скрыта'}</span>
-                </label>
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                  ${t.review_status !== 'reviewed' ? `<button type="button" class="btn btn-soft btn-sm" data-admin-gov="review" data-tid="${esc(t.id)}">Проверить</button>` : ''}
+                  ${t.rights_status !== 'approved' && t.rights_status !== 'limited' ? `<button type="button" class="btn btn-soft btn-sm" data-admin-gov="rights" data-tid="${esc(t.id)}">Права</button>` : ''}
+                  ${t.publish_status !== 'live' ? `<button type="button" class="btn btn-teal btn-sm" data-admin-gov="publish" data-tid="${esc(t.id)}">Опубликовать</button>` : ''}
+                  ${t.publish_status !== 'withdrawn' ? `<button type="button" class="btn btn-danger btn-sm" data-admin-gov="withdraw" data-tid="${esc(t.id)}">Отозвать</button>` : ''}
+                </div>
               </td>
             </tr>
           `).join('')}
@@ -5321,6 +5429,32 @@ function renderAdminTab() {
       </table>
     </div>
   </section>
+
+  ${(state.adminIssues || []).length ? `
+    <section class="card" style="margin-bottom:16px">
+      <h3 class="card-title" style="margin-bottom:12px">Сообщения об ошибках в заданиях (${state.adminIssues.length})</h3>
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead><tr><th>Тикет</th><th>Версия</th><th>Причина</th><th>Комментарий</th><th>Статус</th></tr></thead>
+          <tbody>
+            ${state.adminIssues.map((iss) => `
+              <tr>
+                <td class="mono xs">${esc(iss.ticket_number)}</td>
+                <td class="xs">${iss.content_version_id ? `v${esc(iss.content_version_id)}` : (iss.task_id ? `#${esc(iss.task_id)}` : esc(iss.lecture_segment_id || '—'))}</td>
+                <td><span class="chip chip-amber xs">${esc(iss.reason)}</span></td>
+                <td class="small">${esc(iss.comment || '—')}</td>
+                <td>
+                  <select data-admin-issue-status="${esc(iss.id)}" style="padding:4px 6px;border:1px solid var(--line2);border-radius:6px;background:var(--bg)">
+                    ${['new', 'reviewing', 'resolved', 'rejected'].map((st) => `<option value="${st}" ${iss.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                  </select>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ` : ''}
 
   <section class="card">
     <h3 class="card-title" style="margin-bottom:12px">Заявки и обращения с лендинга (${leads.length})</h3>
@@ -6287,6 +6421,7 @@ document.addEventListener('click', async (e) => {
   const diagExBtn = target.closest('[data-diag-exam]');
   if (diagExBtn) {
     const ex = diagExBtn.getAttribute('data-diag-exam');
+    state.diagTarget = clampTargetScore(ex, ex === 'oge' ? 4 : 80);
     if (ex !== state.diagExamType) await startDiagnostic(ex);
     return;
   }
@@ -7039,15 +7174,22 @@ document.addEventListener('click', async (e) => {
     const altExample = seg?.alt?.example || seg?.alt_example || 'Подставь простой числовой пример и проследи каждое действие.';
     api('/api/events', {
       method: 'POST',
-      body: { event: 'lecture_signal', path: `/app/lectures/${state.activeTopic.id}`, meta: { signal: sig, topic_id: state.activeTopic.id, seg_id: seg?.id || '' } }
+      body: { event: 'lecture_unclear', path: `/app/lectures/${state.activeTopic.id}`, meta: { reason: sig, topic_id: state.activeTopic.id, seg_id: seg?.id || '' } }
     }).catch(() => {});
-    if (sig === 'fast') {
-      const sp = _setLectureSpeed(state.lectureSpeed - 0.1);
-      toast(`Скорость снижена до ${_fmtSpeed(sp)}`, 'info');
-    } else if (sig === 'step') {
+    if (sig === 'why_formula') {
       state.qaOpen = true;
-      state.qaAnswer = altExample;
+      state.qaAnswer = `Почему эта формула: ${altSimpler}`;
       state.mascotState = 'thinking';
+      render();
+    } else if (sig === 'where_number') {
+      state.qaOpen = true;
+      state.qaAnswer = `Откуда число: ${altExample}`;
+      state.mascotState = 'thinking';
+      render();
+    } else if (sig === 'show_visual') {
+      state.qaOpen = true;
+      state.qaAnswer = 'Смотри на выделенный элемент на доске и интерактивную схему ниже — нажатие на блок перематывает лекцию к этому шагу.';
+      state.mascotState = 'happy';
       render();
     } else if (sig === 'simpler') {
       state.qaOpen = true;
@@ -7055,6 +7197,11 @@ document.addEventListener('click', async (e) => {
       state.mascotState = 'happy';
       render();
     }
+    return;
+  }
+  if (target.closest('[data-seg-replay-step]') && state.activeTopic) {
+    seekLectureToSegTime(state.activeSegmentIdx, 0, true);
+    toast('Возвращаемся к началу объяснения этого шага', 'info');
     return;
   }
   if (target.closest('[data-lec-mute]')) {
@@ -7393,25 +7540,14 @@ document.addEventListener('click', async (e) => {
   const repTask = target.closest('[data-report-task]');
   if (repTask) {
     const tid = repTask.getAttribute('data-report-task');
-    repTask.disabled = true;
-    try {
-      await api('/api/leads', {
-        method: 'POST',
-        body: {
-          kind: 'support',
-          name: state.user?.name || 'Ученик',
-          email: state.user?.email || 'report@bezshpor.ru',
-          topic: 'task_issue',
-          message: `Пользователь сообщил о возможной неточности в задаче #${tid}`,
-          meta: { task_id: tid, tab: state.tab }
-        },
-        ignoreAuth: true
-      });
-      toast(`Спасибо! Отправили задачу #${tid} методистам на проверку.`, 'success');
-    } catch (err) {
-      toast(err.message || 'Не удалось отправить сообщение об ошибке', 'error');
-      repTask.disabled = false;
-    }
+    const verId = repTask.getAttribute('data-report-ver') || null;
+    state.issueDraft = { taskId: tid, versionId: verId };
+    render();
+    return;
+  }
+  if (target.closest('[data-cancel-issue]')) {
+    state.issueDraft = null;
+    render();
     return;
   }
   const hintBtn = target.closest('[data-task-hint]');
@@ -7508,10 +7644,71 @@ document.addEventListener('click', async (e) => {
     const oid = target.closest('[data-cancel-order-renew]').getAttribute('data-cancel-order-renew');
     try {
       await api(`/api/orders/${encodeURIComponent(oid)}/cancel-renew`, { method: 'POST', body: {} });
-      toast('Автопродление отключено. Доступ сохранится до конца периода.', 'info');
+      toast('Продление отключено. Следующего списания по этой подписке не будет.', 'info');
       await loadCurrentTabData();
     } catch (err) {
       toast(err.message || 'Автопродление не удалось отключить', 'error');
+    }
+    return;
+  }
+  if (target.closest('[data-revoke-order-pm]')) {
+    const oid = target.closest('[data-revoke-order-pm]').getAttribute('data-revoke-order-pm');
+    try {
+      await api(`/api/orders/${encodeURIComponent(oid)}/revoke-payment-method`, { method: 'POST', body: {} });
+      toast('Сохранённые реквизиты отозваны, автопродление отключено.', 'info');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Не удалось отозвать реквизиты', 'error');
+    }
+    return;
+  }
+  if (target.closest('[data-refund-order]')) {
+    const oid = target.closest('[data-refund-order]').getAttribute('data-refund-order');
+    try {
+      const res = await api(`/api/orders/${encodeURIComponent(oid)}/refund-request`, {
+        method: 'POST',
+        body: { reason: 'Запрос возврата из личного кабинета' }
+      });
+      toast(res.message || 'Заявка на возврат зарегистрирована.', 'info');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Не удалось оформить запрос возврата', 'error');
+    }
+    return;
+  }
+  const unlinkBtn = target.closest('[data-unlink-child]');
+  if (unlinkBtn) {
+    const cid = unlinkBtn.getAttribute('data-unlink-child');
+    try {
+      await api(`/api/parent/children/${encodeURIComponent(cid)}`, { method: 'DELETE' });
+      toast('Связь с профилем ученика отозвана на всех устройствах.', 'info');
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Не удалось отвязать профиль', 'error');
+    }
+    return;
+  }
+  const adminGovBtn = target.closest('[data-admin-gov]');
+  if (adminGovBtn) {
+    const action = adminGovBtn.getAttribute('data-admin-gov');
+    const tid = adminGovBtn.getAttribute('data-tid');
+    try {
+      if (action === 'review') {
+        await api(`/api/admin/tasks/${encodeURIComponent(tid)}/review`, { method: 'POST', body: { subject_status: 'reviewed', editorial_status: 'reviewed', comment: 'Проверено в админ-панели' } });
+        toast(`Задача #${tid}: предметная проверка пройдена`, 'success');
+      } else if (action === 'rights') {
+        await api(`/api/admin/tasks/${encodeURIComponent(tid)}/rights`, { method: 'POST', body: { rights_status: 'approved', basis_type: 'staff', holder: 'Команда «без Шпор»', territory: 'RU', term_type: 'perpetual', allowed_channels: ['free_practice', 'paid_practice', 'assessment', 'exam', 'parent', 'audio'], commercial: true, reason: 'Подтверждено редактором' } });
+        toast(`Задача #${tid}: права подтверждены`, 'success');
+      } else if (action === 'publish') {
+        await api(`/api/admin/tasks/${encodeURIComponent(tid)}/publish`, { method: 'POST', body: { channel: 'free_practice', status: 'live', reason: 'Допущено к публикации' } });
+        toast(`Задача #${tid}: опубликована`, 'success');
+      } else if (action === 'withdraw') {
+        await api(`/api/admin/tasks/${encodeURIComponent(tid)}/withdraw`, { method: 'POST', body: { reason: 'Отозвано администратором', revoke_rights: false } });
+        toast(`Задача #${tid}: отозвана`, 'info');
+      }
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Действие отклонено правилами допуска', 'error');
     }
     return;
   }
@@ -7791,17 +7988,31 @@ document.addEventListener('change', async (e) => {
     render();
     return;
   }
-  if (t.matches('[data-admin-task-active]')) {
-    const tid = t.getAttribute('data-admin-task-active');
+  if (t.matches('[data-tuple-x], [data-tuple-y]')) {
+    const key = t.getAttribute('data-tuple-x') || t.getAttribute('data-tuple-y');
+    const wrap = t.closest('[data-tuple-wrap]');
+    if (wrap) {
+      const xv = (wrap.querySelector(`[data-tuple-x="${key}"]`)?.value || '').trim();
+      const yv = (wrap.querySelector(`[data-tuple-y="${key}"]`)?.value || '').trim();
+      const hid = wrap.querySelector(`[data-tuple-hidden="${key}"]`);
+      if (hid) {
+        hid.value = (xv || yv) ? `${xv}; ${yv}` : '';
+        const testId = hid.getAttribute('data-test-task');
+        if (testId && state.activeTest) {
+          state.testAnswers[testId] = hid.value;
+          _saveDraftMap(`bsp_test_draft_${state.activeTest.topicId}`, state.testAnswers);
+        }
+      }
+    }
+    return;
+  }
+  if (t.matches('[data-admin-issue-status]')) {
+    const iid = t.getAttribute('data-admin-issue-status');
     try {
-      await api(`/api/admin/tasks/${encodeURIComponent(tid)}`, { method: 'PATCH', body: { is_active: t.checked } });
-      toast(`Задача #${tid}: ${t.checked ? 'активна' : 'скрыта'}`, 'success');
-      const found = state.adminTasks.find((x) => String(x.id) === String(tid));
-      if (found) found.is_active = t.checked;
-      render();
+      await api(`/api/admin/issues/${encodeURIComponent(iid)}`, { method: 'PATCH', body: { status: t.value } });
+      toast(`Статус обращения #${iid} обновлён: ${t.value}`, 'success');
     } catch (err) {
       toast(err.message, 'error');
-      t.checked = !t.checked;
     }
     return;
   }
@@ -7993,8 +8204,10 @@ document.addEventListener('submit', async (e) => {
     const msg = ok
       ? `✅ Верно! ${chk.explanation || chk.hint || ''}`
       : att === 1
-        ? `Пока неверно.${evalRes?.formatHint ? ' ' + evalRes.formatHint : ''} 💡 Шаг: ${chk.step_hint || chk.hint || chk.explanation || 'Проверь знак и промежуточное вычисление на доске.'}`
-        : `Пока неверно. Разбор: ${chk.explanation || chk.hint || chk.step_hint || 'Сверь каждое действие с формулой на доске выше.'}`;
+        ? `Пока неверно.${evalRes?.formatHint ? ' ' + evalRes.formatHint : ''} 💡 Шаг 1: ${chk.step_hint || chk.hint || 'Проверь знак и промежуточное вычисление на доске.'}`
+        : att === 2
+          ? `Снова не сходится. ${chk.mistake_guide || chk.hint || 'Сверь каждое действие с формулой на доске выше.'}`
+          : `Разбор решения: ${chk.explanation || chk.mistake_guide || chk.hint || 'Сверь каждое действие с формулой на доске выше.'}${chk.transfer?.q ? `\nПопробуй перенос: ${chk.transfer.q}` : ''}`;
     state.segCheckResult = { ok, msg };
     state.mascotState = ok ? 'happy' : 'strict';
     if (ok) fireConfetti();
@@ -8011,12 +8224,12 @@ document.addEventListener('submit', async (e) => {
     try {
       const res = await api(`/api/topics/${encodeURIComponent(state.activeTest.topicId)}/test/submit`, {
         method: 'POST',
-        body: { answers }
+        body: { answers, assessment_id: state.activeTest.assessmentId ?? null }
       });
       state.testResult = res;
       _clearDraftMap(`bsp_test_draft_${state.activeTest.topicId}`);
       if (res.passed) fireConfetti();
-      toast(res.passed ? 'Контрольная сдана! 🎉' : 'Контрольная проверена — посмотри разбор ошибок', res.passed ? 'success' : 'warning');
+      toast(res.graded === false ? 'Тренировка без оценки завершена' : (res.passed ? 'Контрольная сдана! 🎉' : 'Контрольная проверена — посмотри разбор ошибок'), res.passed ? 'success' : 'info');
       render();
     } catch (err) {
       toast(err.message || 'Ошибка отправки контрольной', 'error');
@@ -8148,22 +8361,49 @@ document.addEventListener('submit', async (e) => {
     return;
   }
 
+  if (form.matches('[data-issue-form]')) {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const tidRaw = fd.get('task_id');
+    const verRaw = fd.get('content_version_id');
+    try {
+      const res = await api('/api/content/issues', {
+        method: 'POST',
+        body: {
+          task_id: tidRaw ? Number(tidRaw) : null,
+          content_version_id: verRaw ? Number(verRaw) : null,
+          reason: String(fd.get('reason') || 'other'),
+          comment: String(fd.get('comment') || '').trim() || null
+        },
+        ignoreAuth: true
+      });
+      state.issueDraft = null;
+      toast(res.message || `Спасибо, замечание зарегистрировано (#${res.ticket_number}).`, 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось отправить замечание', 'error');
+    }
+    return;
+  }
+
   if (form.id === 'admin-task-form') {
     e.preventDefault();
     const fd = new FormData(form);
     const payload = {
       topic_id: String(fd.get('topic_id') || ''),
       difficulty: Number(fd.get('difficulty') || 1),
-      source: String(fd.get('source') || 'methodist'),
+      origin: String(fd.get('origin') || 'staff'),
+      kim_number: String(fd.get('kim_number') || 'OUT_OF_KIM').trim() || 'OUT_OF_KIM',
+      answer_type: String(fd.get('answer_type') || '').trim() || null,
       statement_md: String(fd.get('statement_md') || '').trim(),
       answer: String(fd.get('answer') || '').trim(),
       solution_md: String(fd.get('solution_md') || '').trim(),
       hints: fd.get('hint') ? [String(fd.get('hint')).trim()] : [],
-      is_active: true
+      is_active: false
     };
     try {
       await api('/api/admin/tasks', { method: 'POST', body: payload });
-      toast('Задача добавлена в банк', 'success');
+      toast('Черновик сохранён (не опубликован до проверки и прав)', 'success');
       await loadCurrentTabData();
     } catch (err) {
       toast(err.message, 'error');
@@ -8371,7 +8611,7 @@ document.addEventListener('submit', async (e) => {
     const tasks = state.activeDiag?.tasks || [];
     const tInp = document.getElementById('diag-target-input');
     const hInp = document.getElementById('diag-hours-input');
-    state.diagTarget = Math.min(100, Math.max(30, Number(tInp?.value || state.diagTarget || 80)));
+    state.diagTarget = clampTargetScore(state.diagExamType, tInp?.value ?? state.diagTarget);
     state.diagHours = Math.min(30, Math.max(1, Number(hInp?.value || state.diagHours || 4)));
     const answers = tasks.map((t) => {
       const el = form.querySelector(`[data-diag-ans="${t.id}"]`);
@@ -8396,7 +8636,7 @@ document.addEventListener('submit', async (e) => {
       if (state.user) {
         state.user.diag = res.diag;
         state.user.exam_type = state.diagExamType;
-        state.user.target_score = state.diagTarget;
+        state.user.target_score = res.diag?.target_score ?? state.diagTarget;
       }
       toast(res.bonus_awarded ? `План готов! +${res.bonus_awarded} бонусов 🎉` : 'Персональный план обновлён!', 'success');
       fireConfetti();

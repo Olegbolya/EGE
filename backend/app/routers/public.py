@@ -49,6 +49,7 @@ from app.models import (
     AnalyticsEvent,
     Attempt,
     BonusLedger,
+    ContentIssueReport,
     Lead,
     LectureCompletion,
     MockExam,
@@ -72,6 +73,7 @@ from app.schemas import (
     AttemptIn,
     BetaFeedbackIn,
     CodeRunIn,
+    ContentIssueCreateIn,
     DemoLoginIn,
     DiagnosticAnswerIn,
     DiagnosticSubmitIn,
@@ -247,3 +249,67 @@ def site_assistant(payload: SiteAssistantIn, db: Session = Depends(get_db)):
         db.refresh(lead)
         resp["ticket_number"] = lead.ticket_number
     return resp
+
+
+@router.post("/api/content/issues")
+def create_content_issue(
+    payload: ContentIssueCreateIn,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """Report a content/key/formatting issue WITHOUT attaching chat history (Section 9)."""
+    cv_id = payload.content_version_id
+    if cv_id is None and payload.task_id is not None:
+        task = db.get(Task, payload.task_id)
+        if task:
+            cv_id = task.content_version_id
+    issue = ContentIssueReport(
+        ticket_number=_new_ticket_number(),
+        user_id=user.id if user else None,
+        task_id=payload.task_id,
+        lecture_segment_id=payload.lecture_segment_id,
+        content_version_id=cv_id,
+        reason=payload.reason,
+        comment=(payload.comment or "").strip() or None,
+        status="new",
+    )
+    db.add(issue)
+    db.commit()
+    db.refresh(issue)
+    ver_label = f"v{issue.content_version_id}" if issue.content_version_id else (f"task-{issue.task_id}" if issue.task_id else issue.ticket_number)
+    return {
+        "id": issue.id,
+        "ticket_number": issue.ticket_number,
+        "version_label": ver_label,
+        "status": issue.status,
+        "message": f"Спасибо, мы получили замечание к версии {ver_label}. Статус можно проверить в разделе «Обращения».",
+    }
+
+
+@router.get("/api/content/issues")
+def list_my_content_issues(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(ContentIssueReport)
+            .where(ContentIssueReport.user_id == user.id)
+            .order_by(desc(ContentIssueReport.id))
+            .limit(50)
+        )
+    )
+    return [
+        {
+            "id": r.id,
+            "ticket_number": r.ticket_number,
+            "task_id": r.task_id,
+            "lecture_segment_id": r.lecture_segment_id,
+            "content_version_id": r.content_version_id,
+            "reason": r.reason,
+            "comment": r.comment,
+            "status": r.status,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]

@@ -1057,12 +1057,15 @@ def _gen_oge_math2(difficulty: int, rng: random.Random) -> dict[str, Any]:
         if ask == "smaller":
             statement = f"Решите уравнение `{q_expr} = 0`. В ответе запишите **меньший** корень."
             ans_str = str(lo)
+            atype = "integer"
         elif ask == "larger":
             statement = f"Решите уравнение `{q_expr} = 0`. В ответе запишите **больший** корень."
             ans_str = str(hi)
+            atype = "integer"
         else:
             statement = f"Решите уравнение `{q_expr} = 0`. Запишите корни через точку с запятой."
             ans_str = f"{lo}; {hi}"
+            atype = "set"
         hints = [
             "Уравнение приведённое — можно использовать теорему Виета или дискриминант `D = b² − 4ac`.",
             f"По теореме Виета: сумма корней `{-b}`, произведение `{c}`.",
@@ -1072,7 +1075,9 @@ def _gen_oge_math2(difficulty: int, rng: random.Random) -> dict[str, Any]:
             f"Корни уравнения `{q_expr} = 0`: `{lo}` и `{hi}`.\n"
             f"Ответ: **{ans_str}**."
         )
-        return _task("oge-math-2", "math", "oge", "9", 2, statement, ans_str, solution, hints)
+        t_obj = _task("oge-math-2", "math", "oge", "9", 2, statement, ans_str, solution, hints)
+        t_obj["answer_type"] = atype
+        return t_obj
 
     # difficulty 3: 2x2 linear system
     x0 = rng.randint(-5, 7)
@@ -1090,12 +1095,15 @@ def _gen_oge_math2(difficulty: int, rng: random.Random) -> dict[str, Any]:
     if ask == "both":
         statement = f"Решите систему уравнений: `x + y = {s}` и `{eq2}`. Запишите ответ в виде `x; y`."
         ans_str = f"{x0}; {y0}"
+        atype = "ordered_tuple"
     elif ask == "x":
         statement = f"Решите систему уравнений: `x + y = {s}` и `{eq2}`. В ответе запишите значение **`x`**."
         ans_str = str(x0)
+        atype = "integer"
     else:
         statement = f"Решите систему уравнений: `x + y = {s}` и `{eq2}`. В ответе запишите значение **`y`**."
         ans_str = str(y0)
+        atype = "integer"
     hints = [
         f"Из первого уравнения удобно выразить `y = {s} − x`.",
         f"Подставь выражение для `y` во второе уравнение `{eq2}` и раскрой скобки, следя за знаками!",
@@ -1107,7 +1115,9 @@ def _gen_oge_math2(difficulty: int, rng: random.Random) -> dict[str, Any]:
         f"Тогда `y = {s} − ({x0}) = {y0}`.\n"
         f"Ответ: **{ans_str}**."
     )
-    return _task("oge-math-2", "math", "oge", "9", 3, statement, ans_str, solution, hints)
+    t_obj = _task("oge-math-2", "math", "oge", "9", 3, statement, ans_str, solution, hints)
+    t_obj["answer_type"] = atype
+    return t_obj
 
 
 # ---------------------------------------------------------------------------

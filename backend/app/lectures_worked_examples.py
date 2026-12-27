@@ -123,6 +123,141 @@ def _clean_spoken_literals(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _norm_key(text: str) -> str:
+    s = str(text or "")
+    s = re.sub(r"```(?:python)?\s*", " ", s, flags=re.IGNORECASE)
+    s = s.replace("```", " ").replace("`", "").replace("**", "")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _seeded_bank_norm_keys(topic_id: str) -> set[str]:
+    """Return normalized statement keys of ALL seeded bank tasks for topic_id (L03 zero-collision)."""
+    from app.generators import generate_batch_for_topic
+    from app.topic_seeds import TOPIC_SEED_PREFIXES
+
+    prefixes: list[int] = []
+    if topic_id in TOPIC_SEED_PREFIXES:
+        prefixes.append(TOPIC_SEED_PREFIXES[topic_id])
+    # Historical early prefixes observed for inf-1 / inf-2
+    if topic_id == "inf-1":
+        prefixes.append(103)
+    elif topic_id == "inf-2":
+        prefixes.append(104)
+
+    keys: set[str] = set()
+    for p in prefixes:
+        try:
+            for item in generate_batch_for_topic(topic_id, counts={1: 5, 2: 4, 3: 3}, seed_prefix=p):
+                nk = _norm_key(item.get("statement_md", ""))
+                if nk:
+                    keys.add(nk)
+        except Exception:
+            pass
+    return keys
+
+
+def _pilot_override_segment(topic_id: str, k: int, total_k: int, tier: str) -> dict[str, Any] | None:
+    """Curated Section 8 editorial pilot drafts (bezshpor-plan-27)."""
+    if topic_id == "math-5" and k == 2:
+        return {
+            "id": "math-5-ex2",
+            "title": f"Разбор задачи 2 из {total_k} (Средний уровень): Независимые события (пилот)",
+            "segment_role": "worked_example",
+            "editorial_pilot": True,
+            "example_num": 2,
+            "example_total": total_k,
+            "complexity_tier": tier,
+            "difficulty_label": "Средний уровень",
+            "problem_statement": (
+                "В музыкальном приложении при каждом запуске отдельно выбираются заставка и звук. "
+                "Любая из пяти заставок и любой из четырёх звуков равновероятны, выборы независимы. "
+                "Две заставки тёмные. Один звук короткий. Какова вероятность одновременно получить тёмную заставку и короткий звук? "
+                "Запишите десятичную дробь."
+            ),
+            "speech": (
+                "Задача 2 из 3, средний уровень, пилот редакции. "
+                "Условие: в музыкальном приложении при каждом запуске отдельно выбираются заставка и звук. "
+                "Любая из пяти заставок и любой из четырёх звуков равновероятны, выборы независимы. "
+                "Две заставки тёмные. Один звук короткий. Какова вероятность одновременно получить тёмную заставку и короткий звук? "
+                "Представь таблицу из пяти строк и четырёх столбцов. В каждой клетке — один запуск. "
+                "Подходит одна из двух тёмных строк и единственный короткий столбец. Таких клеток две из двадцати. "
+                "Получаем две двадцатых, то есть ноль целых одна десятая. Именно поэтому здесь можно умножить две пятых на одну четвёртую. "
+                "Если хочется сложить вероятности — остановись! При сложении ты учитываешь и тёмную заставку с длинным звуком."
+            ),
+            "formula_or_code": (
+                "Таблица исходов: 5 строк × 4 столбца = 20 клеток\n"
+                "Тёмные заставки: 2 строки\n"
+                "Короткий звук: 1 столбец\n"
+                "Подходит: 2 × 1 = 2 клетки из 20\n"
+                "P = 2/20 = 2/5 · 1/4 = 0,1"
+            ),
+            "kind": "math",
+            "widget": {"type": "worked_example", "params": {"kim": "OUT_OF_KIM"}},
+            "alt_simpler": "Обведи 2 подходящие строки из 5, затем оставь в каждой только 1 нужный столбец из 4.",
+            "alt_example": "P(тёмная И короткий) = 2/20 = 0,1. Если получил 0,65 — ты сложил вероятности вместо умножения.",
+            "faq": [{"q": "Почему нельзя сложить 2/5 и 1/4?", "a": "При сложении попадает и тёмная заставка с длинным звуком — а нужны ОБА условия сразу."}],
+            "check": {
+                "q": "В том же приложении какова вероятность получить тёмную заставку с любым из трёх остальных (не коротких) звуков? Запишите десятичную дробь.",
+                "answer": "0.3",
+                "answer_type": "decimal",
+                "step_hint": "Обведи две подходящие строки в таблице 5 × 4.",
+                "mistake_guide": "Если получилось 0,65 — проверь, оба ли условия выполнены. Здесь нужно 2 строки и 3 столбца: 2 × 3 = 6 клеток из 20.",
+                "hint": "Раздели число подходящих клеток на 5 × 4 = 20.",
+                "explanation": "2 тёмные строки × 3 остальных звука = 6 клеток из 20. Вероятность: 6/20 = 0,3.",
+                "transfer": {"q": "Какова вероятность тёмной заставки с любым из трёх остальных звуков?", "answer": "0.3"},
+            },
+        }
+    if topic_id == "oge-inf-1" and k == 1:
+        return {
+            "id": "oge-inf-1-ex1",
+            "title": f"Разбор задачи 1 из {total_k} (Базовый уровень): Единицы и пробелы (пилот)",
+            "segment_role": "worked_example",
+            "editorial_pilot": True,
+            "example_num": 1,
+            "example_total": total_k,
+            "complexity_tier": tier,
+            "difficulty_label": "Базовый уровень",
+            "problem_statement": (
+                "На табло хранится строка «ЛЁД И СНЕГ». Кавычки не входят в строку. "
+                "Каждый символ, в том числе пробел, занимает ровно 16 бит. Служебных данных нет. "
+                "Сколько байтов занимает строка?"
+            ),
+            "speech": (
+                "Задача 1 из 2, базовый уровень, пилот редакции. "
+                "Условие: на табло хранится строка ЛЁД И СНЕГ. Кавычки не входят в строку. "
+                "Каждый символ, в том числе пробел, занимает ровно шестнадцать бит. Служебных данных нет. "
+                "Сколько байтов занимает строка? "
+                "Отметь отдельной клеткой каждый символ. В словах три плюс один плюс четыре — восемь букв и между ними два пробела. "
+                "Получилось десять клеток. На каждую приходится шестнадцать бит, то есть два байта. "
+                "Всего десять умножить на два — двадцать байт. "
+                "Ошибка шестнадцать означает, что потеряны два пробела. Ошибка сто шестьдесят — ты посчитал биты вместо байтов!"
+            ),
+            "formula_or_code": (
+                "«Л·Ё·Д·␣·И·␣·С·Н·Е·Г»\n"
+                "# Букв: 3 + 1 + 4 = 8\n"
+                "# Пробелов: 2  => всего 10 символов\n"
+                "# 16 бит = 16 / 8 = 2 байта\n"
+                "# Ответ: 10 × 2 = 20"
+            ),
+            "kind": "inf",
+            "widget": {"type": "python_sandbox", "params": {"kim": "OUT_OF_KIM"}},
+            "alt_simpler": "Вставь точку вместо каждого пробела и посчитай все клетки, затем умножь на 2 байта.",
+            "alt_example": "Убрать оба пробела: останется 8 символов × 2 байта = 16 байт (уменьшение на 4 байта).",
+            "faq": [{"q": "Почему ответ не 16 и не 160?", "a": "16 — забыли 2 пробела; 160 — это биты, а в вопросе просят байты (делим на 8)."}],
+            "check": {
+                "q": "Если убрать оба пробела из строки «ЛЁД И СНЕГ» (оставив только буквы, по 16 бит на символ), на сколько байтов уменьшится объём строки?",
+                "answer": "4",
+                "answer_type": "integer",
+                "step_hint": "Посчитай, сколько символов исчезло при удалении двух пробелов.",
+                "mistake_guide": "Если получилось 16 — это новый объём всей строки, а вопрос спрашивает, НА сколько байтов он уменьшится. Два пробела × 2 байта = 4.",
+                "hint": "Один символ = 16 бит = 2 байта. Убрали 2 пробела.",
+                "explanation": "Каждый пробел занимает 16 бит = 2 байта. Два пробела занимают 2 × 2 = 4 байта.",
+                "transfer": {"q": "На сколько байтов уменьшится объём строки без двух пробелов?", "answer": "4"},
+            },
+        }
+    return None
+
+
 def _build_worked_speech(
     task: dict[str, Any],
     k: int,
@@ -140,10 +275,8 @@ def _build_worked_speech(
     hints = task.get("hints") or []
     hint_1 = _clean_spoken_literals(_strip_md_inline(hints[0])) if hints else ""
     sol_text = _clean_spoken_literals(_strip_md_inline(task.get("solution_md", "")))
+    # L01: NEVER truncate the condition or final question sentence!
     stmt_text = _clean_spoken_literals(_strip_md_inline(task.get("statement_md", "")))
-    if len(stmt_text) > 180:
-        stmt_text = stmt_text[:177].rsplit(" ", 1)[0] + "…"
-    # Remove duplicate "Ответ: ..." tail from spoken solution text
     sol_spoken = re.sub(r"\s*Ответ:.*$", "", sol_text, flags=re.IGNORECASE).strip()
 
     parts: list[str] = []
@@ -155,7 +288,7 @@ def _build_worked_speech(
     parts.append(f"Задача {k} из {total_k}, {diff_lbl}, формат {exam_lbl} {kim_phrase}.")
     if stmt_text:
         parts.append(f"Условие: {stmt_text}")
-    if hint_1 and len(hint_1) <= 130:
+    if hint_1 and len(hint_1) <= 180:
         parts.append(f"Идея решения: {hint_1}")
     if sol_spoken:
         parts.append(f"Выполняем по шагам: {sol_spoken}")
@@ -176,13 +309,13 @@ def _generate_distinct_task(
     seed_base: int,
     used_statements: set[str],
 ) -> dict[str, Any]:
-    for attempt in range(25):
-        t = generate_task(topic_id, diff, seed=seed_base + attempt * 7)
-        key = str(t.get("statement_md") or "").strip()
+    for attempt in range(80):
+        t = generate_task(topic_id, diff, seed=seed_base + attempt * 19)
+        key = _norm_key(t.get("statement_md") or "")
         if key and key not in used_statements:
             used_statements.add(key)
             return t
-    return generate_task(topic_id, diff, seed=seed_base + 999)
+    return generate_task(topic_id, diff, seed=seed_base + 9999)
 
 
 def _make_worked_segment(
@@ -194,6 +327,16 @@ def _make_worked_segment(
     diff: int,
     used_statements: set[str],
 ) -> dict[str, Any]:
+    pilot = _pilot_override_segment(topic_id, k, total_k, tier)
+    if pilot is not None:
+        ps_k = _norm_key(pilot.get("problem_statement", ""))
+        cq_k = _norm_key((pilot.get("check") or {}).get("q", ""))
+        if ps_k:
+            used_statements.add(ps_k)
+        if cq_k:
+            used_statements.add(cq_k)
+        return pilot
+
     task = _generate_distinct_task(topic_id, diff, 91_000 + topic_idx * 100 + k * 13, used_statements)
     twin = _generate_distinct_task(topic_id, diff, 96_000 + topic_idx * 100 + k * 17, used_statements)
     is_inf_topic = "inf" in topic_id
@@ -229,7 +372,9 @@ def _make_worked_segment(
         "check": {
             "q": str(twin.get("statement_md") or "").strip(),
             "answer": str(twin.get("answer") or "").strip(),
+            "answer_type": twin.get("answer_type"),
             "step_hint": _strip_md_inline(twin_hints[0]) if twin_hints else "Начни с первого шага, как в примере выше.",
+            "mistake_guide": _strip_md_inline(twin_hints[1] if len(twin_hints) > 1 else (twin_hints[0] if twin_hints else "Проверь промежуточные вычисления.")),
             "hint": _strip_md_inline(twin_hints[1] if len(twin_hints) > 1 else (twin_hints[0] if twin_hints else "Проверь промежуточные вычисления.")),
             "explanation": _strip_md_inline(twin.get("solution_md") or ""),
         },
@@ -256,6 +401,9 @@ def attach_worked_examples(lectures: dict[str, dict[str, Any]]) -> None:
         if topic_id == "inf-1":
             continue
 
+        # L03: Pre-populate used keys with ALL seeded bank tasks for this topic (incl. historical prefixes)
+        used_stmts: set[str] = _seeded_bank_norm_keys(topic_id)
+
         # oge-math-1..12 already have hand-crafted easy & hard OGE examples at the tail
         if topic_id.startswith("oge-math-"):
             easy_hard = [
@@ -272,14 +420,13 @@ def attach_worked_examples(lectures: dict[str, dict[str, Any]]) -> None:
                     if not s.get("problem_statement"):
                         first_sent = re.split(r"(?<=[.!?])\s+", str(s.get("speech") or "").strip())[0]
                         s["problem_statement"] = f"**{s['title']}.** {first_sent}"
+                    used_stmts.add(_norm_key(s.get("problem_statement", "")))
                 if len(easy_hard) < target_k:
-                    used: set[str] = set()
                     for k in range(len(easy_hard) + 1, target_k + 1):
-                        segs.append(_make_worked_segment(topic_id, topic_idx, k, target_k, tier, 3, used))
+                        segs.append(_make_worked_segment(topic_id, topic_idx, k, target_k, tier, 3, used_stmts))
                 continue
 
         # All other lectures: append K distinct generated worked-task walkthroughs + twin checks
-        used_stmts: set[str] = set()
         diffs = _DIFF_PLAN[target_k]
         for k, diff in enumerate(diffs, start=1):
             segs.append(_make_worked_segment(topic_id, topic_idx, k, target_k, tier, diff, used_stmts))

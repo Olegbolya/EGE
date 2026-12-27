@@ -4,12 +4,110 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
+from sqlalchemy import inspect, select, text
 
 from app.config import settings
+from app.content_governance import (
+    DEFAULT_INTERNAL_CHANNELS,
+    compute_norm_hash,
+    compute_raw_hash,
+    infer_answer_type,
+    map_legacy_origin,
+)
 from app.database import Base, SessionLocal, engine
+from app.models import Task
 from app.routers import admin, auth, billing, exams, learning, parent, public, tutor
 from app.seed import seed_database
+
+
+def _apply_schema_migrations(target_engine) -> None:
+    """Idempotent ADD COLUMN migrations for SQLite & PostgreSQL without dropping data."""
+    is_pg = target_engine.dialect.name == "postgresql"
+    json_type = "JSON"
+    bool_false = "FALSE"
+    bool_true = "TRUE"
+    ts_type = "TIMESTAMP"
+
+    migrations: dict[str, list[tuple[str, str]]] = {
+        "tasks": [
+            ("legacy_source", "VARCHAR(40)"),
+            ("origin", "VARCHAR(32) DEFAULT 'legacy_unknown'"),
+            ("rights_status", "VARCHAR(24) DEFAULT 'unknown'"),
+            ("review_status", "VARCHAR(24) DEFAULT 'draft'"),
+            ("publish_status", "VARCHAR(24) DEFAULT 'blocked'"),
+            ("allowed_channels", f"{json_type} DEFAULT '[]'"),
+            ("answer_type", "VARCHAR(32)"),
+            ("answer_spec", json_type),
+            ("family_id", "VARCHAR(80)"),
+            ("template_version", "VARCHAR(32)"),
+            ("seed_value", "INTEGER"),
+            ("parameters", json_type),
+            ("raw_hash", "VARCHAR(64)"),
+            ("norm_hash", "VARCHAR(64)"),
+            ("territory", "VARCHAR(32) DEFAULT 'unknown'"),
+            ("term_type", "VARCHAR(24) DEFAULT 'unknown'"),
+            ("valid_until", ts_type),
+            ("attribution_text", "TEXT"),
+            ("responsible_id", "INTEGER"),
+            ("content_version_id", "INTEGER"),
+        ],
+        "orders": [
+            ("idempotency_key", "VARCHAR(80)"),
+            ("payment_method_revoked", f"BOOLEAN DEFAULT {bool_false}"),
+            ("refund_status", "VARCHAR(24)"),
+        ],
+        "test_submissions": [
+            ("assessment_id", "INTEGER"),
+            ("graded", f"BOOLEAN DEFAULT {bool_true}"),
+            ("scoring_revision", "VARCHAR(24) DEFAULT 'v2'"),
+            ("needs_regrade", f"BOOLEAN DEFAULT {bool_false}"),
+        ],
+    }
+
+    insp = inspect(target_engine)
+    existing_tables = set(insp.get_table_names())
+    with target_engine.begin() as conn:
+        for table_name, cols in migrations.items():
+            if table_name not in existing_tables:
+                continue
+            existing_cols = {c["name"] for c in insp.get_columns(table_name)}
+            for col_name, col_ddl in cols:
+                if col_name not in existing_cols:
+                    ddl_prefix = "ADD COLUMN IF NOT EXISTS" if is_pg else "ADD COLUMN"
+                    conn.execute(text(f"ALTER TABLE {table_name} {ddl_prefix} {col_name} {col_ddl}"))
+
+
+def _backfill_legacy_tasks() -> None:
+    """Backfill hashes and governance defaults on existing tasks without altering history."""
+    with SessionLocal() as db:
+        rows = list(db.scalars(select(Task).where(Task.raw_hash.is_(None))))
+        if not rows:
+            return
+        for t in rows:
+            raw_src = t.source or "legacy_unknown"
+            t.legacy_source = t.legacy_source or raw_src
+            t.raw_hash = compute_raw_hash(t.statement_md)
+            t.norm_hash = compute_norm_hash(t.statement_md)
+            t.answer_type = t.answer_type or infer_answer_type(t.statement_md, t.answer)
+            t.family_id = t.family_id or f"{t.topic_id}:d{t.difficulty}"
+            if raw_src in ("generated", "generator", "internal_template") and t.is_active:
+                t.origin = "internal_template"
+                t.rights_status = "approved"
+                t.review_status = "reviewed"
+                t.publish_status = "live"
+                t.territory = "RU"
+                t.term_type = "perpetual"
+                t.allowed_channels = list(DEFAULT_INTERNAL_CHANNELS)
+            else:
+                t.origin = map_legacy_origin(raw_src)
+                t.rights_status = "unknown"
+                t.review_status = "draft"
+                t.publish_status = "blocked"
+                t.territory = "unknown"
+                t.term_type = "unknown"
+                t.allowed_channels = []
+                t.is_active = False
+        db.commit()
 
 
 @asynccontextmanager
@@ -20,6 +118,8 @@ async def lifespan(_app: FastAPI):
             lock_conn.commit()
             try:
                 Base.metadata.create_all(bind=engine)
+                _apply_schema_migrations(engine)
+                _backfill_legacy_tasks()
                 with SessionLocal() as db:
                     seed_database(db)
             finally:
@@ -27,6 +127,8 @@ async def lifespan(_app: FastAPI):
                 lock_conn.commit()
     else:
         Base.metadata.create_all(bind=engine)
+        _apply_schema_migrations(engine)
+        _backfill_legacy_tasks()
         with SessionLocal() as db:
             seed_database(db)
     yield
@@ -45,6 +147,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Total-Count", "X-TTS-Cache", "X-TTS-Voice", "X-TTS-Timings"],
 )
 
 for _r in (

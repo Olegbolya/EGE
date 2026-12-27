@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 import httpx
@@ -12,6 +12,20 @@ from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.config import settings
+from app.content_governance import (
+    OUT_OF_KIM,
+    VALID_CHANNELS,
+    build_content_inventory,
+    compute_norm_hash,
+    compute_raw_hash,
+    get_allowed_kim_numbers_for_topic,
+    infer_answer_type,
+    is_version_publishable,
+    log_audit_event,
+    map_legacy_origin,
+    register_task_governance,
+    withdraw_version_cascade,
+)
 from app.database import get_db
 from app.generators import generate_batch_for_topic, generate_task
 from app.helpers import (
@@ -49,12 +63,19 @@ from app.models import (
     AnalyticsEvent,
     Attempt,
     BonusLedger,
+    ContentIssueReport,
+    ContentItem,
+    ContentPermission,
+    ContentRelease,
+    ContentReview,
+    ContentVersion,
     Lead,
     LectureCompletion,
     MockExam,
     Notification,
     Order,
     ParentLink,
+    RightsBasis,
     SpacedReview,
     Subscription,
     Task,
@@ -69,9 +90,15 @@ from app.schemas import (
     AdminGenerateIn,
     AdminTaskCreateIn,
     AdminTaskPatchIn,
+    AdminTaskPublishIn,
+    AdminTaskReviewIn,
+    AdminTaskReviseKeyIn,
+    AdminTaskRightsIn,
+    AdminTaskWithdrawIn,
     AttemptIn,
     BetaFeedbackIn,
     CodeRunIn,
+    ContentIssuePatchIn,
     DemoLoginIn,
     DiagnosticAnswerIn,
     DiagnosticSubmitIn,
@@ -179,6 +206,7 @@ def admin_generate_tasks(
             new_t = Task(**item)
             db.add(new_t)
             db.flush()
+            register_task_governance(db, new_t, actor_id=_admin.id, approved_internal=True)
             created.append(_serialize_task_admin(new_t))
     db.commit()
     return {"created_count": len(created), "tasks": created}
@@ -193,21 +221,59 @@ def admin_create_task(
     topic = db.get(Topic, payload.topic_id)
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
+
+    # A04: Validate KIM number against topic's official range or explicit OUT_OF_KIM
+    kim_val = (payload.kim_number or OUT_OF_KIM).strip()
+    allowed_kims = get_allowed_kim_numbers_for_topic(db, topic.id)
+    if kim_val not in allowed_kims:
+        kim_val = OUT_OF_KIM
+
+    orig = map_legacy_origin(payload.origin or payload.source or "staff")
+    legacy_src = payload.source or payload.origin or orig
+    atype = payload.answer_type or infer_answer_type(payload.statement_md, payload.answer)
+
+    # R01: Every manually created task (including ai_draft / ai_assisted) ALWAYS starts as a blocked draft,
+    # even if the caller passes is_active=true!
     new_t = Task(
         topic_id=topic.id,
         subject=topic.subject,
         exam_type=topic.exam_type,
-        kim_number=payload.kim_number,
+        kim_number=kim_val,
         difficulty=payload.difficulty,
         statement_md=payload.statement_md,
         answer=payload.answer,
         solution_md=payload.solution_md,
         hints=payload.hints,
-        source=payload.source,
-        license=payload.license,
-        is_active=payload.is_active,
+        source=orig,
+        legacy_source=legacy_src,
+        origin=orig,
+        license="unknown",
+        rights_status="unknown",
+        review_status="draft",
+        publish_status="blocked",
+        allowed_channels=[],
+        answer_type=atype,
+        answer_spec=payload.answer_spec,
+        territory="unknown",
+        term_type="unknown",
+        raw_hash=compute_raw_hash(payload.statement_md),
+        norm_hash=compute_norm_hash(payload.statement_md),
+        responsible_id=_admin.id,
+        is_active=False,
     )
     db.add(new_t)
+    db.flush()
+    register_task_governance(db, new_t, actor_id=_admin.id, approved_internal=False)
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="task",
+        object_id=new_t.id,
+        old_status=None,
+        new_status="blocked_draft",
+        reason="Создан черновик через админ-панель (автопубликация отключена)",
+        meta={"origin": orig, "requested_is_active": bool(payload.is_active)},
+    )
     db.commit()
     db.refresh(new_t)
     return {"task": _serialize_task_admin(new_t)}
@@ -223,13 +289,374 @@ def admin_patch_task(
     task = db.get(Task, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Задача не найдена.")
-    if payload.is_active is not None:
-        task.is_active = payload.is_active
-    if payload.source is not None:
-        task.source = payload.source
+    # A04: General PATCH must NEVER activate/publish a task directly!
+    if payload.is_active is True:
+        raise HTTPException(
+            status_code=400,
+            detail="Прямая активация через PATCH запрещена. Используйте этапы /review, /rights и /publish.",
+        )
+    if payload.is_active is False:
+        old = task.publish_status
+        task.is_active = False
+        if task.publish_status == "live":
+            task.publish_status = "blocked"
+        log_audit_event(
+            db,
+            actor_id=_admin.id,
+            object_type="task",
+            object_id=task.id,
+            old_status=old,
+            new_status=task.publish_status,
+            reason="Деактивировано через PATCH",
+        )
+    if payload.origin is not None or payload.source is not None:
+        raw_src = payload.origin or payload.source
+        task.legacy_source = task.legacy_source or task.source
+        task.origin = map_legacy_origin(raw_src)
+        task.source = task.origin
+    if payload.kim_number is not None:
+        allowed_kims = get_allowed_kim_numbers_for_topic(db, task.topic_id)
+        if payload.kim_number not in allowed_kims:
+            raise HTTPException(status_code=400, detail=f"Номер КИМ должен быть из {sorted(allowed_kims)}.")
+        task.kim_number = payload.kim_number
+    if payload.answer_type is not None:
+        task.answer_type = payload.answer_type
+    if payload.answer_spec is not None:
+        task.answer_spec = payload.answer_spec
+    if payload.hints is not None:
+        task.hints = payload.hints
     db.commit()
     db.refresh(task)
     return {"task": _serialize_task_admin(task)}
+
+
+@router.post("/api/admin/tasks/{task_id}/review")
+def admin_review_task(
+    task_id: int,
+    payload: AdminTaskReviewIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задача не найдена.")
+    if not task.content_version_id:
+        register_task_governance(db, task, actor_id=_admin.id, approved_internal=False)
+    old = task.review_status
+    task.review_status = payload.subject_status
+    if payload.subject_status != "reviewed":
+        task.is_active = False
+        if task.publish_status == "live":
+            task.publish_status = "blocked"
+    db.add(ContentReview(
+        version_id=task.content_version_id,
+        subject_status=payload.subject_status,
+        legal_status=task.rights_status,
+        editorial_status=payload.editorial_status,
+        audio_status=payload.audio_status,
+        reviewer_id=_admin.id,
+        comment=payload.comment,
+    ))
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="task_review",
+        object_id=task.id,
+        old_status=old,
+        new_status=payload.subject_status,
+        reason=payload.comment,
+    )
+    db.commit()
+    db.refresh(task)
+    return {"task": _serialize_task_admin(task)}
+
+
+@router.post("/api/admin/tasks/{task_id}/rights")
+def admin_rights_task(
+    task_id: int,
+    payload: AdminTaskRightsIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задача не найдена.")
+    if not task.content_version_id:
+        register_task_governance(db, task, actor_id=_admin.id, approved_internal=False)
+
+    valid_until_dt: datetime | None = None
+    if payload.valid_until:
+        try:
+            valid_until_dt = datetime.fromisoformat(payload.valid_until.replace("Z", "+00:00")).replace(tzinfo=None)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Некорректный формат даты valid_until (ISO-8601).")
+
+    channels = [c for c in payload.allowed_channels if c in VALID_CHANNELS]
+    old = task.rights_status
+    task.rights_status = payload.rights_status
+    task.territory = payload.territory
+    task.term_type = payload.term_type
+    task.valid_until = valid_until_dt
+    task.allowed_channels = channels
+    task.attribution_text = payload.attribution_text
+    task.license = payload.basis_type
+
+    basis = RightsBasis(
+        type=payload.basis_type,
+        holder=payload.holder,
+        agreement_ref=payload.agreement_ref,
+        evidence_hash=compute_raw_hash(f"{task.id}:{payload.basis_type}:{payload.holder}:{payload.agreement_ref or ''}"),
+        attribution=payload.attribution_text,
+        territory=payload.territory,
+        term_type=payload.term_type,
+        valid_from=None,
+        valid_until=valid_until_dt,
+        status=payload.rights_status,
+        reviewed_by=_admin.id,
+        reviewed_at=utcnow(),
+        reason=payload.reason,
+    )
+    db.add(basis)
+    db.flush()
+    for ch in channels:
+        db.add(ContentPermission(
+            basis_id=basis.id,
+            version_id=task.content_version_id,
+            channel=ch,
+            commercial=payload.commercial,
+            allowed=payload.rights_status in ("approved", "limited"),
+            restrictions=None,
+        ))
+
+    if payload.rights_status not in ("approved", "limited"):
+        task.is_active = False
+        if task.publish_status == "live":
+            task.publish_status = "blocked"
+
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="task_rights",
+        object_id=task.id,
+        old_status=old,
+        new_status=payload.rights_status,
+        reason=payload.reason,
+        meta={"channels": channels, "territory": payload.territory, "term_type": payload.term_type},
+    )
+    db.commit()
+    db.refresh(task)
+    return {"task": _serialize_task_admin(task)}
+
+
+@router.post("/api/admin/tasks/{task_id}/publish")
+def admin_publish_task(
+    task_id: int,
+    payload: AdminTaskPublishIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задача не найдена.")
+    if payload.channel not in VALID_CHANNELS:
+        raise HTTPException(status_code=400, detail="Неизвестный канал публикации.")
+    if payload.status == "live":
+        if task.content_version_id is None:
+            raise HTTPException(status_code=400, detail="У задачи отсутствует зарегистрированная версия контента.")
+        ver = db.get(ContentVersion, task.content_version_id)
+        ok, reason = is_version_publishable(db, ver, channel=payload.channel)
+        if not ok:
+            raise HTTPException(status_code=400, detail=f"Публикация отклонена: {reason}")
+        task.is_active = True
+        task.publish_status = "live"
+    else:
+        task.is_active = False
+        task.publish_status = payload.status
+    if task.content_version_id:
+        db.add(ContentRelease(
+            version_id=task.content_version_id,
+            channel=payload.channel,
+            status=payload.status,
+            activated_at=utcnow() if payload.status == "live" else None,
+            reason=payload.reason,
+        ))
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="task_publish",
+        object_id=task.id,
+        old_status=None,
+        new_status=payload.status,
+        reason=payload.reason,
+        meta={"channel": payload.channel},
+    )
+    db.commit()
+    db.refresh(task)
+    return {"task": _serialize_task_admin(task)}
+
+
+@router.post("/api/admin/tasks/{task_id}/withdraw")
+def admin_withdraw_task(
+    task_id: int,
+    payload: AdminTaskWithdrawIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задача не найдена.")
+    res = {"withdrawn_versions": 0, "withdrawn_tasks": 0}
+    if task.content_version_id:
+        res = withdraw_version_cascade(
+            db,
+            task.content_version_id,
+            actor_id=_admin.id,
+            reason=payload.reason,
+            revoke_rights=payload.revoke_rights,
+        )
+    task.is_active = False
+    task.publish_status = "withdrawn"
+    if payload.revoke_rights:
+        task.rights_status = "revoked"
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="task",
+        object_id=task.id,
+        old_status="live",
+        new_status="withdrawn",
+        reason=payload.reason,
+    )
+    db.commit()
+    db.refresh(task)
+    return {"task": _serialize_task_admin(task), "cascade": res}
+
+
+@router.post("/api/admin/tasks/{task_id}/revise-key")
+def admin_revise_task_key(
+    task_id: int,
+    payload: AdminTaskReviseKeyIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """G09: Revise an answer key with a new ContentVersion and flag affected submissions without silently altering scores."""
+    task = db.get(Task, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задача не найдена.")
+    old_ans = task.answer
+    task.answer = payload.new_answer.strip()
+    if payload.new_answer_type:
+        task.answer_type = payload.new_answer_type
+
+    new_ver_id: int | None = None
+    if task.content_version_id:
+        prev_ver = db.get(ContentVersion, task.content_version_id)
+        if prev_ver:
+            new_ver = ContentVersion(
+                item_id=prev_ver.item_id,
+                revision=prev_ver.revision + 1,
+                payload={
+                    **(prev_ver.payload or {}),
+                    "answer": task.answer,
+                    "answer_type": task.answer_type,
+                    "revision_reason": payload.reason,
+                },
+                raw_hash=task.raw_hash or compute_raw_hash(task.statement_md),
+                norm_hash=task.norm_hash or compute_norm_hash(task.statement_md),
+                generator_version=prev_ver.generator_version,
+                seed=prev_ver.seed,
+                parameters=prev_ver.parameters,
+                answer_spec=prev_ver.answer_spec,
+                withdrawn=False,
+            )
+            db.add(new_ver)
+            db.flush()
+            task.content_version_id = new_ver.id
+            new_ver_id = new_ver.id
+
+    # Mark affected historical TestSubmissions for transparent review WITHOUT rewriting scores
+    flagged_count = 0
+    subs = list(db.scalars(select(TestSubmission)))
+    for sub in subs:
+        details = sub.details or []
+        if any(isinstance(d, dict) and d.get("task_id") == task.id for d in details):
+            sub.needs_regrade = True
+            flagged_count += 1
+
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="task_key_revision",
+        object_id=task.id,
+        old_status=old_ans,
+        new_status=task.answer,
+        reason=payload.reason,
+        meta={"new_version_id": new_ver_id, "flagged_submissions": flagged_count},
+    )
+    db.commit()
+    db.refresh(task)
+    return {
+        "task": _serialize_task_admin(task),
+        "new_version_id": new_ver_id,
+        "flagged_submissions": flagged_count,
+    }
+
+
+@router.get("/api/admin/inventory")
+def admin_content_inventory(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return build_content_inventory(db)
+
+
+@router.get("/api/admin/issues")
+def admin_list_issues(
+    limit: int = Query(default=100, ge=1, le=500),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rows = list(db.scalars(select(ContentIssueReport).order_by(desc(ContentIssueReport.id)).limit(limit)))
+    return [
+        {
+            "id": r.id,
+            "ticket_number": r.ticket_number,
+            "user_id": r.user_id,
+            "task_id": r.task_id,
+            "lecture_segment_id": r.lecture_segment_id,
+            "content_version_id": r.content_version_id,
+            "reason": r.reason,
+            "comment": r.comment,
+            "status": r.status,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.patch("/api/admin/issues/{issue_id}")
+def admin_patch_issue(
+    issue_id: int,
+    payload: ContentIssuePatchIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ContentIssueReport, issue_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Обращение не найдено.")
+    old = row.status
+    row.status = payload.status
+    row.updated_at = utcnow()
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="content_issue",
+        object_id=row.id,
+        old_status=old,
+        new_status=payload.status,
+    )
+    db.commit()
+    return {"id": row.id, "ticket_number": row.ticket_number, "status": row.status}
 
 
 @router.get("/api/admin/leads")
