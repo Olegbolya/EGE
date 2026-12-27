@@ -24,7 +24,9 @@ from app.content_governance import (
     is_version_publishable,
     log_audit_event,
     map_legacy_origin,
+    normalize_legal_basis_type,
     register_task_governance,
+    validate_rights_basis_fields,
     withdraw_version_cascade,
 )
 from app.database import get_db
@@ -88,6 +90,7 @@ from app.models import (
     utcnow,
 )
 from app.schemas import (
+    AdminFamilyApproveIn,
     AdminGenerateIn,
     AdminTaskCreateIn,
     AdminTaskPatchIn,
@@ -388,12 +391,21 @@ def admin_rights_task(
     if not task.content_version_id:
         register_task_governance(db, task, actor_id=_admin.id)
 
+    norm_basis_type = normalize_legal_basis_type(payload.basis_type)
     if payload.rights_status in ("approved", "limited"):
-        if not is_valid_agreement_ref(payload.agreement_ref):
-            raise HTTPException(
-                status_code=400,
-                detail="Для статуса approved/limited требуется действительное основание/номер договора (agreement_ref). Заглушка INTERNAL-TEMPLATE-2026 запрещена.",
-            )
+        ok_basis, reason_basis, norm_basis_type = validate_rights_basis_fields(
+            basis_type=payload.basis_type,
+            agreement_ref=payload.agreement_ref,
+            owner_declaration_ref=payload.owner_declaration_ref,
+            creation_date=payload.creation_date,
+            source_commit=payload.source_commit,
+            evidence_ref=payload.evidence_ref,
+            human_contribution=payload.human_contribution,
+            review_date=payload.review_date,
+            reviewer_id=payload.reviewer_id,
+        )
+        if not ok_basis:
+            raise HTTPException(status_code=400, detail=reason_basis)
         if str(payload.territory or "unknown").strip().lower() == "unknown":
             raise HTTPException(status_code=400, detail="Для approved/limited необходимо указать территорию (например, RU).")
         if payload.term_type == "unknown":
@@ -423,15 +435,25 @@ def admin_rights_task(
     task.valid_until = valid_until_dt
     task.allowed_channels = channels
     task.attribution_text = payload.attribution_text
-    task.license = payload.basis_type
+    task.license = norm_basis_type
     task.commercial_publish_allowed = eff_commercial
     task.external_ai_allowed = eff_external_ai
 
     basis = RightsBasis(
-        type=payload.basis_type,
+        type=norm_basis_type,
         holder=payload.holder,
         agreement_ref=payload.agreement_ref,
-        evidence_hash=compute_raw_hash(f"{task.id}:{payload.basis_type}:{payload.holder}:{payload.agreement_ref or ''}"),
+        owner_declaration_ref=payload.owner_declaration_ref,
+        creation_date=payload.creation_date,
+        source_commit=payload.source_commit,
+        evidence_ref=payload.evidence_ref,
+        human_contribution=payload.human_contribution,
+        third_party_components=list(payload.third_party_components or []),
+        review_date=payload.review_date,
+        reviewer_id=payload.reviewer_id,
+        evidence_hash=compute_raw_hash(
+            f"{task.id}:{norm_basis_type}:{payload.holder}:{payload.agreement_ref or ''}:{payload.owner_declaration_ref or ''}:{payload.evidence_ref or ''}"
+        ),
         attribution=payload.attribution_text,
         territory=payload.territory,
         term_type=payload.term_type,
@@ -645,6 +667,173 @@ def admin_content_inventory(
     db: Session = Depends(get_db),
 ):
     return build_content_inventory(db)
+
+
+@router.get("/api/admin/families")
+def admin_list_families(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.family_review import list_generator_families
+
+    return list_generator_families(db)
+
+
+@router.get("/api/admin/families/{topic_id}")
+def admin_inspect_family(
+    topic_id: str,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.family_review import inspect_generator_family
+
+    report = inspect_generator_family(db, topic_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Семейство генератора (тема) не найдено.")
+    return report
+
+
+@router.post("/api/admin/families/{topic_id}/approve")
+def admin_approve_family(
+    topic_id: str,
+    payload: AdminFamilyApproveIn,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    topic = db.get(Topic, topic_id)
+    if not topic:
+        raise HTTPException(status_code=404, detail="Семейство генератора (тема) не найдено.")
+
+    checklist_flags = {
+        "checked_template": payload.checked_template,
+        "checked_samples": payload.checked_samples,
+        "checked_overlaps": payload.checked_overlaps,
+        "checked_third_party": payload.checked_third_party,
+        "checked_legal_basis": payload.checked_legal_basis,
+    }
+    unchecked = [k for k, v in checklist_flags.items() if not v]
+    if unchecked:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Нельзя одобрить семейство до проверки всех компонентов. Не отмечены: {', '.join(unchecked)}.",
+        )
+
+    ok_basis, reason_basis, norm_basis_type = validate_rights_basis_fields(
+        basis_type=payload.basis_type,
+        agreement_ref=payload.agreement_ref,
+        owner_declaration_ref=payload.owner_declaration_ref,
+        creation_date=payload.creation_date,
+        source_commit=payload.source_commit,
+        evidence_ref=payload.evidence_ref,
+        human_contribution=payload.human_contribution,
+        review_date=payload.review_date,
+        reviewer_id=payload.reviewer_id,
+    )
+    if not ok_basis:
+        raise HTTPException(status_code=400, detail=reason_basis)
+
+    if str(payload.territory or "unknown").strip().lower() == "unknown":
+        raise HTTPException(status_code=400, detail="Для одобрения семейства укажите территорию (например, RU).")
+    if payload.term_type == "unknown":
+        raise HTTPException(status_code=400, detail="Для одобрения семейства укажите срок действия прав (perpetual или fixed).")
+
+    valid_until_dt: datetime | None = None
+    if payload.valid_until:
+        try:
+            valid_until_dt = datetime.fromisoformat(payload.valid_until.replace("Z", "+00:00")).replace(tzinfo=None)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Некорректный формат даты valid_until (ISO-8601).")
+
+    channels = [c for c in payload.allowed_channels if c in VALID_CHANNELS]
+    eff_commercial = bool(payload.commercial_publish_allowed)
+    eff_external_ai = bool(payload.external_ai_allowed and ("external_ai" in channels))
+
+    basis = RightsBasis(
+        type=norm_basis_type,
+        holder=payload.holder,
+        agreement_ref=payload.agreement_ref,
+        owner_declaration_ref=payload.owner_declaration_ref,
+        creation_date=payload.creation_date,
+        source_commit=payload.source_commit,
+        evidence_ref=payload.evidence_ref,
+        human_contribution=payload.human_contribution,
+        third_party_components=list(payload.third_party_components or []),
+        review_date=payload.review_date,
+        reviewer_id=payload.reviewer_id,
+        evidence_hash=compute_raw_hash(
+            f"family:{topic_id}:{norm_basis_type}:{payload.holder}:{payload.agreement_ref or ''}:{payload.owner_declaration_ref or ''}:{payload.evidence_ref or ''}"
+        ),
+        attribution=payload.attribution_text,
+        territory=payload.territory,
+        term_type=payload.term_type,
+        valid_from=None,
+        valid_until=valid_until_dt,
+        status="approved",
+        reviewed_by=_admin.id,
+        reviewed_at=utcnow(),
+        reason=payload.reason or f"Пакетное одобрение семейства {topic_id} после проверки 5/5 пунктов.",
+    )
+    db.add(basis)
+    db.flush()
+
+    tasks = list(
+        db.scalars(
+            select(Task).where(Task.topic_id == topic_id, Task.publish_status != "withdrawn")
+        )
+    )
+    updated_ids: list[int] = []
+    for task in tasks:
+        if not task.content_version_id:
+            register_task_governance(db, task, actor_id=_admin.id)
+        task.rights_status = "approved"
+        task.rights_basis_id = basis.id
+        task.license = norm_basis_type
+        task.territory = payload.territory
+        task.term_type = payload.term_type
+        task.valid_until = valid_until_dt
+        task.allowed_channels = channels
+        task.attribution_text = payload.attribution_text
+        task.commercial_publish_allowed = eff_commercial
+        task.external_ai_allowed = eff_external_ai
+        for ch in channels:
+            db.add(ContentPermission(
+                basis_id=basis.id,
+                version_id=task.content_version_id,
+                channel=ch,
+                commercial=eff_commercial,
+                allowed=True,
+                restrictions=None,
+            ))
+        updated_ids.append(task.id)
+
+    log_audit_event(
+        db,
+        actor_id=_admin.id,
+        object_type="generator_family",
+        object_id=topic_id,
+        old_status="unverified",
+        new_status="approved",
+        reason=basis.reason,
+        meta={
+            "rights_basis_id": basis.id,
+            "basis_type": norm_basis_type,
+            "updated_tasks_count": len(updated_ids),
+            "channels": channels,
+            "commercial_publish_allowed": eff_commercial,
+            "external_ai_allowed": eff_external_ai,
+            "checklist": checklist_flags,
+        },
+    )
+    db.commit()
+    return {
+        "ok": True,
+        "topic_id": topic_id,
+        "rights_basis_id": basis.id,
+        "basis_type": norm_basis_type,
+        "updated_tasks_count": len(updated_ids),
+        "updated_task_ids": updated_ids,
+        "note": "Обновлены только не отозванные задачи данного семейства. Предметная и редакционная проверки остаются отдельными этапами.",
+    }
 
 
 @router.get("/api/admin/issues")

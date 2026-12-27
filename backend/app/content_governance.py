@@ -76,6 +76,45 @@ DEFAULT_PREVIEW_CHANNELS: list[str] = [
     "parent",
 ]
 
+VALID_LEGAL_BASES: frozenset[str] = frozenset({
+    "self_created",
+    "employee_work",
+    "commissioned_work",
+    "licensed_content",
+    "ai_assisted",
+    "unprotected_method",
+    "public_domain",
+    "statutory_exception",
+    "unknown",
+})
+
+_LEGAL_BASIS_ALIAS_MAP: dict[str, str] = {
+    "self_created": "self_created",
+    "employee_work": "employee_work",
+    "staff": "employee_work",
+    "commissioned_work": "commissioned_work",
+    "contractor": "commissioned_work",
+    "licensed_content": "licensed_content",
+    "licensed": "licensed_content",
+    "ai_assisted": "ai_assisted",
+    "unprotected_method": "unprotected_method",
+    "public_domain": "public_domain",
+    "statutory_exception": "statutory_exception",
+    "unknown": "unknown",
+}
+
+CONTRACT_BASIS_TYPES: frozenset[str] = frozenset({
+    "employee_work",
+    "commissioned_work",
+    "licensed_content",
+})
+
+EVIDENCE_ONLY_BASIS_TYPES: frozenset[str] = frozenset({
+    "unprotected_method",
+    "public_domain",
+    "statutory_exception",
+})
+
 # Placeholder references that are NEVER accepted as legal proof of rights
 INVALID_AGREEMENT_REFS: frozenset[str] = frozenset({
     "",
@@ -131,11 +170,94 @@ def is_commercial_mode() -> bool:
     return get_publication_mode() == "commercial"
 
 
+def normalize_legal_basis_type(raw: str | None) -> str:
+    k = str(raw or "").strip().lower()
+    return _LEGAL_BASIS_ALIAS_MAP.get(k, "unknown")
+
+
 def is_valid_agreement_ref(ref: str | None) -> bool:
     val = str(ref or "").strip()
     if not val:
         return False
     return val.lower() not in INVALID_AGREEMENT_REFS
+
+
+def _is_nonempty_evidence(val: str | None) -> bool:
+    return is_valid_agreement_ref(val)
+
+
+def validate_rights_basis_fields(
+    *,
+    basis_type: str | None,
+    agreement_ref: str | None = None,
+    owner_declaration_ref: str | None = None,
+    creation_date: str | None = None,
+    source_commit: str | None = None,
+    evidence_ref: str | None = None,
+    human_contribution: str | None = None,
+    review_date: str | None = None,
+    reviewer_id: str | None = None,
+) -> tuple[bool, str, str]:
+    """Validate legal basis fields without requiring a self-contract for self_created materials."""
+    norm_type = normalize_legal_basis_type(basis_type)
+    if norm_type == "unknown":
+        return False, "Не указано правовое основание (basis_type=unknown).", norm_type
+    if norm_type == "self_created":
+        missing = [
+            label for label, val in (
+                ("owner_declaration_ref", owner_declaration_ref),
+                ("creation_date", creation_date),
+                ("source_commit", source_commit),
+                ("evidence_ref", evidence_ref),
+                ("human_contribution", human_contribution),
+                ("review_date", review_date),
+                ("reviewer_id", reviewer_id),
+            )
+            if not _is_nonempty_evidence(val)
+        ]
+        if missing:
+            return (
+                False,
+                f"Для основания self_created (без договора с самим собой) необходимо заполнить: {', '.join(missing)}.",
+                norm_type,
+            )
+        return True, "ok", norm_type
+    if norm_type in CONTRACT_BASIS_TYPES:
+        if not is_valid_agreement_ref(agreement_ref):
+            return (
+                False,
+                f"Для основания {norm_type} требуется действительный номер/ссылка на договор (agreement_ref). Заглушка INTERNAL-TEMPLATE-2026 запрещена.",
+                norm_type,
+            )
+        return True, "ok", norm_type
+    if norm_type == "ai_assisted":
+        missing = [
+            label for label, val in (
+                ("human_contribution", human_contribution),
+                ("evidence_ref", evidence_ref),
+                ("review_date", review_date),
+                ("reviewer_id", reviewer_id),
+            )
+            if not _is_nonempty_evidence(val)
+        ]
+        if not (_is_nonempty_evidence(owner_declaration_ref) or is_valid_agreement_ref(agreement_ref)):
+            missing.append("owner_declaration_ref|agreement_ref")
+        if missing:
+            return False, f"Для основания ai_assisted необходимо заполнить: {', '.join(missing)}.", norm_type
+        return True, "ok", norm_type
+    if norm_type in EVIDENCE_ONLY_BASIS_TYPES:
+        missing = [
+            label for label, val in (
+                ("evidence_ref", evidence_ref),
+                ("review_date", review_date),
+                ("reviewer_id", reviewer_id),
+            )
+            if not _is_nonempty_evidence(val)
+        ]
+        if missing:
+            return False, f"Для основания {norm_type} необходимо заполнить: {', '.join(missing)}.", norm_type
+        return True, "ok", norm_type
+    return False, f"Неподдерживаемое правовое основание: {norm_type}.", norm_type
 
 
 def map_legacy_origin(raw: str | None) -> str:
@@ -352,8 +474,19 @@ def _basis_valid(basis: RightsBasis | None, *, region: str, now: datetime) -> tu
         return False, "Отсутствует основание прав."
     if basis.status not in ("approved", "limited"):
         return False, f"Правовой статус основания: {basis.status}."
-    if not is_valid_agreement_ref(basis.agreement_ref):
-        return False, "Отсутствует действительное основание/договор прав (agreement_ref)."
+    ok_fields, reason_fields, _ = validate_rights_basis_fields(
+        basis_type=basis.type,
+        agreement_ref=basis.agreement_ref,
+        owner_declaration_ref=getattr(basis, "owner_declaration_ref", None),
+        creation_date=getattr(basis, "creation_date", None),
+        source_commit=getattr(basis, "source_commit", None),
+        evidence_ref=getattr(basis, "evidence_ref", None),
+        human_contribution=getattr(basis, "human_contribution", None),
+        review_date=getattr(basis, "review_date", None),
+        reviewer_id=getattr(basis, "reviewer_id", None),
+    )
+    if not ok_fields:
+        return False, reason_fields
     terr = str(basis.territory or "unknown").upper()
     if terr == "UNKNOWN" or terr not in (region.upper(), "WORLD", "RU"):
         return False, f"Территория {terr} не покрывает {region}."

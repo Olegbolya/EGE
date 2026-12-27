@@ -15,6 +15,25 @@ logger = logging.getLogger(__name__)
 
 YANDEX_TTS_V3_URL = "https://tts.api.cloud.yandex.net/tts/v3/utteranceSynthesis"
 
+# Legal separation between Yandex SpeechKit synthesis license and source text rights.
+# Standard voices commercial use is permitted under SpeechKit Terms incl. clause 5.1,
+# but this NEVER grants rights to voice unverified or third-party source texts.
+SPEECHKIT_PROVIDER_TERMS: dict[str, object] = {
+    "provider": "Yandex Cloud SpeechKit",
+    "terms_id": "yandex-speechkit-standard-5.1",
+    "standard_voices_commercial_allowed": True,
+    "clause_reference": "п. 5.1 Условий использования сервиса Yandex SpeechKit",
+    "terms_urls": [
+        "https://yandex.ru/legal/cloud_terms_speechkit/",
+        "https://yandex.ru/legal/cloud_oferta/",
+    ],
+    "grants_source_text_rights": False,
+    "note": (
+        "Лицензия Yandex SpeechKit разрешает коммерческое использование синтеза стандартными голосами, "
+        "но не даёт прав на исходные тексты лекций и задач — права на текст проверяются отдельно."
+    ),
+}
+
 VOICE_STYLE_PRESETS: dict[str, tuple[str | None, float]] = {
     "denis": ("casual", 1.06),
     "vasily": ("support", 1.06),

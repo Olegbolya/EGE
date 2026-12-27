@@ -109,6 +109,7 @@ const state = {
   user: null,
   tab: 'today',
   authMode: 'login',
+  authAgeCategory: 'adult_18_plus',
   menuOpen: false,
   loading: false,
   // Data caches
@@ -264,6 +265,11 @@ const state = {
   adminOverview: null,
   adminFunnel: null,
   adminInventory: null,
+  adminFamilies: [],
+  adminSelectedFamily: null,
+  adminFamilyDetail: null,
+  adminFamilyLoading: false,
+  adminFamilyBasisType: 'self_created',
   adminIssues: [],
   adminTasks: [],
   adminLeads: [],
@@ -2270,18 +2276,20 @@ async function loadCurrentTabData() {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
     } else if (t === 'admin') {
-      const [ov, ts, ls, topicsRes, fnRes, invRes, issRes] = await Promise.all([
+      const [ov, ts, ls, topicsRes, fnRes, invRes, issRes, famRes] = await Promise.all([
         api('/api/admin/overview').catch(() => null),
         api('/api/admin/tasks').catch(() => api('/api/tasks').catch(() => [])),
         api('/api/admin/leads').catch(() => []),
         api('/api/topics').catch(() => []),
         api('/api/admin/funnel').catch(() => null),
         api('/api/admin/inventory').catch(() => null),
-        api('/api/admin/issues').catch(() => [])
+        api('/api/admin/issues').catch(() => []),
+        api('/api/admin/families').catch(() => null)
       ]);
       state.adminOverview = ov;
       state.adminFunnel = fnRes;
       state.adminInventory = invRes;
+      state.adminFamilies = Array.isArray(famRes?.families) ? famRes.families : [];
       state.adminIssues = Array.isArray(issRes) ? issRes : [];
       state.adminTasks = Array.isArray(ts) ? ts : (ts?.items || ts?.tasks || []);
       state.adminLeads = Array.isArray(ls) ? ls : (ls?.items || ls?.leads || []);
@@ -2359,21 +2367,23 @@ async function openTopicLecture(topicId) {
   }
 }
 
-async function startTopicTest(topicId) {
+async function startTopicTest(topicId, practiceOnly = false) {
   stopSpeech();
   stopExamTimer();
   state.activeTopic = null;
   state.testResult = null;
   try {
-    const data = await api(`/api/topics/${encodeURIComponent(topicId)}/test`);
+    const qs = practiceOnly ? '?practice_only=true' : '';
+    const data = await api(`/api/topics/${encodeURIComponent(topicId)}/test${qs}`);
     const matchedTopic = (state.topics || []).find((t) => String(t.topic_id || t.id) === String(topicId));
     state.activeTest = {
       topicId,
       assessmentId: data.assessment_id ?? null,
       isGraded: data.is_graded !== false,
+      practiceOnly: Boolean(data.practice_only || practiceOnly),
       expectedCount: data.expected_count ?? 9,
       incompleteNotice: data.incomplete_notice || null,
-      topicTitle: data.title || data.topic_title || matchedTopic?.title || 'Контрольная работа',
+      topicTitle: data.title || data.topic_title || matchedTopic?.title || (practiceOnly ? 'Тренировка без зачёта' : 'Контрольная работа'),
       subject: data.subject || matchedTopic?.subject || 'math',
       tasks: data.tasks || data.items || (Array.isArray(data) ? data : []),
       passThreshold: data.threshold_pct || data.pass_threshold || 70
@@ -2577,16 +2587,37 @@ function renderAuthView() {
             <label for="reg-ref">Реферальный код (если есть)</label>
             <input id="reg-ref" name="ref_code" type="text" placeholder="BEZSHPOR-XXXX" value="${esc(refCode)}">
           </div>
+          <div class="field">
+            <label for="reg-age-cat">Возрастная категория</label>
+            <select id="reg-age-cat" name="age_category" data-reg-age-cat>
+              <option value="under_14" ${state.authAgeCategory === 'under_14' ? 'selected' : ''}>До 14 лет</option>
+              <option value="age_14_17" ${state.authAgeCategory === 'age_14_17' ? 'selected' : ''}>14–17 лет</option>
+              <option value="adult_18_plus" ${state.authAgeCategory === 'adult_18_plus' ? 'selected' : ''}>18 лет и старше</option>
+            </select>
+          </div>
+          ${state.authRole !== 'parent' && state.authAgeCategory === 'under_14' ? `
+            <div class="hint-box" style="margin:6px 0 10px">
+              <b>Важно:</b> для учеников до 14 лет заказчиком и плательщиком должен выступать родитель / законный представитель (через родительский кабинет). Для регистрации нужно согласие родителя.
+            </div>
+          ` : ''}
+          <label class="check-line">
+            <input name="offer_accepted" type="checkbox" required>
+            <span>Принимаю условия договора-оферты и пользовательского соглашения (версия draft-2026-03, обязательно).</span>
+          </label>
           <label class="check-line">
             <input name="consent_pdn" type="checkbox" required>
             <span>Даю согласие на обработку персональных данных в соответствии с 152-ФЗ РФ (обязательно).</span>
           </label>
           ${state.authRole !== 'parent' ? `
             <label class="check-line">
-              <input name="consent_parent" type="checkbox">
-              <span>Подтверждаю наличие согласия родителя / законного представителя (для несовершеннолетних).</span>
+              <input name="consent_parent" type="checkbox" ${state.authAgeCategory === 'under_14' ? 'required' : ''}>
+              <span>Подтверждаю наличие согласия родителя / законного представителя (${state.authAgeCategory === 'under_14' ? 'обязательно до 14 лет' : 'для несовершеннолетних'}).</span>
             </label>
           ` : ''}
+          <label class="check-line">
+            <input name="consent_marketing" type="checkbox">
+            <span>Согласие на получение рекламных и маркетинговых сообщений (необязательно, можно отозвать в любой момент).</span>
+          </label>
           <button type="submit" class="btn btn-primary btn-lg btn-block">${ICONS.arrowR} Создать аккаунт</button>
         </form>
         ` : state.authResetOpen ? `
@@ -4136,6 +4167,7 @@ function renderLecturePlayerView() {
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
           <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Контрольная (9 задач) →</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-start-practice-test="${esc(topic.id)}">Тренировка без зачёта</button>
           <button type="button" class="btn btn-soft btn-sm" data-request-next-topic="${esc(topic.id)}">Перейти к следующей теме маршрута →</button>
         </div>
       </section>
@@ -5090,6 +5122,8 @@ function renderBillingTab() {
       <div><b>Получатель:</b> ${isParent ? (selectedChild ? esc(`${selectedChild.name}${selectedChild.grade ? ` (${selectedChild.grade} кл.)` : ''}`) : 'не выбран') : esc(state.user?.name || 'Текущий аккаунт')}</div>
       <div><b>Полная цена:</b> ${fmtMoney(calc.subtotal)} · <b>Бонусы:</b> −${calc.bonusUsed} ₽</div>
       <div><b>Продление:</b> ${calc.plan.oneTime ? 'Без автопродления (разовая покупка).' : 'Автопродление можно выключить в 1 клик в истории заказов.'}</div>
+      <div class="xs muted"><b>Условия и возврат:</b> версия тарифа <code>2026-03</code>, условий <code>draft-2026-03</code> фиксируются при заказе. Отказ от договора и электронное обращение за возвратом доступны без ограничения по объёму использованных лимитов (ст. 32 ЗоЗПП РФ / ст. 782 ГК РФ).</div>
+      ${state.user?.role === 'student' && state.user?.age_category === 'under_14' ? `<div class="hint-box" style="margin-top:8px"><b>Для учеников до 14 лет:</b> заказчиком и плательщиком выступает родитель / законный представитель через родительский кабинет.</div>` : ''}
       <div class="xs muted">Тестовый режим — реального списания нет, квитанция не является фискальным чеком 54-ФЗ.</div>
     </div>
 
@@ -5116,7 +5150,7 @@ function renderBillingTab() {
               return `
               <tr>
                 <td class="mono xs">${esc(o.order_number || `#${o.id}`)}</td>
-                <td><b>${esc(o.tariff_title || o.tariff_code)}</b></td>
+                <td><b>${esc(o.tariff_title || o.tariff_code)}</b><div class="xs muted">тариф ${esc(o.tariff_version || '2026-03')} · условия ${esc(o.terms_version || 'draft-2026-03')}</div></td>
                 <td><b>${fmtMoney(o.final_price_rub ?? o.base_price_rub)}</b>${o.bonus_used ? `<div class="xs muted">−${o.bonus_used} бонус.</div>` : ''}</td>
                 <td>${esc(String(o.payment_method || 'sbp').toUpperCase())}</td>
                 <td><span class="chip ${paid ? 'chip-teal' : 'chip-amber'}">${paid ? 'Оплачен' : 'Ожидает оплаты'}</span></td>
@@ -5376,6 +5410,165 @@ function renderParentTab() {
 // =========================================================================
 // Tab Views: Admin / Methodist
 // =========================================================================
+const LEGAL_BASIS_LABELS = {
+  self_created: 'self_created — создано самостоятельно (декларация без договора с самим собой)',
+  employee_work: 'employee_work — служебное произведение',
+  commissioned_work: 'commissioned_work — по договору заказа',
+  licensed_content: 'licensed_content — лицензионный контент',
+  ai_assisted: 'ai_assisted — с участием ИИ (требуется вклад человека)',
+  unprotected_method: 'unprotected_method — неохраняемый метод / формула',
+  public_domain: 'public_domain — общественное достояние',
+  statutory_exception: 'statutory_exception — исключение по закону',
+  unknown: 'unknown — не подтверждено'
+};
+
+function renderAdminFamiliesPanel() {
+  const families = state.adminFamilies || [];
+  const d = state.adminFamilyDetail;
+  const basisSel = state.adminFamilyBasisType || 'self_created';
+  const showSelfFields = basisSel === 'self_created' || basisSel === 'ai_assisted';
+  const showContractField = basisSel === 'employee_work' || basisSel === 'commissioned_work' || basisSel === 'licensed_content' || basisSel === 'ai_assisted';
+
+  return `
+  <section class="card" style="margin-bottom:16px" id="admin-families-section">
+    <div class="card-head">
+      <h3 class="card-title">⚖️ Пакетная проверка семейств генераторов (${families.length})</h3>
+      <span class="chip chip-amber">Без автоодобрения · 5 обязательных пунктов</span>
+    </div>
+    <p class="small muted" style="margin-bottom:12px">Одобрение семейства фиксирует правовое основание только для не отозванных задач выбранной темы после ручной проверки всех компонентов. Предметная и редакционная проверки остаются отдельными.</p>
+    ${families.length ? `
+      <div class="table-wrap" style="max-height:300px;overflow:auto">
+        <table class="tbl">
+          <thead><tr><th>Тема</th><th>Файл / функция</th><th>Задач</th><th>Основание</th><th>Статус</th><th></th></tr></thead>
+          <tbody>
+            ${families.map((f) => `
+              <tr>
+                <td><b>${esc(f.topic_id)}</b><div class="xs muted">${esc(f.title)}</div></td>
+                <td class="mono xs">${esc(f.generator_file)}<div class="muted">${esc(f.generator_function || '—')}</div></td>
+                <td class="xs">${f.tasks_total ?? 0}${f.tasks_withdrawn ? ` (отз.: ${f.tasks_withdrawn})` : ''}</td>
+                <td><span class="chip ${f.legal_basis_type === 'unknown' ? 'chip-amber' : 'chip-blue'} xs">${esc(f.legal_basis_type || 'unknown')}</span></td>
+                <td><span class="chip ${f.commercial_status === 'verified' ? 'chip-teal' : (f.commercial_status === 'partial' ? 'chip-blue' : 'chip-coral')} xs">${esc(f.commercial_status || 'unverified')}</span></td>
+                <td><button type="button" class="btn btn-soft btn-sm" data-inspect-family="${esc(f.topic_id)}">Проверить</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : `<p class="muted small">Список семейств загружается…</p>`}
+
+    ${state.adminFamilyLoading ? `<p class="small muted" style="margin-top:12px">Загружаю шаблон, 10 примеров генерации и пересечения…</p>` : ''}
+
+    ${d ? `
+      <div class="card" style="margin-top:16px;background:var(--bg);border:1px solid var(--line)">
+        <div class="card-head">
+          <div>
+            <h4 class="card-title">Семейство: ${esc(d.topic_id)} — ${esc(d.title)}</h4>
+            <div class="xs muted">${esc(d.generator_file)} :: <code>${esc(d.generator_function || '—')}</code> · КИМ №${esc(d.kim_number || '—')}</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-family-detail>Закрыть</button>
+        </div>
+
+        <div class="kpi-grid" style="margin:10px 0">
+          <div class="kpi" style="box-shadow:none;background:var(--surface)"><span class="kpi-label">Дублей в банке</span><b class="kpi-val">${d.potential_overlaps?.duplicate_db_statements ?? 0}</b></div>
+          <div class="kpi" style="box-shadow:none;background:var(--surface)"><span class="kpi-label">Пересеч. с лекцией</span><b class="kpi-val">${(d.potential_overlaps?.sample_indices_sharing_lecture_family || []).length}</b></div>
+          <div class="kpi" style="box-shadow:none;background:var(--surface)"><span class="kpi-label">Комм. статус</span><b class="kpi-val">${esc(d.commercial_status || 'unverified')}</b></div>
+          <div class="kpi" style="box-shadow:none;background:var(--surface)"><span class="kpi-label">Правовое основание</span><b class="kpi-val">${esc(d.legal_basis?.type || 'unknown')}</b></div>
+        </div>
+
+        <details style="margin:8px 0"><summary class="small" style="cursor:pointer;font-weight:700">1. Исходный текстовый шаблон и подсемейства (${(d.subfamily_functions || []).length})</summary>
+          <pre class="mono xs" style="overflow:auto;max-height:240px;padding:10px;background:var(--surface);border-radius:8px;margin-top:6px">${esc(d.source_template || 'Не найдено')}</pre>
+          ${(d.subfamily_functions || []).length ? `<div class="xs muted" style="margin-top:4px">${d.subfamily_functions.map((sf) => `${esc(sf.kind)} d=${esc(sf.difficulty)}: ${esc(sf.file)}:${esc(sf.function)}`).join(' · ')}</div>` : ''}
+        </details>
+
+        <details style="margin:8px 0"><summary class="small" style="cursor:pointer;font-weight:700">2. Варианты сюжетов и скелетов (${(d.plot_variants || []).length})</summary>
+          <ul class="xs" style="margin:6px 0 0 18px">${(d.plot_variants || []).slice(0, 20).map((pv) => `<li>${esc(pv)}</li>`).join('') || '<li>Не выделено</li>'}</ul>
+        </details>
+
+        <details open style="margin:8px 0"><summary class="small" style="cursor:pointer;font-weight:700">3. 10 примеров генерации, ответы и решения</summary>
+          <div style="display:grid;gap:8px;margin-top:8px;max-height:360px;overflow:auto">
+            ${(d.sample_generations || []).map((s) => `
+              <div style="padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)">
+                <div class="xs muted"><b>#${s.index}</b> · d=${s.difficulty} · КИМ ${esc(s.kim_number || '—')} · seed=${s.seed} · family=<code>${esc(s.family_id)}</code></div>
+                <div class="small" style="margin:4px 0">${fmtMd(s.statement_md)}</div>
+                <div class="xs"><b>Ответ:</b> <code>${esc(s.answer)}</code> (${esc(s.answer_type || '')})</div>
+                <div class="xs muted" style="margin-top:3px"><b>Решение:</b> ${fmtMd(s.solution_md)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </details>
+
+        <details style="margin:8px 0"><summary class="small" style="cursor:pointer;font-weight:700">4. Используемые материалы и история изменений</summary>
+          <ul class="xs" style="margin:6px 0 0 18px">${(d.used_materials || []).map((m) => `<li><b>${esc(m.component)}</b>: ${esc(m.ref)} — ${esc(m.rights_note)}</li>`).join('')}</ul>
+          <div class="xs muted" style="margin-top:6px"><b>История Git:</b> ${(d.change_history || []).map((h) => `${esc(h.commit)} ${esc(h.date)} ${esc(h.subject)}`).join(' | ') || 'нет данных'}</div>
+        </details>
+
+        <form id="admin-family-approve-form" data-family-topic="${esc(d.topic_id)}" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+          <h5 class="small" style="font-weight:800;margin-bottom:8px">Фиксация правового основания и одобрение семейства</h5>
+          <div class="field-row">
+            <div class="field">
+              <label>Правовое основание (9 типов)</label>
+              <select name="basis_type" data-family-basis-select>
+                ${Object.entries(LEGAL_BASIS_LABELS).map(([k, lbl]) => `<option value="${k}" ${basisSel === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label>Правообладатель (holder)</label>
+              <input name="holder" type="text" required placeholder="[ЗАПОЛНИТЬ ПРАВООБЛАДАТЕЛЯ]">
+            </div>
+          </div>
+          ${showContractField ? `
+            <div class="field">
+              <label>Номер/ссылка на договор (agreement_ref, для employee/commissioned/licensed)</label>
+              <input name="agreement_ref" type="text" placeholder="Реальный номер договора (не INTERNAL-TEMPLATE-2026)">
+            </div>
+          ` : ''}
+          ${showSelfFields ? `
+            <div class="field-row-3">
+              <div class="field"><label>owner_declaration_ref</label><input name="owner_declaration_ref" type="text" placeholder="DECL-2026-..."></div>
+              <div class="field"><label>creation_date</label><input name="creation_date" type="text" placeholder="2026-12-27"></div>
+              <div class="field"><label>source_commit</label><input name="source_commit" type="text" placeholder="commit SHA"></div>
+            </div>
+            <div class="field-row-3">
+              <div class="field"><label>evidence_ref</label><input name="evidence_ref" type="text" placeholder="docs/..."></div>
+              <div class="field"><label>review_date</label><input name="review_date" type="text" placeholder="2026-12-27"></div>
+              <div class="field"><label>reviewer_id</label><input name="reviewer_id" type="text" placeholder="reviewer-id"></div>
+            </div>
+            <div class="field">
+              <label>human_contribution (творческий вклад человека)</label>
+              <textarea name="human_contribution" rows="2" placeholder="Опишите фактический вклад автора/редактора без вымысла"></textarea>
+            </div>
+            <div class="field">
+              <label>third_party_components (через запятую)</label>
+              <input name="third_party_components" type="text" placeholder="python-stdlib (PSF), ...">
+            </div>
+          ` : `
+            <div class="field-row-3">
+              <div class="field"><label>evidence_ref</label><input name="evidence_ref" type="text" placeholder="Ссылка на доказательство/источник"></div>
+              <div class="field"><label>review_date</label><input name="review_date" type="text" placeholder="2026-12-27"></div>
+              <div class="field"><label>reviewer_id</label><input name="reviewer_id" type="text" placeholder="reviewer-id"></div>
+            </div>
+          `}
+          <div class="field-row-3">
+            <div class="field"><label>Территория</label><input name="territory" type="text" value="RU"></div>
+            <div class="field"><label>Срок</label><select name="term_type"><option value="perpetual">perpetual</option><option value="fixed">fixed</option></select></div>
+            <div class="field"><label>Причина / комментарий</label><input name="reason" type="text" placeholder="Основание решения"></div>
+          </div>
+          <div style="display:grid;gap:6px;margin:10px 0">
+            <label class="check-line"><input type="checkbox" name="checked_template" required><span>Проверен исходный текстовый шаблон и функции генератора</span></label>
+            <label class="check-line"><input type="checkbox" name="checked_samples" required><span>Проверены 10 примеров генерации, ответы и решения</span></label>
+            <label class="check-line"><input type="checkbox" name="checked_overlaps" required><span>Проверены возможные совпадения с лекциями и дубли в банке</span></label>
+            <label class="check-line"><input type="checkbox" name="checked_third_party" required><span>Зафиксированы сторонние компоненты / материалы</span></label>
+            <label class="check-line"><input type="checkbox" name="checked_legal_basis" required><span>Подтверждено правовое основание (без заглушек и вымысла)</span></label>
+            <label class="check-line"><input type="checkbox" name="commercial_publish_allowed"><span>Разрешить коммерческую публикацию (после предметной/редакционной проверки)</span></label>
+            <label class="check-line"><input type="checkbox" name="external_ai_allowed"><span>Разрешить передачу условий во внешний ИИ (external_ai)</span></label>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Зафиксировать основание для семейства ${esc(d.topic_id)}</button>
+        </form>
+      </div>
+    ` : ''}
+  </section>`;
+}
+
 function renderAdminTab() {
   const ov = state.adminOverview || {};
   const tasks = state.adminTasks || [];
@@ -5419,6 +5612,8 @@ function renderAdminTab() {
       <div class="xs muted">Права: ${Object.entries(state.adminInventory.by_rights_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Предметн.: ${Object.entries(state.adminInventory.by_subject_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Ред.: ${Object.entries(state.adminInventory.by_editorial_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Аудио: ${Object.entries(state.adminInventory.by_audio_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')}</div>
     </section>
   ` : ''}
+
+  ${renderAdminFamiliesPanel()}
 
   <div class="grid-2">
     <section class="card">
@@ -7464,10 +7659,15 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Start / exit control test
+  // Start / exit control test or practice-only quiz (without mandatory attestation)
+  const startPracticeTest = target.closest('[data-start-practice-test]');
+  if (startPracticeTest) {
+    await startTopicTest(startPracticeTest.getAttribute('data-start-practice-test'), true);
+    return;
+  }
   const startTest = target.closest('[data-start-test]');
   if (startTest) {
-    await startTopicTest(startTest.getAttribute('data-start-test'));
+    await startTopicTest(startTest.getAttribute('data-start-test'), false);
     return;
   }
   if (target.closest('[data-exit-test]')) {
@@ -7794,6 +7994,34 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  // Admin batch generator family inspection
+  const inspFam = target.closest('[data-inspect-family]');
+  if (inspFam) {
+    const tid = inspFam.getAttribute('data-inspect-family');
+    state.adminSelectedFamily = tid;
+    state.adminFamilyLoading = true;
+    state.adminFamilyDetail = null;
+    render();
+    try {
+      state.adminFamilyDetail = await api(`/api/admin/families/${encodeURIComponent(tid)}`);
+      state.adminFamilyBasisType = state.adminFamilyDetail?.legal_basis?.type && state.adminFamilyDetail.legal_basis.type !== 'unknown'
+        ? state.adminFamilyDetail.legal_basis.type
+        : 'self_created';
+    } catch (err) {
+      toast(err.message || 'Не удалось загрузить данные семейства', 'error');
+    } finally {
+      state.adminFamilyLoading = false;
+      render();
+    }
+    return;
+  }
+  if (target.closest('[data-close-family-detail]')) {
+    state.adminSelectedFamily = null;
+    state.adminFamilyDetail = null;
+    render();
+    return;
+  }
+
   // Admin generate tasks
   const genBtn = target.closest('[data-admin-generate]');
   if (genBtn) {
@@ -7991,6 +8219,16 @@ document.addEventListener('input', (e) => {
 // Admin toggles, auth/profile/billing/bank dynamic selects
 document.addEventListener('change', async (e) => {
   const t = e.target;
+  if (t.matches('[data-reg-age-cat]')) {
+    state.authAgeCategory = String(t.value || 'adult_18_plus');
+    render();
+    return;
+  }
+  if (t.matches('[data-family-basis-select]')) {
+    state.adminFamilyBasisType = String(t.value || 'self_created');
+    render();
+    return;
+  }
   if (t.id === 'reg-role') {
     state.authRole = t.value === 'parent' ? 'parent' : 'student';
     render();
@@ -8165,12 +8403,21 @@ document.addEventListener('submit', async (e) => {
     const password = String(fd.get('password') || '');
     try {
       if (state.authMode === 'register') {
+        if (!fd.get('offer_accepted')) {
+          toast('Для регистрации необходимо принять условия оферты', 'error');
+          return;
+        }
         if (!fd.get('consent_pdn')) {
           toast('Необходимо согласие на обработку ПДн (152-ФЗ)', 'error');
           return;
         }
         const role = String(fd.get('role') || state.authRole || 'student');
         const isParentReg = role === 'parent';
+        const ageCategory = String(fd.get('age_category') || state.authAgeCategory || 'adult_18_plus');
+        if (!isParentReg && ageCategory === 'under_14' && !fd.get('consent_parent')) {
+          toast('Для учеников до 14 лет обязательно согласие родителя / законного представителя', 'error');
+          return;
+        }
         const subjects = [];
         if (!isParentReg) {
           if (fd.get('subj_math')) subjects.push('math');
@@ -8194,8 +8441,12 @@ document.addEventListener('submit', async (e) => {
           exam_type: examType,
           subjects,
           target_score: targetScore,
+          age_category: ageCategory,
+          offer_accepted: true,
+          offer_version: 'draft-2026-03',
           consent_pdn: true,
           consent_parent: isParentReg ? false : Boolean(fd.get('consent_parent')),
+          consent_marketing: Boolean(fd.get('consent_marketing')),
           referral_code: String(fd.get('ref_code') || '').trim() || undefined,
           diag: (!isParentReg && draft) ? {
             exam_type: draft.exam_type || examType,
@@ -8483,6 +8734,49 @@ document.addEventListener('submit', async (e) => {
       render();
     } catch (err) {
       toast(err.message || 'Не удалось отправить замечание', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'admin-family-approve-form') {
+    e.preventDefault();
+    const tid = form.getAttribute('data-family-topic');
+    const fd = new FormData(form);
+    const tpRaw = String(fd.get('third_party_components') || '').trim();
+    const extAi = Boolean(fd.get('external_ai_allowed'));
+    const channels = ['free_practice', 'paid_practice', 'assessment', 'exam', 'parent'];
+    if (extAi) channels.push('external_ai');
+    const body = {
+      basis_type: String(fd.get('basis_type') || 'unknown'),
+      holder: String(fd.get('holder') || '').trim(),
+      agreement_ref: String(fd.get('agreement_ref') || '').trim() || null,
+      owner_declaration_ref: String(fd.get('owner_declaration_ref') || '').trim() || null,
+      creation_date: String(fd.get('creation_date') || '').trim() || null,
+      source_commit: String(fd.get('source_commit') || '').trim() || null,
+      evidence_ref: String(fd.get('evidence_ref') || '').trim() || null,
+      human_contribution: String(fd.get('human_contribution') || '').trim() || null,
+      third_party_components: tpRaw ? tpRaw.split(',').map((s) => s.trim()).filter(Boolean) : [],
+      review_date: String(fd.get('review_date') || '').trim() || null,
+      reviewer_id: String(fd.get('reviewer_id') || '').trim() || null,
+      territory: String(fd.get('territory') || 'RU').trim() || 'RU',
+      term_type: String(fd.get('term_type') || 'perpetual'),
+      reason: String(fd.get('reason') || '').trim() || null,
+      allowed_channels: channels,
+      commercial_publish_allowed: Boolean(fd.get('commercial_publish_allowed')),
+      external_ai_allowed: extAi,
+      checked_template: Boolean(fd.get('checked_template')),
+      checked_samples: Boolean(fd.get('checked_samples')),
+      checked_overlaps: Boolean(fd.get('checked_overlaps')),
+      checked_third_party: Boolean(fd.get('checked_third_party')),
+      checked_legal_basis: Boolean(fd.get('checked_legal_basis'))
+    };
+    try {
+      const res = await api(`/api/admin/families/${encodeURIComponent(tid)}/approve`, { method: 'POST', body });
+      toast(`Семейство ${tid} зафиксировано (обновлено задач: ${res.updated_tasks_count ?? 0})`, 'success');
+      state.adminFamilyDetail = await api(`/api/admin/families/${encodeURIComponent(tid)}`);
+      await loadCurrentTabData();
+    } catch (err) {
+      toast(err.message || 'Не удалось одобрить семейство', 'error');
     }
     return;
   }

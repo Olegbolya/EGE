@@ -43,6 +43,11 @@ class User(Base):
 
     consent_pdn: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     consent_parent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    age_category: Mapped[str] = mapped_column(String(20), nullable=False, default="adult_18_plus")  # under_14 | age_14_17 | adult_18_plus
+    offer_accepted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    offer_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    consent_marketing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consent_recorded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     referral_code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
     referred_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -86,6 +91,9 @@ class Subscription(Base):
     part2_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     voice_minutes_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=25)
     voice_minutes_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tariff_version: Mapped[str] = mapped_column(String(32), nullable=False, default="2026-03")
+    terms_version: Mapped[str] = mapped_column(String(40), nullable=False, default="draft-2026-03")
+    terms_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
@@ -113,6 +121,9 @@ class Order(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
     payment_method_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     refund_status: Mapped[str | None] = mapped_column(String(24), nullable=True)  # requested | approved | completed | rejected
+    tariff_version: Mapped[str] = mapped_column(String(32), nullable=False, default="2026-03")
+    terms_version: Mapped[str] = mapped_column(String(40), nullable=False, default="draft-2026-03")
+    terms_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     receipt_demo: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
@@ -423,6 +434,14 @@ class RightsBasis(Base):
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
     holder: Mapped[str] = mapped_column(String(160), nullable=False, default="unknown")
     agreement_ref: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    owner_declaration_ref: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    creation_date: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source_commit: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    evidence_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    human_contribution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    third_party_components: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    review_date: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reviewer_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     evidence_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     attribution: Mapped[str | None] = mapped_column(Text, nullable=True)
     territory: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")

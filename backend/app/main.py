@@ -58,10 +58,35 @@ def _apply_schema_migrations(target_engine) -> None:
             ("responsible_id", "INTEGER"),
             ("content_version_id", "INTEGER"),
         ],
+        "users": [
+            ("age_category", "VARCHAR(20) DEFAULT 'adult_18_plus'"),
+            ("offer_accepted", f"BOOLEAN DEFAULT {bool_false}"),
+            ("offer_version", "VARCHAR(40)"),
+            ("consent_marketing", f"BOOLEAN DEFAULT {bool_false}"),
+            ("consent_recorded_at", ts_type),
+        ],
+        "subscriptions": [
+            ("tariff_version", "VARCHAR(32) DEFAULT '2026-03'"),
+            ("terms_version", "VARCHAR(40) DEFAULT 'draft-2026-03'"),
+            ("terms_snapshot", json_type),
+        ],
         "orders": [
             ("idempotency_key", "VARCHAR(80)"),
             ("payment_method_revoked", f"BOOLEAN DEFAULT {bool_false}"),
             ("refund_status", "VARCHAR(24)"),
+            ("tariff_version", "VARCHAR(32) DEFAULT '2026-03'"),
+            ("terms_version", "VARCHAR(40) DEFAULT 'draft-2026-03'"),
+            ("terms_snapshot", json_type),
+        ],
+        "rights_bases": [
+            ("owner_declaration_ref", "VARCHAR(160)"),
+            ("creation_date", "VARCHAR(32)"),
+            ("source_commit", "VARCHAR(64)"),
+            ("evidence_ref", "VARCHAR(255)"),
+            ("human_contribution", "TEXT"),
+            ("third_party_components", f"{json_type} DEFAULT '[]'"),
+            ("review_date", "VARCHAR(32)"),
+            ("reviewer_id", "VARCHAR(120)"),
         ],
         "test_submissions": [
             ("assessment_id", "INTEGER"),
@@ -160,7 +185,14 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Total-Count", "X-TTS-Cache", "X-TTS-Voice", "X-TTS-Timings"],
+    expose_headers=[
+        "X-Total-Count",
+        "X-TTS-Cache",
+        "X-TTS-Voice",
+        "X-TTS-Timings",
+        "X-TTS-Text-Rights-Basis",
+        "X-TTS-Provider-Terms",
+    ],
 )
 
 for _r in (

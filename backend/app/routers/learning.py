@@ -588,6 +588,7 @@ def _lecture_structural_family_ids(topic_id: str) -> set[str]:
 @router.get("/api/topics/{topic_id}/test")
 def get_topic_test(
     topic_id: str,
+    practice_only: bool = Query(default=False),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -628,6 +629,8 @@ def get_topic_test(
         if t.difficulty in diff_counts:
             diff_counts[t.difficulty] += 1
     is_complete = len(tasks) == 9 and diff_counts == {1: 4, 2: 3, 3: 2}
+    is_graded = bool(is_complete and not practice_only)
+    scope = "practice_test" if practice_only else "control_test"
     assessment_id: int | None = None
     if user:
         issued_snapshots = [
@@ -647,14 +650,14 @@ def get_topic_test(
         ]
         sess = AssessmentSession(
             user_id=user.id,
-            scope="control_test",
+            scope=scope,
             topic_id=topic_id,
             skill_matrix_version="2026-v2",
             issued_task_ids=[t.id for t in tasks],
             issued_version_ids=[t.content_version_id for t in tasks],
             issued_snapshots=issued_snapshots,
             expected_count=9,
-            is_graded=is_complete,
+            is_graded=is_graded,
             scoring_revision="v2",
             state="in_progress",
         )
@@ -662,15 +665,22 @@ def get_topic_test(
         db.commit()
         db.refresh(sess)
         assessment_id = sess.id
+    notice = (
+        "Режим тренировки без обязательной аттестации и оценки: результат не влияет на зачёт темы."
+        if practice_only
+        else (None if is_complete else "Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.")
+    )
     return {
         "topic_id": topic_id,
         "title": topic.title,
         "assessment_id": assessment_id,
-        "is_graded": is_complete,
+        "scope": scope,
+        "practice_only": practice_only,
+        "is_graded": is_graded,
         "expected_count": 9,
         "threshold_pct": 70,
         "total": len(tasks),
-        "incomplete_notice": None if is_complete else "Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.",
+        "incomplete_notice": notice,
         "tasks": [_serialize_task_public(t) for t in tasks],
     }
 

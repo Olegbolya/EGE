@@ -122,6 +122,10 @@ class RegisterIn(BaseModel):
     target_score: int | None = 80
     consent_pdn: bool = False
     consent_parent: bool = False
+    age_category: Literal["under_14", "age_14_17", "adult_18_plus"] = "adult_18_plus"
+    offer_accepted: bool | None = None
+    offer_version: str | None = "draft-2026-03"
+    consent_marketing: bool = False
     referral_code: str | None = None
     diag: dict[str, Any] | None = None
 
@@ -243,6 +247,14 @@ class AdminTaskRightsIn(BaseModel):
     basis_type: str = Field(default="unknown", max_length=40)
     holder: str = Field(default="unknown", max_length=160)
     agreement_ref: str | None = Field(default=None, max_length=160)
+    owner_declaration_ref: str | None = Field(default=None, max_length=160)
+    creation_date: str | None = Field(default=None, max_length=32)
+    source_commit: str | None = Field(default=None, max_length=64)
+    evidence_ref: str | None = Field(default=None, max_length=255)
+    human_contribution: str | None = Field(default=None, max_length=2000)
+    third_party_components: list[str] = Field(default_factory=list)
+    review_date: str | None = Field(default=None, max_length=32)
+    reviewer_id: str | None = Field(default=None, max_length=120)
     territory: str = Field(default="unknown", max_length=32)
     term_type: Literal["perpetual", "fixed", "unknown"] = "unknown"
     valid_until: str | None = None
@@ -252,6 +264,34 @@ class AdminTaskRightsIn(BaseModel):
     commercial_publish_allowed: bool | None = None
     external_ai_allowed: bool = False
     reason: str | None = None
+
+
+class AdminFamilyApproveIn(BaseModel):
+    basis_type: str = Field(default="unknown", max_length=40)
+    holder: str = Field(default="unknown", max_length=160)
+    agreement_ref: str | None = Field(default=None, max_length=160)
+    owner_declaration_ref: str | None = Field(default=None, max_length=160)
+    creation_date: str | None = Field(default=None, max_length=32)
+    source_commit: str | None = Field(default=None, max_length=64)
+    evidence_ref: str | None = Field(default=None, max_length=255)
+    human_contribution: str | None = Field(default=None, max_length=2000)
+    third_party_components: list[str] = Field(default_factory=list)
+    review_date: str | None = Field(default=None, max_length=32)
+    reviewer_id: str | None = Field(default=None, max_length=120)
+    territory: str = Field(default="RU", max_length=32)
+    term_type: Literal["perpetual", "fixed", "unknown"] = "perpetual"
+    valid_until: str | None = None
+    allowed_channels: list[str] = Field(default_factory=lambda: ["free_practice", "paid_practice", "assessment", "exam", "parent"])
+    attribution_text: str | None = None
+    commercial_publish_allowed: bool = True
+    external_ai_allowed: bool = False
+    reason: str | None = None
+    # 5 mandatory reviewer checklist confirmations
+    checked_template: bool = False
+    checked_samples: bool = False
+    checked_overlaps: bool = False
+    checked_third_party: bool = False
+    checked_legal_basis: bool = False
 
 
 class AdminTaskPublishIn(BaseModel):

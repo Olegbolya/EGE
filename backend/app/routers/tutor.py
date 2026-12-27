@@ -199,6 +199,7 @@ def tutor_chat(
         lecture_segment_id=payload.lecture_segment_id,
         lite_mode=lite_mode,
         external_ai_allowed=external_ai_allowed,
+        user_name=user.name,
     )
 
     # Save assistant message
@@ -321,6 +322,8 @@ def tutor_check_part2(
         statement=payload.statement,
         student_solution=combined_sol,
         max_points=payload.max_points,
+        user_name=user.name,
+        has_image_or_document=bool(payload.image_base64),
     )
 
     if not result["blocked_cheatsheet"] and result.get("verification_status") == "verified":
@@ -370,23 +373,32 @@ def tts_synthesize(
 ):
     import base64
     import json
-    from app.content_governance import is_task_publishable, is_version_publishable
+    from app.content_governance import is_commercial_mode, is_task_publishable, is_version_publishable
     from app.models import ContentItem, ContentVersion
+    from app.tts_service import SPEECHKIT_PROVIDER_TERMS
 
     if _current_user.role != "admin":
         check_rate_limit(f"tts:{_current_user.id}", 90, 60)
 
+    # Separate SpeechKit synthesis license (terms incl. clause 5.1) from source text rights.
+    # SpeechKit permission NEVER authorizes voicing unverified or unregistered source texts.
+    text_rights_basis = "dev-unverified-text"
+    commercial_mode = is_commercial_mode()
+
     # R03/R04: Re-check audio channel rights, dependencies, and expiry right before calling TTS provider
     if payload.content_version_id is not None:
         ver = db.get(ContentVersion, payload.content_version_id)
-        ok_aud, reason_aud = is_version_publishable(db, ver, channel="audio", now=utcnow())
+        ok_aud, reason_aud = is_version_publishable(db, ver, channel="audio", commercial=commercial_mode, now=utcnow())
         if not ok_aud:
             raise HTTPException(status_code=403, detail=f"Озвучка недоступна: {reason_aud}")
+        text_rights_basis = "verified"
     if payload.task_id is not None:
         task = db.get(Task, payload.task_id)
-        ok_aud, reason_aud = is_task_publishable(db, task, channel="audio", now=utcnow())
+        ok_aud, reason_aud = is_task_publishable(db, task, channel="audio", commercial=commercial_mode, now=utcnow())
         if not ok_aud:
             raise HTTPException(status_code=403, detail=f"Озвучка недоступна: {reason_aud}")
+        if commercial_mode:
+            text_rights_basis = "verified"
     if payload.lecture_segment_id:
         item = db.scalar(select(ContentItem).where(ContentItem.ref_key == f"lecture_seg:{payload.lecture_segment_id}"))
         if item:
@@ -396,9 +408,26 @@ def tts_synthesize(
                 .order_by(desc(ContentVersion.revision), desc(ContentVersion.id))
                 .limit(1)
             )
-            ok_aud, reason_aud = is_version_publishable(db, ver, channel="audio", now=utcnow())
+            ok_aud, reason_aud = is_version_publishable(db, ver, channel="audio", commercial=commercial_mode, now=utcnow())
             if not ok_aud:
                 raise HTTPException(status_code=403, detail=f"Озвучка недоступна: {reason_aud}")
+            text_rights_basis = "verified"
+        elif commercial_mode:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "Озвучка недоступна в коммерческом режиме: текст сегмента лекции не зарегистрирован "
+                    "и не подтверждён по правам. Лицензия Yandex SpeechKit (п. 5.1) не заменяет права на исходный текст."
+                ),
+            )
+    elif commercial_mode and payload.content_version_id is None and payload.task_id is None:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "В коммерческом режиме для озвучки требуется ссылка на подтверждённый материал "
+                "(lecture_segment_id, task_id или content_version_id)."
+            ),
+        )
 
     try:
         audio, media_type, hit, voice, timings = synthesize_speech_with_timings(payload.text, payload.mascot)
@@ -415,6 +444,8 @@ def tts_synthesize(
             "X-TTS-Cache": "HIT" if hit else "MISS",
             "X-TTS-Voice": voice,
             "X-TTS-Timings": timings_b64,
+            "X-TTS-Text-Rights-Basis": text_rights_basis,
+            "X-TTS-Provider-Terms": str(SPEECHKIT_PROVIDER_TERMS["terms_id"]),
             "Cache-Control": "private, max-age=86400",
         },
     )

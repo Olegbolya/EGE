@@ -122,6 +122,16 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Необходимо согласие на обработку персональных данных (152-ФЗ).",
         )
+    if payload.offer_accepted is False:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Для регистрации необходимо принять условия оферты / пользовательского соглашения.",
+        )
+    if payload.role == "student" and payload.age_category == "under_14" and not payload.consent_parent:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Для учеников младше 14 лет обязательно согласие родителя / законного представителя; оплату оформляет родитель.",
+        )
     email_norm = payload.email.strip().lower()
     check_rate_limit(f"auth_reg:{email_norm}", 10, 60)
     if db.scalar(select(User).where(User.email == email_norm)):
@@ -137,6 +147,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
         if referrer and referrer.email != email_norm:
             referred_by_id = referrer.id
 
+    now = utcnow()
     user = User(
         name=payload.name.strip(),
         email=email_norm,
@@ -149,6 +160,11 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
         exam_date=date.today() + timedelta(days=150) if payload.role == "student" else None,
         consent_pdn=True,
         consent_parent=payload.consent_parent,
+        age_category=payload.age_category,
+        offer_accepted=True if payload.offer_accepted is None else bool(payload.offer_accepted),
+        offer_version=payload.offer_version or "draft-2026-03",
+        consent_marketing=bool(payload.consent_marketing),
+        consent_recorded_at=now,
         referral_code=_unique_code(db, User.referral_code, "BS"),
         referred_by_id=referred_by_id,
         invite_code=_unique_code(db, User.invite_code, "INV"),

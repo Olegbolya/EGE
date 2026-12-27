@@ -8,7 +8,7 @@ import httpx
 
 from app.config import settings
 from app.lectures import find_segment_faq
-from app.security import anonymize_text
+from app.security import anonymize_text, detect_personal_data_markers
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +83,73 @@ def wants_human_operator(message: str) -> bool:
     return bool(_HUMAN_RE.search(message or ""))
 
 
+_RU_CONTOUR_HOSTS = (
+    ".ru",
+    "yandex.net",
+    "yandex.ru",
+    "yandexcloud.net",
+    "sberdevices.ru",
+    "sberbank.ru",
+    "cloud.ru",
+    "gigachat",
+    "127.0.0.1",
+    "localhost",
+)
+
+
+def is_yandex_cloud_url(base_url: str | None) -> bool:
+    u = str(base_url or "").strip().lower()
+    return any(h in u for h in ("api.cloud.yandex.net", "llm.api.cloud.yandex.net", "ocr.api.cloud.yandex.net"))
+
+
+def is_russian_contour_url(base_url: str | None) -> bool:
+    u = str(base_url or "").strip().lower()
+    if not u:
+        return False
+    return any(h in u for h in _RU_CONTOUR_HOSTS)
+
+
+def is_foreign_llm_url(base_url: str | None) -> bool:
+    u = str(base_url or "").strip().lower()
+    if not u:
+        return False
+    return not is_russian_contour_url(u)
+
+
+def build_llm_headers(base_url: str, api_key: str) -> dict[str, str]:
+    """Build provider HTTP headers; disables data logging for supported Yandex Cloud requests."""
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    if is_yandex_cloud_url(base_url):
+        headers["x-data-logging-enabled"] = "false"
+    return headers
+
+
+def build_anonymized_math_prompt(
+    message: str,
+    task_statement: str | None = None,
+    *,
+    extra_names: list[str] | None = None,
+    has_image_or_document: bool = False,
+) -> tuple[str, bool, list[str]]:
+    """Build an anonymized math-only prompt and decide whether foreign API routing is allowed."""
+    raw_combined = f"{task_statement or ''}\n{message or ''}"
+    markers = detect_personal_data_markers(raw_combined, extra_names=extra_names)
+    if has_image_or_document and "image_or_document" not in markers:
+        markers.append("image_or_document")
+    safe_msg = anonymize_text(message or "", extra_names=extra_names)
+    safe_task = anonymize_text(task_statement or "", extra_names=extra_names)
+    if safe_task:
+        prompt = f"Обезличенный контекст задачи: {safe_task}\n\nОбезличенный математический вопрос: {safe_msg}"
+    else:
+        prompt = f"Обезличенный математический вопрос: {safe_msg}"
+    # If photos/documents or raw PII/IDs were detected, NEVER route to a foreign LLM API.
+    safe_for_foreign = (not has_image_or_document) and (len(markers) == 0)
+    return prompt, safe_for_foreign, markers
+
+
 def _call_openai_compat(
     base_url: str,
     api_key: str,
@@ -95,10 +162,7 @@ def _call_openai_compat(
     url = base_url.rstrip("/")
     if not url.endswith("/chat/completions"):
         url = f"{url}/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
+    headers = build_llm_headers(base_url, api_key)
     payload = {
         "model": model,
         "messages": [
@@ -225,6 +289,8 @@ def ask_mascot(
     lecture_segment_id: str | None = None,
     lite_mode: bool = False,
     external_ai_allowed: bool = True,
+    user_name: str | None = None,
+    has_image_or_document: bool = False,
 ) -> dict[str, Any]:
     subj = subject if subject in MASCOT_META else "math"
     meta = MASCOT_META[subj]
@@ -265,32 +331,59 @@ def ask_mascot(
             "ai_context_restricted": True,
         }
 
-    # 3. Anonymize before any external LLM call (152-FZ)
-    safe_msg = anonymize_text(message)
-    safe_task = anonymize_text(task_statement or "")
-    user_prompt = safe_msg if not safe_task else f"Контекст задачи: {safe_task}\n\nВопрос ученика: {safe_msg}"
+    # 3. Anonymize & check foreign-API safety firewall (152-FZ + DeepSeek PII policy)
+    extra_names = [p for p in str(user_name or "").split() if len(p) >= 3]
+    user_prompt, safe_for_foreign, pii_markers = build_anonymized_math_prompt(
+        message=message,
+        task_statement=task_statement,
+        extra_names=extra_names,
+        has_image_or_document=has_image_or_document,
+    )
 
-    # 4. LLM Gateway with failover (skip primary heavy model if lite_mode and fallback is set)
+    # 4. LLM Gateway with Russian-contour priority when PII/photos cannot go to foreign API
     llm_reply: str | None = None
-    if lite_mode and settings.LLM_FALLBACK_BASE_URL and settings.LLM_FALLBACK_API_KEY:
+    primary_url = settings.LLM_BASE_URL
+    fallback_url = settings.LLM_FALLBACK_BASE_URL
+    primary_is_foreign = is_foreign_llm_url(primary_url)
+    fallback_is_foreign = is_foreign_llm_url(fallback_url)
+
+    def _can_call(url: str) -> bool:
+        if not url:
+            return False
+        if is_foreign_llm_url(url) and not safe_for_foreign:
+            return False
+        return True
+
+    if lite_mode and _can_call(fallback_url) and settings.LLM_FALLBACK_API_KEY:
         llm_reply = _call_openai_compat(
-            settings.LLM_FALLBACK_BASE_URL,
+            fallback_url,
             settings.LLM_FALLBACK_API_KEY,
             settings.LLM_FALLBACK_MODEL,
             meta["system_prompt"],
             user_prompt,
         )
-    else:
-        llm_reply = _call_openai_compat(
-            settings.LLM_BASE_URL,
-            settings.LLM_API_KEY,
-            settings.LLM_MODEL,
-            meta["system_prompt"],
-            user_prompt,
-        )
-        if not llm_reply and settings.LLM_FALLBACK_BASE_URL:
+    elif primary_is_foreign and not safe_for_foreign:
+        logger.info("Skipping foreign primary LLM due to PII/document firewall markers=%s", pii_markers)
+        if _can_call(fallback_url) and settings.LLM_FALLBACK_API_KEY:
             llm_reply = _call_openai_compat(
-                settings.LLM_FALLBACK_BASE_URL,
+                fallback_url,
+                settings.LLM_FALLBACK_API_KEY,
+                settings.LLM_FALLBACK_MODEL,
+                meta["system_prompt"],
+                user_prompt,
+            )
+    else:
+        if _can_call(primary_url):
+            llm_reply = _call_openai_compat(
+                primary_url,
+                settings.LLM_API_KEY,
+                settings.LLM_MODEL,
+                meta["system_prompt"],
+                user_prompt,
+            )
+        if not llm_reply and _can_call(fallback_url) and not (fallback_is_foreign and not safe_for_foreign):
+            llm_reply = _call_openai_compat(
+                fallback_url,
                 settings.LLM_FALLBACK_API_KEY,
                 settings.LLM_FALLBACK_MODEL,
                 meta["system_prompt"],
@@ -307,7 +400,7 @@ def ask_mascot(
             "lite_mode": lite_mode,
         }
 
-    # 5. Deterministic built-in Russian tutor engine (no API keys needed)
+    # 5. Deterministic built-in Russian tutor engine (no external API needed)
     return {
         "mascot": meta["mascot"],
         "mascot_name": meta["mascot_name"],
@@ -321,6 +414,7 @@ def ask_mascot(
         "cache_hit": False,
         "blocked_cheatsheet": False,
         "lite_mode": lite_mode,
+        "routing_reason": "local_fallback_pii_guard" if not safe_for_foreign else "local_fallback",
     }
 
 
@@ -472,10 +566,19 @@ def check_part2_solution(
     statement: str,
     student_solution: str,
     max_points: int = 2,
+    user_name: str | None = None,
+    has_image_or_document: bool = False,
 ) -> dict[str, Any]:
-    """Check an extended part-2 solution against FIPI criteria (with 152-FZ anonymization & anti-cheatsheet guard)."""
-    clean_stmt = anonymize_text((statement or "").strip())
-    clean_sol = anonymize_text((student_solution or "").strip())
+    """Check an extended part-2 solution against FIPI criteria (with 152-FZ anonymization, foreign-API firewall & anti-cheatsheet guard)."""
+    extra_names = [p for p in str(user_name or "").split() if len(p) >= 3]
+    clean_stmt = anonymize_text((statement or "").strip(), extra_names=extra_names)
+    clean_sol = anonymize_text((student_solution or "").strip(), extra_names=extra_names)
+    _, safe_for_foreign, pii_markers = build_anonymized_math_prompt(
+        message=student_solution or "",
+        task_statement=statement or "",
+        extra_names=extra_names,
+        has_image_or_document=has_image_or_document,
+    )
     max_pts = max(1, min(4, int(max_points or 2)))
 
     if is_cheatsheet_request(clean_sol) or is_cheatsheet_request(clean_stmt):
@@ -523,20 +626,30 @@ def check_part2_solution(
     raw_reply: str | None = None
     provider = "offline-format-only"
 
-    # Primary LLM
-    raw_reply = _call_openai_compat(
-        settings.LLM_BASE_URL,
-        settings.LLM_API_KEY,
-        settings.LLM_MODEL,
-        sys_prompt,
-        user_prompt,
-    )
-    if raw_reply:
-        provider = f"primary:{settings.LLM_MODEL}"
-    else:
-        # Fallback LLM
+    primary_url = settings.LLM_BASE_URL
+    fallback_url = settings.LLM_FALLBACK_BASE_URL
+    primary_allowed = bool(primary_url and (safe_for_foreign or not is_foreign_llm_url(primary_url)))
+    fallback_allowed = bool(fallback_url and (safe_for_foreign or not is_foreign_llm_url(fallback_url)))
+
+    if not primary_allowed and is_foreign_llm_url(primary_url):
+        logger.info("Part2 check skipped foreign primary LLM due to PII/photo firewall markers=%s", pii_markers)
+
+    # Primary LLM (only when allowed by data-residency firewall)
+    if primary_allowed:
         raw_reply = _call_openai_compat(
-            settings.LLM_FALLBACK_BASE_URL,
+            primary_url,
+            settings.LLM_API_KEY,
+            settings.LLM_MODEL,
+            sys_prompt,
+            user_prompt,
+        )
+        if raw_reply:
+            provider = f"primary:{settings.LLM_MODEL}"
+
+    # Fallback LLM (Russian contour preferred when photos/PII detected)
+    if not raw_reply and fallback_allowed:
+        raw_reply = _call_openai_compat(
+            fallback_url,
             settings.LLM_FALLBACK_API_KEY,
             settings.LLM_FALLBACK_MODEL,
             sys_prompt,
@@ -613,6 +726,7 @@ def extract_text_from_image_b64(image_b64: str) -> tuple[str | None, str]:
     headers = {
         "Authorization": f"Api-Key {api_key}",
         "x-folder-id": folder_id,
+        "x-data-logging-enabled": "false",
         "Content-Type": "application/json",
     }
     for model_name in ("handwritten", "page"):

@@ -72,6 +72,11 @@ def _serialize_user(user: User) -> dict[str, Any]:
         "exam_date": user.exam_date.isoformat() if user.exam_date else None,
         "consent_pdn": user.consent_pdn,
         "consent_parent": user.consent_parent,
+        "age_category": getattr(user, "age_category", "adult_18_plus") or "adult_18_plus",
+        "offer_accepted": bool(getattr(user, "offer_accepted", False)),
+        "offer_version": getattr(user, "offer_version", None),
+        "consent_marketing": bool(getattr(user, "consent_marketing", False)),
+        "consent_recorded_at": user.consent_recorded_at.isoformat() if getattr(user, "consent_recorded_at", None) else None,
         "referral_code": user.referral_code,
         "invite_code": user.invite_code,
         "bonus_points": user.bonus_points,
@@ -112,6 +117,9 @@ def _serialize_subscription(sub: Subscription | None) -> dict[str, Any] | None:
         "part2_used": sub.part2_used,
         "voice_minutes_limit": sub.voice_minutes_limit,
         "voice_minutes_used": sub.voice_minutes_used,
+        "tariff_version": getattr(sub, "tariff_version", "2026-03") or "2026-03",
+        "terms_version": getattr(sub, "terms_version", "draft-2026-03") or "draft-2026-03",
+        "terms_snapshot": getattr(sub, "terms_snapshot", None),
     }
 
 
@@ -163,6 +171,9 @@ def _serialize_order(order: Order) -> dict[str, Any]:
         "receipt_demo": order.receipt_demo,
         "payment_method_revoked": bool(getattr(order, "payment_method_revoked", False)),
         "refund_status": getattr(order, "refund_status", None),
+        "tariff_version": getattr(order, "tariff_version", "2026-03") or "2026-03",
+        "terms_version": getattr(order, "terms_version", "draft-2026-03") or "draft-2026-03",
+        "terms_snapshot": getattr(order, "terms_snapshot", None),
         "created_at": order.created_at.isoformat(),
         "paid_at": order.paid_at.isoformat() if order.paid_at else None,
     }

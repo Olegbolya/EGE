@@ -22,8 +22,17 @@ _PBKDF2_ITERATIONS = 120_000
 _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+7|8|7)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}(?!\d)")
 _TELEGRAM_RE = re.compile(r"(?<!\w)@[a-zA-Z][a-zA-Z0-9_]{4,31}")
-_NAME_INTRO_RE = re.compile(r"(?i)(меня\s+зовут)\s+[А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+)?")
-_SCHOOL_RE = re.compile(r"(?i)\b(?:школ[аыеу]|гимнази[яию]|лице[йяю]|сош|мбоу)\s*(?:№\s*)?\d+")
+_NAME_INTRO_RE = re.compile(r"(?i)(меня\s+зовут|я\s+ученик|я\s+ученица|фио\s*[:\-]?|имя\s*[:\-]?|фамилия\s*[:\-]?)\s+[А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){0,2}")
+_FIO_PATRONYMIC_RE = re.compile(
+    r"\b[А-ЯЁ][а-яё]{1,24}\s+[А-ЯЁ][а-яё]{1,24}\s+[А-ЯЁ][а-яё]{2,24}(?:ович|евич|ич|овна|евна|ична|ыч)\b"
+)
+_SCHOOL_RE = re.compile(r"(?i)\b(?:школ[аыеу]|гимнази[яию]|лице[йяю]|сош|мбоу|маоу)\s*(?:№\s*)?\d+")
+_DOB_RE = re.compile(r"\b(?:0?[1-9]|[12]\d|3[01])[./](?:0?[1-9]|1[0-2])[./](?:19|20)\d{2}\b")
+_PASSPORT_RE = re.compile(r"(?<!\d)\d{2}\s?\d{2}\s+\d{6}(?!\d)")
+_SNILS_RE = re.compile(r"(?<!\d)\d{3}-\d{3}-\d{3}[\s\-]\d{2}(?!\d)")
+_INN_RE = re.compile(r"(?i)(?:инн\s*[:#№]?\s*)\d{10,12}")
+_ACCOUNT_CODE_RE = re.compile(r"\b(?:BS|INV|ORD)-[A-Z0-9]{4,16}\b")
+_URL_RE = re.compile(r"https?://[^\s<>()]+", re.IGNORECASE)
 
 
 def hash_password(password: str) -> str:
@@ -129,15 +138,58 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-def anonymize_text(text: str) -> str:
-    """Strip personal data (emails, phone numbers, social handles) before sending to external LLMs."""
+def detect_personal_data_markers(text: str, extra_names: list[str] | None = None) -> list[str]:
+    """Detect presence of student PII, account IDs, or document markers prior to foreign API routing."""
+    if not text:
+        return []
+    found: list[str] = []
+    checks = (
+        ("email", _EMAIL_RE),
+        ("phone", _PHONE_RE),
+        ("handle", _TELEGRAM_RE),
+        ("name_intro", _NAME_INTRO_RE),
+        ("fio", _FIO_PATRONYMIC_RE),
+        ("school", _SCHOOL_RE),
+        ("dob", _DOB_RE),
+        ("passport", _PASSPORT_RE),
+        ("snils", _SNILS_RE),
+        ("inn", _INN_RE),
+        ("account_code", _ACCOUNT_CODE_RE),
+        ("url", _URL_RE),
+    )
+    for label, pattern in checks:
+        if pattern.search(text):
+            found.append(label)
+    if re.search(r"(?i)\b(?:паспорт|снилс|инн|полис|аттестат|справк[аиу]|адрес\s+проживан|распознано\s+с\s+фото|фото\s+документа|документ\s+ученика|профиль\s+ученика)\b", text):
+        found.append("document_or_profile")
+    for name in (extra_names or []):
+        tok = str(name or "").strip()
+        if len(tok) >= 3 and re.search(rf"(?i)\b{re.escape(tok)}\b", text):
+            found.append("user_name")
+            break
+    return found
+
+
+def anonymize_text(text: str, extra_names: list[str] | None = None) -> str:
+    """Strip personal data (emails, phone numbers, FIO, DOB, IDs, schools, URLs) before external LLM calls."""
     if not text:
         return ""
     cleaned = _EMAIL_RE.sub("[email]", text)
     cleaned = _PHONE_RE.sub("[phone]", cleaned)
     cleaned = _TELEGRAM_RE.sub("[handle]", cleaned)
+    cleaned = _URL_RE.sub("[url]", cleaned)
+    cleaned = _SNILS_RE.sub("[snils]", cleaned)
+    cleaned = _PASSPORT_RE.sub("[passport]", cleaned)
+    cleaned = _INN_RE.sub("[inn]", cleaned)
+    cleaned = _ACCOUNT_CODE_RE.sub("[account_id]", cleaned)
+    cleaned = _DOB_RE.sub("[dob]", cleaned)
+    cleaned = _FIO_PATRONYMIC_RE.sub("[fio]", cleaned)
     cleaned = _NAME_INTRO_RE.sub(r"\1 [name]", cleaned)
     cleaned = _SCHOOL_RE.sub("[school]", cleaned)
+    for name in (extra_names or []):
+        tok = str(name or "").strip()
+        if len(tok) >= 3:
+            cleaned = re.sub(rf"(?i)\b{re.escape(tok)}\b", "[name]", cleaned)
     return cleaned
 
 

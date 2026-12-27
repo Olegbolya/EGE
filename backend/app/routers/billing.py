@@ -276,6 +276,11 @@ def create_order(
         if not link and user.role != "admin":
             raise HTTPException(status_code=403, detail="Можно оплатить только свой аккаунт или привязанного ребёнка.")
         beneficiary_id = payload.beneficiary_id
+    elif user.role == "student" and getattr(user, "age_category", "adult_18_plus") == "under_14":
+        raise HTTPException(
+            status_code=403,
+            detail="Для учеников младше 14 лет заказчиком и плательщиком должен выступать родитель / законный представитель через родительский кабинет.",
+        )
 
     base_price = tariff["price_rub"]
     discount_rub = 0
@@ -296,6 +301,22 @@ def create_order(
     bonus_used = min(requested_bonus, max_bonus, user.bonus_points or 0, max(0, base_price - discount_rub))
     final_price = max(1, base_price - discount_rub - bonus_used)
 
+    terms_snapshot = {
+        "tariff_version": "2026-03",
+        "terms_version": "draft-2026-03",
+        "tariff_code": tariff["code"],
+        "tariff_title": tariff["title"],
+        "base_price_rub": base_price,
+        "duration_days": tariff.get("duration_days", 0),
+        "messages_limit": tariff.get("messages_limit", 0),
+        "part2_limit": tariff.get("part2_limit", 0),
+        "voice_minutes_limit": tariff.get("voice_minutes_limit", 0),
+        "auto_renew_default": not tariff["is_booster"],
+        "refund_policy": "russian_law_no_20pct_cap",
+        "refund_note": "Без ограничения 20%: возврат рассматривается по ст. 32 ЗоЗПП РФ / ст. 782 ГК РФ через электронное обращение в ЛК.",
+        "frozen_at": utcnow().isoformat(),
+    }
+
     order = Order(
         order_number=f"ORD-{secrets.randbelow(900000) + 100000}",
         buyer_id=user.id,
@@ -311,6 +332,9 @@ def create_order(
         status="pending",
         auto_renew=not tariff["is_booster"],
         idempotency_key=idem_key,
+        tariff_version="2026-03",
+        terms_version="draft-2026-03",
+        terms_snapshot=terms_snapshot,
     )
     db.add(order)
     db.commit()
@@ -364,6 +388,9 @@ def confirm_order_demo(
                 messages_limit=15,
                 part2_limit=tariff["part2_limit"],
                 voice_minutes_limit=tariff["voice_minutes_limit"],
+                tariff_version=order.tariff_version or "2026-03",
+                terms_version=order.terms_version or "draft-2026-03",
+                terms_snapshot=order.terms_snapshot,
             )
             db.add(sub)
             db.flush()
@@ -382,6 +409,9 @@ def confirm_order_demo(
             messages_limit=tariff["messages_limit"],
             part2_limit=tariff["part2_limit"],
             voice_minutes_limit=tariff["voice_minutes_limit"],
+            tariff_version=order.tariff_version or "2026-03",
+            terms_version=order.terms_version or "draft-2026-03",
+            terms_snapshot=order.terms_snapshot,
         )
         db.add(sub)
         db.flush()
