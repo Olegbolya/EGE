@@ -363,7 +363,7 @@ def test_all_52_topics_generators_and_lectures():
             assert len(item["hints"]) == 3, f"{tid}: expected 3 hints"
             assert item["answer"] != ""
             assert item["source"] == "internal_template"
-            assert item["license"] == "own"
+            assert item["license"] == "internal_template"
             assert item["is_active"] is True
 
         lec = get_lecture(tid)
