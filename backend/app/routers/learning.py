@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.config import settings
+from app.quick_lessons import preview as quick_preview
+from app.generators_kim44 import geometry_review
 from app.content_governance import (
     apply_task_publishable_sql_filter,
     compute_norm_hash,
@@ -31,6 +33,7 @@ from app.helpers import (
     _create_notification,
     _ensure_smart_notifications,
     _ensure_test_tasks,
+    effective_answer_type,
     evaluate_task_answer,
     evaluate_typed_answer,
     _get_active_subscription,
@@ -240,6 +243,13 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
     }
 
 
+def _practice_solution(task: Task) -> str:
+    # Do not rewrite stored versions, commercial materials or historical results.
+    if settings.PUBLICATION_MODE == "development" and task.topic_id == "oge-math-10":
+        return geometry_review(task.statement_md, task.answer) or task.solution_md
+    return task.solution_md
+
+
 def _has_topic_tariff_access(db: Session, user: User | None, topic: Topic) -> bool:
     """Tariff/commercial gate ONLY (zero prerequisite or sequence locks!)."""
     if topic.is_free_trial:
@@ -415,6 +425,9 @@ def get_topic_detail(
                         continue
             safe_segs.append(seg)
         safe_lec = {**raw_lec, "segments": safe_segs}
+        quick = quick_preview(topic_id, safe_segs, settings.PUBLICATION_MODE)
+        if quick:
+            safe_lec["quick"] = quick
 
     return {
         "topic": {
@@ -636,7 +649,7 @@ def submit_attempt(
     return {
         "correct": is_correct,
         "expected_answer": task.answer,
-        "solution_md": task.solution_md,
+        "solution_md": _practice_solution(task),
         "mascot_comment": comment,
         "format_hint": eval_res.get("format_hint"),
         "bonus_awarded": bonus_awarded,
@@ -732,7 +745,7 @@ def get_topic_test(
                 "difficulty": t.difficulty,
                 "statement_md": t.statement_md,
                 "answer": t.answer,
-                "answer_type": t.answer_type or infer_answer_type(t.statement_md, t.answer),
+                "answer_type": effective_answer_type(t),
                 "answer_spec": t.answer_spec,
                 "solution_md": t.solution_md,
                 "family_id": t.family_id or compute_structural_family_id(t.topic_id, t.statement_md),
@@ -899,7 +912,7 @@ def submit_topic_test(
                     "statement_md": task.statement_md,
                     "user_answer": raw_ans.strip(),
                     "expected_answer": task.answer,
-                    "answer_type": task.answer_type,
+                    "answer_type": effective_answer_type(task),
                     "correct": ok,
                     "solution_md": task.solution_md,
                     "graded_by_snapshot": False,
@@ -940,7 +953,7 @@ def submit_topic_test(
                 "statement_md": task.statement_md,
                 "user_answer": ans.answer.strip(),
                 "expected_answer": task.answer,
-                "answer_type": task.answer_type,
+                "answer_type": effective_answer_type(task),
                 "correct": ok,
                 "solution_md": task.solution_md,
             })

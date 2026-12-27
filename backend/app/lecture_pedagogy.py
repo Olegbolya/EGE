@@ -88,6 +88,11 @@ def apply_lecture_pedagogy(lectures: dict[str, dict[str, Any]]) -> None:
                 else:
                     chk["transfer"] = dict(ed["transfer"])
 
+                for question in (chk, chk.get("transfer")):
+                    if isinstance(question, dict) and question.get("answer_type") == "integer":
+                        if infer_answer_type(question.get("q"), str(question.get("answer"))) == "digit_string":
+                            question["answer_type"] = "digit_string"
+
             # Recompute canonical segment content hash
             seg["content_hash"] = compute_segment_hash(seg)
 

@@ -244,7 +244,8 @@ export function checkTypedAnswer(userAns, expectedAns, answerType = null) {
     const eRaw = eRawRaw.replace(/[−–—]/g, '-');
     if (atype === 'digit_string' || /^0\d+$/.test(eRaw)) {
       if (uRaw === eRaw) return { ok: true, formatHint: null };
-      lastHint = 'Сохрани ведущие нули и точную длину кода.';
+      lastHint = /^\d+$/.test(uRaw) && uRaw.length === eRaw.length
+        ? null : 'Введи последовательность цифр без пробелов. Сохрани ведущие нули.';
       continue;
     }
     if (atype === 'ordered_tuple' || (eRaw.startsWith('(') && eRaw.endsWith(')') && eRaw.includes(';'))) {
@@ -259,7 +260,7 @@ export function checkTypedAnswer(userAns, expectedAns, answerType = null) {
     }
     if (atype === 'boolean' || /^(true|false)$/i.test(eRaw)) {
       if (uRaw.toLowerCase() === eRaw.toLowerCase()) return { ok: true, formatHint: null };
-      lastHint = 'Введите True или False.';
+      lastHint = /^(true|false)$/i.test(uRaw) ? null : 'Введите True или False.';
       continue;
     }
     if (atype === 'integer') {
@@ -272,7 +273,7 @@ export function checkTypedAnswer(userAns, expectedAns, answerType = null) {
     if (atype === 'exact_fraction' || atype === 'fraction' || atype === 'decimal') {
       const ufr = _parseExactFrac(uRaw);
       const efr = _parseExactFrac(eRaw);
-      if (!ufr) { lastHint = atype === 'exact_fraction' ? 'Ожидается точная дробь (например, 1/3).' : 'Ожидается число.'; continue; }
+      if (!ufr) { lastHint = atype === 'exact_fraction' ? 'Введи точную дробь в виде числитель/знаменатель.' : 'Ожидается число.'; continue; }
       if (efr && ufr.n === efr.n && ufr.d === efr.d) return { ok: true, formatHint: null };
       continue;
     }

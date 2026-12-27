@@ -414,8 +414,16 @@ def evaluate_typed_answer(
     return last_res
 
 
+def effective_answer_type(task: Task) -> str:
+    """Resolve legacy numeric keys only for tasks asking for a sequence of digits."""
+    if task.answer_type not in (None, "", "integer"):
+        return task.answer_type
+    inferred = infer_answer_type(task.statement_md, task.answer)
+    return inferred if not task.answer_type or inferred == "digit_string" else task.answer_type
+
+
 def evaluate_task_answer(user_answer: str, task: Task) -> dict[str, Any]:
-    atype = task.answer_type or infer_answer_type(task.statement_md, task.answer)
+    atype = effective_answer_type(task)
     return evaluate_typed_answer(user_answer, task.answer, answer_type=atype, answer_spec=task.answer_spec)
 
 
@@ -770,7 +778,7 @@ def _ensure_test_tasks(
 
 
 def _serialize_task_public(task: Task) -> dict[str, Any]:
-    atype = task.answer_type or infer_answer_type(task.statement_md, task.answer)
+    atype = effective_answer_type(task)
     orig = task.origin or "legacy_unknown"
     return {
         "id": task.id,

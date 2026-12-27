@@ -41,6 +41,7 @@ from app.helpers import (
     _touch_streak,
     _unique_code,
     _unlock_achievement,
+    effective_answer_type,
     evaluate_task_answer,
 )
 from app.lectures import get_lecture
@@ -284,7 +285,7 @@ def start_mock_exam(
                 "topic_title": topic_map[t.topic_id].title if t.topic_id in topic_map else t.topic_id,
                 "kim_number": t.kim_number,
                 "difficulty": t.difficulty,
-                "answer_type": t.answer_type,
+                "answer_type": effective_answer_type(t),
                 "content_version_id": t.content_version_id,
                 "statement_md": t.statement_md,
             }

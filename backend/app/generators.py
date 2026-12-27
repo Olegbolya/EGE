@@ -808,7 +808,9 @@ def generate_batch_for_topic(
     attempt_counter = 0
     for diff, needed in counts.items():
         produced = 0
-        while produced < needed and attempt_counter < needed * 30:
+        # Preserve published seeds, but give each level its own retry budget.
+        stop_at = attempt_counter + needed * 30
+        while produced < needed and attempt_counter < stop_at:
             attempt_counter += 1
             seed = None if seed_prefix is None else (seed_prefix * 1000 + diff * 100 + attempt_counter)
             item = generate_task(topic_id, diff, seed=seed, exclude_family_ids=exclude_family_ids)

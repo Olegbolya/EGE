@@ -360,6 +360,11 @@ def infer_answer_type(statement_md: str | None, answer: str | None) -> str:
         return infer_answer_type(statement_md, first_alt)
     if not ans:
         return "text"
+    if re.fullmatch(r"\d+", ans) and any(marker in stmt for marker in (
+        "последовательность цифр без пробелов", "номера верных утверждений без пробелов",
+        "введите цифры подряд", "ответ запишите строкой из 5 цифр",
+    )):
+        return "digit_string"
     if re.fullmatch(r"0\d+", ans):
         return "digit_string"
     if ans.lower() in ("true", "false"):

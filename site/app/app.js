@@ -1740,6 +1740,7 @@ async function playSegment(idx, resumeSec = 0) {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   } catch { /* ignore */ }
 
+  state.quickOpen = false;
   state.activeSegmentIdx = clamped;
   _saveLecturePos(state.activeTopic.id, clamped, segs.length);
   state.lectureFinished = false;
@@ -2507,9 +2508,12 @@ async function openTopicLecture(topicId) {
     const baseTopic = data.topic || data;
     state.activeTopic = Object.assign({}, baseTopic, {
       id: baseTopic.id || baseTopic.topic_id || topicId,
+      quick: data.lecture?.quick,
       segments: data.lecture?.segments || baseTopic.segments || [],
       practice_tasks: data.practice_tasks || []
     });
+    state.quickOpen = false;
+    state.quickResult = null;
     state.activeSegmentIdx = 0;
     const savedPos = _getSavedLecturePos(state.activeTopic.id);
     const totalSegs = (state.activeTopic.segments || []).length;
@@ -3603,6 +3607,10 @@ function renderLectureVisualBoard(seg, topic, stepIdx) {
     </div>`;
 }
 
+function checkBeforeAttempt(seg) {
+  return seg?.check && !(state.segCheckAttempts[seg.id] > 0) && seg.segment_role !== 'worked_example';
+}
+
 function renderLecturePlayerView() {
   const topic = state.activeTopic;
   const inf = isInf(topic.subject);
@@ -3657,6 +3665,12 @@ function renderLecturePlayerView() {
           ? '↻ Лекция завершена'
           : '▶ Пауза';
   const trCues = _buildSubtitleCues(speechText, seg?.subtitle_cues);
+  const exampleIdx = segs.findIndex(s => !s.withdrawn && s.segment_role === 'worked_example');
+  const firstIdx = segs.findIndex(s => !s.withdrawn);
+  const quick = topic.quick;
+  const showLab = inf
+    ? ['inf-1','inf-2','inf-3','inf-5','inf-7','inf-8','inf-9','inf-11','inf-12','inf-13','inf-14','oge-inf-11'].includes(topic.id)
+    : widgetKind !== 'quad' || ['math-1','oge-math-2','math-14'].includes(topic.id);
 
   return `
   <div class="player-shell cinema-shell">
@@ -3669,14 +3683,29 @@ function renderLecturePlayerView() {
       </div>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" aria-label="Формат изучения темы">
-      <button type="button" class="btn btn-soft btn-sm" data-select-seg="0">Изучить подробно</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-select-seg="${Math.min(1, Math.max(0, segs.length - 1))}">Краткое объяснение</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-select-seg="${Math.min(segs.length - 1, Math.max(0, Math.floor(segs.length / 2)))}">Посмотреть примеры</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-lec-scroll-practice>Сразу к практике</button>
+      ${firstIdx >= 0 ? `<button type="button" class="btn btn-soft btn-sm" data-seg-idx="${firstIdx}">Изучить подробно</button>` : ''}
+      ${quick ? `<button type="button" class="btn btn-ghost btn-sm" data-quick-toggle aria-expanded="${!!state.quickOpen}">${state.quickOpen ? 'Свернуть объяснение' : 'Краткое объяснение'}</button>` : ''}
+      ${exampleIdx >= 0 ? `<button type="button" class="btn btn-ghost btn-sm" data-seg-idx="${exampleIdx}">Посмотреть примеры</button>` : ''}
+      ${topic.practice_tasks?.length ? '<button type="button" class="btn btn-ghost btn-sm" data-lec-scroll-practice>Сразу к практике</button>' : ''}
       <button type="button" class="btn btn-ghost btn-sm" data-start-practice-test="${esc(topic.id)}">Проверить свои знания</button>
       <button type="button" class="btn btn-ghost btn-sm" data-open-qa>Задать вопрос ИИ</button>
     </div>
 
+    ${quick && state.quickOpen ? `
+      <section id="quick-lesson" class="card" style="margin-bottom:16px;line-height:1.55">
+        <h3 class="card-title">Главная идея</h3>
+        <p style="margin:8px 0 12px">${esc(quick.idea)}</p>
+        <div class="hint-box"><b>Разберём пример</b><p>${esc(quick.example)}</p></div>
+        <h4 style="margin:14px 0 4px">Теперь попробуй сам</h4>
+        <p>${esc(quick.question)}</p>
+        <form id="quick-check" class="qa-input-row" style="margin:10px 0;flex-wrap:wrap">
+          <input required name="ans" aria-label="Ответ на разминку" autocomplete="off" placeholder="${quick.answer.includes('/') ? 'Дробь a/b' : 'Целое число'}" value="${esc(state.quickResult?.input || '')}">
+          <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
+        </form>
+        <div role="status">${state.quickResult ? `<div class="attempt-box ${state.quickResult.ok ? 'ok' : 'bad'}">${esc(state.quickResult.msg)}</div>` : ''}</div>
+        <small class="muted">Разминка без оценки. Результат не влияет на прогресс.</small>
+      </section>
+    ` : ''}
     ${state.lectureResumeIdx !== null && state.lectureResumeIdx > 0 && state.activeSegmentIdx === 0 ? `
       <div class="lec-resume-bar">
         <span>В прошлый раз ты остановился на <b>блоке ${state.lectureResumeIdx + 1}</b> из ${segs.length}.</span>
@@ -3862,7 +3891,7 @@ function renderLecturePlayerView() {
           </div>
         ` : `
           <form id="seg-check-form" class="qa-input-row">
-            <input name="ans" type="text" required placeholder="${check.answer_type === 'ordered_tuple' ? 'Например: 6; 5' : 'Твой ответ'}">
+            <input name="ans" type="text" required placeholder="${check.answer_type === 'ordered_tuple' ? 'Сначала x, затем y через ;' : 'Твой ответ'}">
             <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
           </form>
           ${renderAnswerQuickPad(inf ? 'inf' : 'math')}
@@ -3870,11 +3899,11 @@ function renderLecturePlayerView() {
         ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${fmtMd(state.segCheckResult.msg)}${!state.segCheckResult.ok && (state.segCheckAttempts[seg.id] || 0) >= 2 ? `<div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-seg-replay-step>↩ Вернуться к шагу объяснения</button></div>` : ''}</div>` : ''}
         ${check.transfer?.q && (state.segCheckResult?.ok || (state.segCheckAttempts[seg.id] || 0) >= 3) ? `
           <div class="hint-box" style="margin-top:12px">
-            <b>Закрепление (перенос навыка):</b>
+            <b>Попробуй на другой задаче</b>
             <p class="small" style="margin:6px 0">${fmtMd(check.transfer.q)}</p>
             <form id="seg-transfer-form" class="qa-input-row">
-              <input name="ans" type="text" required placeholder="${check.transfer.answer_type === 'ordered_tuple' ? 'Например: 7; 4' : 'Ответ на задачу закрепления'}">
-              <button type="submit" class="btn btn-teal btn-sm">Проверить перенос</button>
+              <input name="ans" type="text" required placeholder="${check.transfer.answer_type === 'ordered_tuple' ? 'x и y через ;' : 'Ответ на задачу закрепления'}">
+              <button type="submit" class="btn btn-teal btn-sm">Проверить ответ</button>
             </form>
             ${state.segTransferResult?.[seg.id] ? `<div class="attempt-box ${state.segTransferResult[seg.id].ok ? 'ok' : 'bad'}" style="margin-top:8px">${fmtMd(state.segTransferResult[seg.id].msg)}</div>` : ''}
           </div>
@@ -4033,7 +4062,7 @@ function renderLecturePlayerView() {
       </section>
     ` : ''}
 
-    <!-- Interactive Widget: topic-aware Math SVG widget OR CS Python 3.12 Sandbox -->
+    ${showLab ? `
     <section class="widget-box">
       <div class="card-head">
         <h3 class="card-title">${
@@ -4264,6 +4293,7 @@ function renderLecturePlayerView() {
         </div>
       `}
     </section>
+    ` : ''}
 
     ${(() => {
       const pTasks = topic.practice_tasks || [];
@@ -4273,7 +4303,7 @@ function renderLecturePlayerView() {
       <section class="card lec-practice-box">
         <div class="card-head">
           <div>
-            <h3 class="card-title">✍️ Закрепи тему прямо здесь (3 задачи)</h3>
+            <h3 class="card-title">✍️ Закрепи тему · заданий в подборке ${pTasks.length}</h3>
             <span class="xs muted">Решай задачи без перехода в общий банк — с подсказками и проверкой формул</span>
           </div>
           <span class="chip ${solvedCnt === pTasks.length ? 'chip-lime' : 'chip-blue'}">Решено ${solvedCnt}/${pTasks.length}</span>
@@ -7620,6 +7650,16 @@ document.addEventListener('click', async (e) => {
     render();
     return;
   }
+  if (target.closest('[data-quick-toggle]') && state.activeTopic?.quick) {
+    state.quickOpen = !state.quickOpen;
+    if (state.quickOpen) {
+      if (state.lectureLoadingAudio) stopSpeech();
+      else pauseLecture();
+    }
+    render();
+    document.querySelector('#quick-lesson')?.scrollIntoView({block:'nearest'});
+    return;
+  }
   const segBtn = target.closest('[data-seg-idx]');
   if (segBtn && !segBtn.disabled) {
     const newIdx = Number(segBtn.getAttribute('data-seg-idx')) || 0;
@@ -7786,9 +7826,10 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  const segSig = target.closest('[data-seg-signal]');
+  const segSig = target.closest('[data-seg-signal], [data-qa-steps]');
   if (segSig && state.activeTopic) {
-    const sig = segSig.getAttribute('data-seg-signal');
+    const sig = segSig.getAttribute('data-seg-signal') || 'steps';
+    if (state.lectureLoadingAudio) stopSpeech(); else pauseLecture();
     const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
     const altSimpler = seg?.alt?.simpler || seg?.alt_simpler || 'Разбей задачу на маленькие шаги и проверь знак на каждом.';
     const altExample = seg?.alt?.example || seg?.alt_example || 'Подставь простой числовой пример и проследи каждое действие.';
@@ -7806,7 +7847,7 @@ document.addEventListener('click', async (e) => {
         ? seg.intermediate_steps.map((s, idx) => `${idx + 1}. ${s}`).join('\n')
         : (seg?.concrete_example || altExample);
       state.qaOpen = true;
-      state.qaAnswer = `Промежуточные шаги:\n${stepsTxt}`;
+      state.qaAnswer = checkBeforeAttempt(seg) ? (seg.check.step_hint || seg.check.hint || altSimpler) : `Промежуточные шаги:\n${stepsTxt}`;
       state.mascotState = 'thinking';
       render();
     } else if (sig === 'example' || sig === 'show_visual') {
@@ -7820,6 +7861,7 @@ document.addEventListener('click', async (e) => {
       state.mascotState = 'happy';
       render();
     }
+    document.querySelector('#qa-drawer .qa-answer')?.scrollIntoView({block:'nearest'});
     return;
   }
   if (target.closest('[data-seg-replay-step]') && state.activeTopic) {
@@ -7886,32 +7928,6 @@ document.addEventListener('click', async (e) => {
     state.mascotState = 'happy';
     render();
     if (!state.lectureMuted && txt) speakQaText(txt);
-    return;
-  }
-  if (target.closest('[data-qa-steps]') && state.activeTopic) {
-    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
-    state.qaLoading = true;
-    state.mascotState = 'thinking';
-    render();
-    try {
-      const res = await api('/api/tutor/chat', {
-        method: 'POST',
-        body: {
-          subject: isInf(state.activeTopic.subject) ? 'inf' : 'math',
-          message: 'Разбери текущий блок лекции по шагам, не выдавая сразу конечный ответ.',
-          lecture_segment_id: seg.id
-        }
-      });
-      state.qaAnswer = res.reply || res.message || res.content || '';
-      state.mascotState = 'happy';
-    } catch (err) {
-      state.qaAnswer = `Не удалось получить ответ: ${err.message}`;
-      state.mascotState = 'strict';
-    } finally {
-      state.qaLoading = false;
-      render();
-      if (!state.lectureMuted && state.qaAnswer && state.mascotState === 'happy') speakQaText(state.qaAnswer);
-    }
     return;
   }
   const truthOpBtn = target.closest('[data-truth-op]');
@@ -8364,7 +8380,10 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (target.closest('[data-lec-scroll-practice]')) {
-    const el = document.querySelector('.practice-list') || document.querySelector('#lecture-note-form');
+    if (state.lectureLoadingAudio) stopSpeech();
+    else pauseLecture();
+    render();
+    const el = document.querySelector('.lec-practice-box');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
@@ -9049,6 +9068,20 @@ document.addEventListener('submit', async (e) => {
     return;
   }
 
+  if (form.id === 'quick-check') {
+    e.preventDefault();
+    const quick = state.activeTopic?.quick;
+    if (!quick) return;
+    const input = String(new FormData(form).get('ans') || '').trim();
+    const result = checkTypedAnswer(input, quick.answer, quick.answer.includes('/') ? 'exact_fraction' : 'integer');
+    const attempts = (state.quickResult?.attempts || 0) + (result.formatHint ? 0 : 1);
+    const msg = result.ok ? 'Верно! ' + quick.solution
+      : result.formatHint || (attempts < 2 ? 'Попробуй ещё раз. ' + quick.hint : 'Разберём решение. ' + quick.solution);
+    state.quickResult = { input, attempts, ok:result.ok, msg };
+    render();
+    document.querySelector('#quick-check input')?.select();
+    return;
+  }
   if (form.id === 'seg-check-form') {
     e.preventDefault();
     const ans = String(new FormData(form).get('ans') || '').trim();
@@ -9064,6 +9097,7 @@ document.addEventListener('submit', async (e) => {
     const mistakeText = [chk.typical_mistake, chk.mistake_reason].filter(Boolean).join(' ') || chk.mistake_guide || chk.hint || '';
     const msg = ok
       ? `✅ Верно! ${chk.explanation || chk.hint || ''}`
+      : att >= 3 && chk.explanation ? 'Разбор решения. ' + chk.explanation
       : tailored
         ? `Пока неверно. ${tailored}`
         : att === 1
@@ -9086,13 +9120,14 @@ document.addEventListener('submit', async (e) => {
     if (!tr) return;
     const evalRes = checkTypedAnswer(ans, tr.answer ?? '', tr.answer_type);
     const ok = Boolean(evalRes?.ok);
+    const attempts = (state.segTransferResult?.[seg.id]?.attempts || 0) + (evalRes.formatHint ? 0 : 1);
     state.segTransferResult = {
       ...(state.segTransferResult || {}),
       [seg.id]: {
-        ok,
+        ok, attempts,
         msg: ok
-          ? `✅ Отлично, перенос усвоен! ${tr.explanation || ''}`
-          : `Пока неверно.${evalRes?.formatHint ? ' ' + evalRes.formatHint : ''} 💡 ${tr.step_hint || tr.explanation || ''}`
+          ? `✅ Верно! ${tr.explanation || ''}`
+          : evalRes.formatHint || (attempts >= 2 ? 'Разберём решение. ' + tr.explanation : 'Подсказка. ' + tr.step_hint)
       }
     };
     state.mascotState = ok ? 'happy' : 'thinking';
