@@ -6,7 +6,19 @@ set -euo pipefail
 #   ./scripts/backup_db.sh backup
 #   ./scripts/backup_db.sh restore /opt/ege/backups/ege_2026-12-20_03-00.sql.gz
 
-CONTAINER="${DB_CONTAINER:-ege_db}"
+CONTAINER="${DB_CONTAINER:-}"
+if [[ -z "$CONTAINER" ]]; then
+  if command -v docker >/dev/null 2>&1; then
+    if docker inspect ege-db-1 >/dev/null 2>&1; then
+      CONTAINER="ege-db-1"
+    elif docker inspect ege_db >/dev/null 2>&1; then
+      CONTAINER="ege_db"
+    else
+      CONTAINER="$(docker compose ps -q db 2>/dev/null || true)"
+    fi
+  fi
+fi
+CONTAINER="${CONTAINER:-ege-db-1}"
 DB_USER="${POSTGRES_USER:-ege}"
 DB_NAME="${POSTGRES_DB:-ege}"
 BACKUP_DIR="${BACKUP_DIR:-/opt/ege/backups}"

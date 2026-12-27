@@ -20,6 +20,7 @@ from app.content_governance import (
     compute_raw_hash,
     get_allowed_kim_numbers_for_topic,
     infer_answer_type,
+    is_valid_agreement_ref,
     is_version_publishable,
     log_audit_event,
     map_legacy_origin,
@@ -206,7 +207,7 @@ def admin_generate_tasks(
             new_t = Task(**item)
             db.add(new_t)
             db.flush()
-            register_task_governance(db, new_t, actor_id=_admin.id, approved_internal=True)
+            register_task_governance(db, new_t, actor_id=_admin.id)
             created.append(_serialize_task_admin(new_t))
     db.commit()
     return {"created_count": len(created), "tasks": created}
@@ -263,7 +264,7 @@ def admin_create_task(
     )
     db.add(new_t)
     db.flush()
-    register_task_governance(db, new_t, actor_id=_admin.id, approved_internal=False)
+    register_task_governance(db, new_t, actor_id=_admin.id)
     log_audit_event(
         db,
         actor_id=_admin.id,
@@ -341,10 +342,13 @@ def admin_review_task(
     if not task:
         raise HTTPException(status_code=404, detail="Задача не найдена.")
     if not task.content_version_id:
-        register_task_governance(db, task, actor_id=_admin.id, approved_internal=False)
-    old = task.review_status
+        register_task_governance(db, task, actor_id=_admin.id)
+    old = f"subj={task.subject_review_status},ed={task.editorial_review_status},aud={task.audio_review_status}"
+    task.subject_review_status = payload.subject_status
+    task.editorial_review_status = payload.editorial_status
+    task.audio_review_status = payload.audio_status
     task.review_status = payload.subject_status
-    if payload.subject_status != "reviewed":
+    if payload.subject_status != "reviewed" or payload.editorial_status != "reviewed":
         task.is_active = False
         if task.publish_status == "live":
             task.publish_status = "blocked"
@@ -363,7 +367,7 @@ def admin_review_task(
         object_type="task_review",
         object_id=task.id,
         old_status=old,
-        new_status=payload.subject_status,
+        new_status=f"subj={payload.subject_status},ed={payload.editorial_status},aud={payload.audio_status}",
         reason=payload.comment,
     )
     db.commit()
@@ -382,7 +386,18 @@ def admin_rights_task(
     if not task:
         raise HTTPException(status_code=404, detail="Задача не найдена.")
     if not task.content_version_id:
-        register_task_governance(db, task, actor_id=_admin.id, approved_internal=False)
+        register_task_governance(db, task, actor_id=_admin.id)
+
+    if payload.rights_status in ("approved", "limited"):
+        if not is_valid_agreement_ref(payload.agreement_ref):
+            raise HTTPException(
+                status_code=400,
+                detail="Для статуса approved/limited требуется действительное основание/номер договора (agreement_ref). Заглушка INTERNAL-TEMPLATE-2026 запрещена.",
+            )
+        if str(payload.territory or "unknown").strip().lower() == "unknown":
+            raise HTTPException(status_code=400, detail="Для approved/limited необходимо указать территорию (например, RU).")
+        if payload.term_type == "unknown":
+            raise HTTPException(status_code=400, detail="Для approved/limited необходимо указать срок действия прав (perpetual или fixed).")
 
     valid_until_dt: datetime | None = None
     if payload.valid_until:
@@ -392,6 +407,15 @@ def admin_rights_task(
             raise HTTPException(status_code=400, detail="Некорректный формат даты valid_until (ISO-8601).")
 
     channels = [c for c in payload.allowed_channels if c in VALID_CHANNELS]
+    is_rights_ok = payload.rights_status in ("approved", "limited")
+    req_commercial = (
+        payload.commercial_publish_allowed
+        if payload.commercial_publish_allowed is not None
+        else payload.commercial
+    )
+    eff_commercial = bool(is_rights_ok and req_commercial)
+    eff_external_ai = bool(is_rights_ok and payload.external_ai_allowed and ("external_ai" in channels))
+
     old = task.rights_status
     task.rights_status = payload.rights_status
     task.territory = payload.territory
@@ -400,6 +424,8 @@ def admin_rights_task(
     task.allowed_channels = channels
     task.attribution_text = payload.attribution_text
     task.license = payload.basis_type
+    task.commercial_publish_allowed = eff_commercial
+    task.external_ai_allowed = eff_external_ai
 
     basis = RightsBasis(
         type=payload.basis_type,
@@ -418,17 +444,18 @@ def admin_rights_task(
     )
     db.add(basis)
     db.flush()
+    task.rights_basis_id = basis.id
     for ch in channels:
         db.add(ContentPermission(
             basis_id=basis.id,
             version_id=task.content_version_id,
             channel=ch,
-            commercial=payload.commercial,
-            allowed=payload.rights_status in ("approved", "limited"),
+            commercial=eff_commercial,
+            allowed=is_rights_ok,
             restrictions=None,
         ))
 
-    if payload.rights_status not in ("approved", "limited"):
+    if not is_rights_ok:
         task.is_active = False
         if task.publish_status == "live":
             task.publish_status = "blocked"
@@ -441,7 +468,14 @@ def admin_rights_task(
         old_status=old,
         new_status=payload.rights_status,
         reason=payload.reason,
-        meta={"channels": channels, "territory": payload.territory, "term_type": payload.term_type},
+        meta={
+            "channels": channels,
+            "territory": payload.territory,
+            "term_type": payload.term_type,
+            "commercial_publish_allowed": eff_commercial,
+            "external_ai_allowed": eff_external_ai,
+            "rights_basis_id": basis.id,
+        },
     )
     db.commit()
     db.refresh(task)
@@ -464,11 +498,14 @@ def admin_publish_task(
         if task.content_version_id is None:
             raise HTTPException(status_code=400, detail="У задачи отсутствует зарегистрированная версия контента.")
         ver = db.get(ContentVersion, task.content_version_id)
-        ok, reason = is_version_publishable(db, ver, channel=payload.channel)
+        ok, reason = is_version_publishable(db, ver, channel=payload.channel, commercial=bool(payload.commercial))
         if not ok:
             raise HTTPException(status_code=400, detail=f"Публикация отклонена: {reason}")
         task.is_active = True
         task.publish_status = "live"
+    elif payload.status == "staged":
+        task.is_active = True
+        task.publish_status = "staged"
     else:
         task.is_active = False
         task.publish_status = payload.status

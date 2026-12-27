@@ -239,22 +239,25 @@ class AdminTaskReviewIn(BaseModel):
 
 
 class AdminTaskRightsIn(BaseModel):
-    rights_status: Literal["unknown", "reviewing", "approved", "limited", "rejected", "expired", "revoked"] = "approved"
-    basis_type: str = Field(default="staff", max_length=40)
-    holder: str = Field(default="Команда «без Шпор»", max_length=160)
+    rights_status: Literal["unknown", "reviewing", "approved", "limited", "rejected", "expired", "revoked"] = "unknown"
+    basis_type: str = Field(default="unknown", max_length=40)
+    holder: str = Field(default="unknown", max_length=160)
     agreement_ref: str | None = Field(default=None, max_length=160)
-    territory: str = Field(default="RU", max_length=32)
-    term_type: Literal["perpetual", "fixed", "unknown"] = "perpetual"
+    territory: str = Field(default="unknown", max_length=32)
+    term_type: Literal["perpetual", "fixed", "unknown"] = "unknown"
     valid_until: str | None = None
     allowed_channels: list[str] = Field(default_factory=list)
     attribution_text: str | None = None
-    commercial: bool = True
+    commercial: bool = False
+    commercial_publish_allowed: bool | None = None
+    external_ai_allowed: bool = False
     reason: str | None = None
 
 
 class AdminTaskPublishIn(BaseModel):
     channel: str = "free_practice"
     status: Literal["blocked", "staged", "live"] = "live"
+    commercial: bool = True
     reason: str | None = None
 
 

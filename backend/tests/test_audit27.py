@@ -159,6 +159,7 @@ def test_r02_paid_only_blocks_external_ai_context(client: TestClient, monkeypatc
             "rights_status": "approved",
             "basis_type": "staff",
             "holder": "без Шпор",
+            "agreement_ref": "STAFF-CONTRACT-TEST-001",
             "territory": "RU",
             "term_type": "perpetual",
             "allowed_channels": ["paid_practice"],  # NO external_ai!
@@ -355,7 +356,7 @@ def test_g05_incomplete_test_ungraded_no_div_by_9(client: TestClient):
                 continue
             if live_keep < 5:
                 row.is_active = True
-                row.publish_status = "live"
+                row.publish_status = "staged"
                 live_keep += 1
             else:
                 row.is_active = False

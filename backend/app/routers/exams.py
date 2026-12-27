@@ -213,7 +213,7 @@ def _assemble_mock_exam_tasks(
                 new_task = Task(**new_data)
                 db.add(new_task)
                 db.flush()
-                register_task_governance(db, new_task, approved_internal=True)
+                register_task_governance(db, new_task)
                 chosen.append(new_task)
                 chosen_ids.add(new_task.id)
                 topic_pick_counts[topic.id] += 1

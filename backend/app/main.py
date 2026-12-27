@@ -8,9 +8,10 @@ from sqlalchemy import inspect, select, text
 
 from app.config import settings
 from app.content_governance import (
-    DEFAULT_INTERNAL_CHANNELS,
+    DEFAULT_PREVIEW_CHANNELS,
     compute_norm_hash,
     compute_raw_hash,
+    compute_structural_family_id,
     infer_answer_type,
     map_legacy_origin,
 )
@@ -34,6 +35,12 @@ def _apply_schema_migrations(target_engine) -> None:
             ("origin", "VARCHAR(32) DEFAULT 'legacy_unknown'"),
             ("rights_status", "VARCHAR(24) DEFAULT 'unknown'"),
             ("review_status", "VARCHAR(24) DEFAULT 'draft'"),
+            ("subject_review_status", "VARCHAR(24) DEFAULT 'draft'"),
+            ("editorial_review_status", "VARCHAR(24) DEFAULT 'draft'"),
+            ("audio_review_status", "VARCHAR(24) DEFAULT 'draft'"),
+            ("commercial_publish_allowed", f"BOOLEAN DEFAULT {bool_false}"),
+            ("external_ai_allowed", f"BOOLEAN DEFAULT {bool_false}"),
+            ("rights_basis_id", "INTEGER"),
             ("publish_status", "VARCHAR(24) DEFAULT 'blocked'"),
             ("allowed_channels", f"{json_type} DEFAULT '[]'"),
             ("answer_type", "VARCHAR(32)"),
@@ -62,6 +69,12 @@ def _apply_schema_migrations(target_engine) -> None:
             ("scoring_revision", "VARCHAR(24) DEFAULT 'v2'"),
             ("needs_regrade", f"BOOLEAN DEFAULT {bool_false}"),
         ],
+        "content_versions": [
+            ("declared_dependencies", f"{json_type} DEFAULT '[]'"),
+        ],
+        "assessment_sessions": [
+            ("issued_snapshots", f"{json_type} DEFAULT '[]'"),
+        ],
     }
 
     insp = inspect(target_engine)
@@ -78,7 +91,7 @@ def _apply_schema_migrations(target_engine) -> None:
 
 
 def _backfill_legacy_tasks() -> None:
-    """Backfill hashes and governance defaults on existing tasks without altering history."""
+    """Backfill hashes and honest unverified defaults without ever auto-approving rights or reviews."""
     with SessionLocal() as db:
         rows = list(db.scalars(select(Task).where(Task.raw_hash.is_(None))))
         if not rows:
@@ -89,22 +102,22 @@ def _backfill_legacy_tasks() -> None:
             t.raw_hash = compute_raw_hash(t.statement_md)
             t.norm_hash = compute_norm_hash(t.statement_md)
             t.answer_type = t.answer_type or infer_answer_type(t.statement_md, t.answer)
-            t.family_id = t.family_id or f"{t.topic_id}:d{t.difficulty}"
+            t.family_id = t.family_id or compute_structural_family_id(t.topic_id, t.statement_md)
+            t.origin = map_legacy_origin(raw_src)
+            t.rights_status = "unknown"
+            t.review_status = "draft"
+            t.subject_review_status = "draft"
+            t.editorial_review_status = "draft"
+            t.audio_review_status = "draft"
+            t.commercial_publish_allowed = False
+            t.external_ai_allowed = False
+            t.territory = "unknown"
+            t.term_type = "unknown"
             if raw_src in ("generated", "generator", "internal_template") and t.is_active:
-                t.origin = "internal_template"
-                t.rights_status = "approved"
-                t.review_status = "reviewed"
-                t.publish_status = "live"
-                t.territory = "RU"
-                t.term_type = "perpetual"
-                t.allowed_channels = list(DEFAULT_INTERNAL_CHANNELS)
+                t.publish_status = "staged"
+                t.allowed_channels = list(DEFAULT_PREVIEW_CHANNELS)
             else:
-                t.origin = map_legacy_origin(raw_src)
-                t.rights_status = "unknown"
-                t.review_status = "draft"
                 t.publish_status = "blocked"
-                t.territory = "unknown"
-                t.term_type = "unknown"
                 t.allowed_channels = []
                 t.is_active = False
         db.commit()

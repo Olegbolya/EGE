@@ -136,7 +136,9 @@ const state = {
   qaLoading: false,
   segCheckResult: null,
   segCheckAttempts: {},
+  segTransferResult: {},
   segHintOpen: {},
+  ttsWithdrawnNotice: null,
   // Math widgets
   quad: { a: 1, b: -5, c: 6 },
   trigDeg: 150,
@@ -947,6 +949,16 @@ async function fetchSegmentAudioUrl(text, mascot, signal, lectureSegmentId = nul
     body: JSON.stringify(body),
     signal
   });
+  if (resp.status === 403) {
+    let detail = 'Материал обновляется / отозван на проверку, озвучка остановлена.';
+    try {
+      const errData = await resp.json();
+      if (errData && errData.detail) detail = String(errData.detail);
+    } catch (_) {}
+    const err = new Error(detail);
+    err.code = 'TTS_WITHDRAWN';
+    throw err;
+  }
   if (!resp.ok) return null;
   const blob = await resp.blob();
   const url = URL.createObjectURL(blob);
@@ -1744,10 +1756,22 @@ async function playSegment(idx, resumeSec = 0) {
     url = await fetchSegmentAudioUrl(clean, mascot, ac.signal, seg?.id || null);
   } catch (err) {
     if (err && err.name === 'AbortError') return;
+    if (err && err.code === 'TTS_WITHDRAWN') {
+      speechAbort = null;
+      stopLectureAudio();
+      state.lecturePlaying = false;
+      state.lectureLoadingAudio = false;
+      state.speaking = false;
+      state.ttsWithdrawnNotice = err.message || 'Материал обновляется / отозван на проверку, озвучка остановлена.';
+      toast(state.ttsWithdrawnNotice, 'warning');
+      render();
+      return;
+    }
     url = null;
   }
   if (ac.signal.aborted) return;
   speechAbort = null;
+  state.ttsWithdrawnNotice = null;
 
   if (!url) {
     _speakBrowserFallback(clean, () => _handleSegmentEnded(clamped));
@@ -3651,14 +3675,15 @@ function renderLecturePlayerView() {
       </section>
     ` : ''}
 
+    ${state.ttsWithdrawnNotice ? `<div class="attempt-box" style="margin-bottom:10px;border-color:var(--amber,#d97706);background:rgba(245,158,11,.1)"><b>Озвучка остановлена:</b> ${esc(state.ttsWithdrawnNotice)}</div>` : ''}
     ${check ? `
       <section class="check-box">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
           <h4 style="margin:0">Проверь себя</h4>
-          ${(check.step_hint || check.hint || check.explanation) ? `<button type="button" class="btn btn-soft btn-sm" data-seg-hint-toggle>${state.segHintOpen[seg.id] ? 'Скрыть подсказку' : '💡 Подсказка'}</button>` : ''}
+          ${(check.step_hint || check.hint) ? `<button type="button" class="btn btn-soft btn-sm" data-seg-hint-toggle>${state.segHintOpen[seg.id] ? 'Скрыть подсказку' : '💡 Подсказка'}</button>` : ''}
         </div>
         <p style="font-size:.9rem;margin-bottom:10px">${fmtMd(check.q || check.question || check.prompt)}</p>
-        ${state.segHintOpen[seg.id] && (check.step_hint || check.hint || check.explanation) ? `<div class="hint-box" style="margin-bottom:10px"><b>Подсказка:</b> ${fmtMd(check.step_hint || check.hint || check.explanation)}</div>` : ''}
+        ${state.segHintOpen[seg.id] && (check.step_hint || check.hint) ? `<div class="hint-box" style="margin-bottom:10px"><b>Подсказка (первый шаг):</b> ${fmtMd(check.step_hint || check.hint)}</div>` : ''}
         ${Array.isArray(check.options) && check.options.length ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${check.options.map((opt, oi) => `
@@ -3667,18 +3692,29 @@ function renderLecturePlayerView() {
           </div>
         ` : `
           <form id="seg-check-form" class="qa-input-row">
-            <input name="ans" type="text" required placeholder="Твой ответ">
+            <input name="ans" type="text" required placeholder="${check.answer_type === 'ordered_tuple' ? 'Например: 6; 5' : 'Твой ответ'}">
             <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
           </form>
           ${renderAnswerQuickPad(inf ? 'inf' : 'math')}
         `}
         ${state.segCheckResult ? `<div class="attempt-box ${state.segCheckResult.ok ? 'ok' : 'bad'}">${fmtMd(state.segCheckResult.msg)}${!state.segCheckResult.ok && (state.segCheckAttempts[seg.id] || 0) >= 2 ? `<div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-seg-replay-step>↩ Вернуться к шагу объяснения</button></div>` : ''}</div>` : ''}
+        ${check.transfer?.q && (state.segCheckResult?.ok || (state.segCheckAttempts[seg.id] || 0) >= 3) ? `
+          <div class="hint-box" style="margin-top:12px">
+            <b>Закрепление (перенос навыка):</b>
+            <p class="small" style="margin:6px 0">${fmtMd(check.transfer.q)}</p>
+            <form id="seg-transfer-form" class="qa-input-row">
+              <input name="ans" type="text" required placeholder="${check.transfer.answer_type === 'ordered_tuple' ? 'Например: 7; 4' : 'Ответ на задачу закрепления'}">
+              <button type="submit" class="btn btn-teal btn-sm">Проверить перенос</button>
+            </form>
+            ${state.segTransferResult?.[seg.id] ? `<div class="attempt-box ${state.segTransferResult[seg.id].ok ? 'ok' : 'bad'}" style="margin-top:8px">${fmtMd(state.segTransferResult[seg.id].msg)}</div>` : ''}
+          </div>
+        ` : ''}
         <div class="signal-row" aria-label="Что именно непонятно?">
           <span class="xs muted" style="align-self:center;font-weight:700">Что именно непонятно?</span>
-          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="why_formula">Почему эта формула</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="where_number">Откуда число</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="show_visual">Покажи на рисунке</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="simpler">Объясни проще</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="why_formula">Откуда формула</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="steps">Промежуточные шаги</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="example">Конкретный пример</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-seg-signal="simpler">Простыми словами</button>
         </div>
       </section>
     ` : ''}
@@ -4127,6 +4163,26 @@ function renderControlTestView() {
   const res = state.testResult;
 
   if (res) {
+    if (res.invalidated_by_withdrawal) {
+      return `
+      <div class="player-shell">
+        <div class="player-head">
+          <button type="button" class="btn btn-ghost btn-sm" data-exit-test>${ICONS.arrowL} Вернуться к лекции</button>
+          <button type="button" class="btn btn-primary btn-sm" data-tab="today">На главную →</button>
+        </div>
+        <div class="test-result-hero" style="border-color:var(--amber,#d97706)">
+          ${mascotSVG(mascotKind, 'thinking', 80)}
+          <div style="flex:1;min-width:220px">
+            <span class="chip chip-amber">Контрольная прервана без штрафа</span>
+            <h2 style="font-family:var(--fd);font-size:1.35rem;margin:8px 0">Одно из заданий отозвано на проверку</h2>
+            <p>${esc(res.notice || 'Результат не засчитан и не влияет на расписание повторений. Доступна бесплатная замена варианта.')}</p>
+            <div style="margin-top:12px">
+              <button type="button" class="btn btn-primary" data-start-test="${esc(test.topicId)}">Начать новый вариант</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
     const score = Number(res.score_pct ?? res.score ?? 0);
     const passed = res.passed ?? score >= (test.passThreshold || 70);
     const items = res.items || res.results || [];
@@ -5348,15 +5404,19 @@ function renderAdminTab() {
     <section class="card" style="margin-bottom:16px">
       <div class="card-head">
         <h3 class="card-title">🗂 Инвентаризация контента (без ПДн)</h3>
-        <span class="chip chip-blue">Тем: ${state.adminInventory.topics_total ?? 52} · Сегментов: ${state.adminInventory.lecture_segments_total ?? 484}</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span class="chip ${state.adminInventory.publication_mode === 'commercial' ? 'chip-teal' : 'chip-amber'}">Режим: ${esc(state.adminInventory.publication_mode || 'development')}</span>
+          <span class="chip ${state.adminInventory.commercial_ready ? 'chip-lime' : 'chip-coral'}">${state.adminInventory.commercial_ready ? 'Готово к коммерции' : 'Не готово к коммерции'}</span>
+          <span class="chip chip-blue">Тем: ${state.adminInventory.topics_total ?? 52} · Сегментов: ${state.adminInventory.lecture_segments_total ?? 484}</span>
+        </div>
       </div>
       <div class="kpi-grid" style="margin-bottom:8px">
         <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Всего / активных</span><b class="kpi-val">${state.adminInventory.tasks_total ?? 0} / ${state.adminInventory.tasks_active ?? 0}</b></div>
         <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Скрытых / черновиков</span><b class="kpi-val">${state.adminInventory.tasks_inactive ?? 0}</b></div>
         <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Опубликовано live</span><b class="kpi-val teal">${state.adminInventory.by_publish_status?.live ?? 0}</b></div>
-        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Конфликтов ключей</span><b class="kpi-val">${state.adminInventory.conflicting_duplicate_statements ?? 0}</b></div>
+        <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Комм. / External AI</span><b class="kpi-val">${state.adminInventory.commercial_publish_allowed_count ?? 0} / ${state.adminInventory.external_ai_allowed_count ?? 0}</b></div>
       </div>
-      <div class="xs muted">Статусы прав: ${Object.entries(state.adminInventory.by_rights_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')}</div>
+      <div class="xs muted">Права: ${Object.entries(state.adminInventory.by_rights_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Предметн.: ${Object.entries(state.adminInventory.by_subject_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Ред.: ${Object.entries(state.adminInventory.by_editorial_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')} · Аудио: ${Object.entries(state.adminInventory.by_audio_review_status || {}).map(([k, v]) => `${esc(k)}=${v}`).join(' · ')}</div>
     </section>
   ` : ''}
 
@@ -5410,8 +5470,12 @@ function renderAdminTab() {
               <td>
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
                   <span class="chip xs">${esc(t.origin || t.source || 'legacy_unknown')}</span>
-                  <span class="chip xs ${t.review_status === 'reviewed' ? 'chip-teal' : 'chip-amber'}">рек: ${esc(t.review_status || 'draft')}</span>
+                  <span class="chip xs ${t.subject_review_status === 'reviewed' ? 'chip-teal' : 'chip-amber'}">предм: ${esc(t.subject_review_status || t.review_status || 'draft')}</span>
+                  <span class="chip xs ${t.editorial_review_status === 'reviewed' ? 'chip-teal' : 'chip-amber'}">ред: ${esc(t.editorial_review_status || 'draft')}</span>
+                  <span class="chip xs ${t.audio_review_status === 'reviewed' ? 'chip-teal' : 'chip-amber'}">аудио: ${esc(t.audio_review_status || 'draft')}</span>
                   <span class="chip xs ${t.rights_status === 'approved' || t.rights_status === 'limited' ? 'chip-teal' : 'chip-coral'}">права: ${esc(t.rights_status || 'unknown')}</span>
+                  <span class="chip xs ${t.commercial_publish_allowed ? 'chip-lime' : ''}">комм: ${t.commercial_publish_allowed ? 'да' : 'нет'}</span>
+                  <span class="chip xs ${t.external_ai_allowed ? 'chip-lime' : ''}">ИИ: ${t.external_ai_allowed ? 'да' : 'нет'}</span>
                   <span class="chip xs ${t.publish_status === 'live' ? 'chip-lime' : ''}">${esc(t.publish_status || 'blocked')}</span>
                 </div>
               </td>
@@ -7178,22 +7242,25 @@ document.addEventListener('click', async (e) => {
     }).catch(() => {});
     if (sig === 'why_formula') {
       state.qaOpen = true;
-      state.qaAnswer = `Почему эта формула: ${altSimpler}`;
+      state.qaAnswer = `Откуда формула: ${seg?.why_formula || altSimpler}`;
       state.mascotState = 'thinking';
       render();
-    } else if (sig === 'where_number') {
+    } else if (sig === 'steps' || sig === 'where_number') {
+      const stepsTxt = Array.isArray(seg?.intermediate_steps) && seg.intermediate_steps.length
+        ? seg.intermediate_steps.map((s, idx) => `${idx + 1}. ${s}`).join('\n')
+        : (seg?.concrete_example || altExample);
       state.qaOpen = true;
-      state.qaAnswer = `Откуда число: ${altExample}`;
+      state.qaAnswer = `Промежуточные шаги:\n${stepsTxt}`;
       state.mascotState = 'thinking';
       render();
-    } else if (sig === 'show_visual') {
+    } else if (sig === 'example' || sig === 'show_visual') {
       state.qaOpen = true;
-      state.qaAnswer = 'Смотри на выделенный элемент на доске и интерактивную схему ниже — нажатие на блок перематывает лекцию к этому шагу.';
+      state.qaAnswer = `Конкретный пример: ${seg?.concrete_example || altExample}`;
       state.mascotState = 'happy';
       render();
     } else if (sig === 'simpler') {
       state.qaOpen = true;
-      state.qaAnswer = altSimpler;
+      state.qaAnswer = seg?.plain_explanation || altSimpler;
       state.mascotState = 'happy';
       render();
     }
@@ -7697,7 +7764,12 @@ document.addEventListener('click', async (e) => {
         await api(`/api/admin/tasks/${encodeURIComponent(tid)}/review`, { method: 'POST', body: { subject_status: 'reviewed', editorial_status: 'reviewed', comment: 'Проверено в админ-панели' } });
         toast(`Задача #${tid}: предметная проверка пройдена`, 'success');
       } else if (action === 'rights') {
-        await api(`/api/admin/tasks/${encodeURIComponent(tid)}/rights`, { method: 'POST', body: { rights_status: 'approved', basis_type: 'staff', holder: 'Команда «без Шпор»', territory: 'RU', term_type: 'perpetual', allowed_channels: ['free_practice', 'paid_practice', 'assessment', 'exam', 'parent', 'audio'], commercial: true, reason: 'Подтверждено редактором' } });
+        const agreementRef = window.prompt('Укажите реальный номер договора/основания прав (agreement_ref). Пусто или INTERNAL-TEMPLATE-2026 не принимаются:', '');
+        if (!agreementRef || !agreementRef.trim()) {
+          toast('Подтверждение прав отменено: требуется действительный agreement_ref.', 'info');
+          return;
+        }
+        await api(`/api/admin/tasks/${encodeURIComponent(tid)}/rights`, { method: 'POST', body: { rights_status: 'approved', basis_type: 'staff', holder: 'Команда «без Шпор»', agreement_ref: agreementRef.trim(), territory: 'RU', term_type: 'perpetual', allowed_channels: ['free_practice', 'assessment', 'exam', 'parent', 'audio'], commercial: true, commercial_publish_allowed: true, external_ai_allowed: false, reason: 'Подтверждено редактором с договором' } });
         toast(`Задача #${tid}: права подтверждены`, 'success');
       } else if (action === 'publish') {
         await api(`/api/admin/tasks/${encodeURIComponent(tid)}/publish`, { method: 'POST', body: { channel: 'free_practice', status: 'live', reason: 'Допущено к публикации' } });
@@ -8201,15 +8273,44 @@ document.addEventListener('submit', async (e) => {
     const ok = Boolean(evalRes?.ok);
     const att = (state.segCheckAttempts[seg.id] || 0) + 1;
     state.segCheckAttempts[seg.id] = att;
+    const normKey = ans.replace(/\s*;\s*/g, '; ').replace(/,/g, '.').trim();
+    const wfMap = chk.wrong_answer_feedback && typeof chk.wrong_answer_feedback === 'object' ? chk.wrong_answer_feedback : null;
+    const tailored = !ok && wfMap ? (wfMap[normKey] || wfMap[ans] || wfMap[normKey.replace(/\s+/g, '')]) : null;
+    const mistakeText = [chk.typical_mistake, chk.mistake_reason].filter(Boolean).join(' ') || chk.mistake_guide || chk.hint || '';
     const msg = ok
       ? `✅ Верно! ${chk.explanation || chk.hint || ''}`
-      : att === 1
-        ? `Пока неверно.${evalRes?.formatHint ? ' ' + evalRes.formatHint : ''} 💡 Шаг 1: ${chk.step_hint || chk.hint || 'Проверь знак и промежуточное вычисление на доске.'}`
-        : att === 2
-          ? `Снова не сходится. ${chk.mistake_guide || chk.hint || 'Сверь каждое действие с формулой на доске выше.'}`
-          : `Разбор решения: ${chk.explanation || chk.mistake_guide || chk.hint || 'Сверь каждое действие с формулой на доске выше.'}${chk.transfer?.q ? `\nПопробуй перенос: ${chk.transfer.q}` : ''}`;
+      : tailored
+        ? `Пока неверно. ${tailored}`
+        : att === 1
+          ? `Пока неверно.${evalRes?.formatHint ? ' ' + evalRes.formatHint : ''} 💡 Первый шаг: ${chk.step_hint || chk.hint || 'Выпиши исходные данные условия и выполни первое преобразование.'}`
+          : att === 2
+            ? `Снова не сходится. ${mistakeText}`
+            : `Разбор решения: ${chk.explanation || mistakeText}`;
     state.segCheckResult = { ok, msg };
     state.mascotState = ok ? 'happy' : 'strict';
+    if (ok) fireConfetti();
+    render();
+    return;
+  }
+
+  if (form.id === 'seg-transfer-form') {
+    e.preventDefault();
+    const ans = String(new FormData(form).get('ans') || '').trim();
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    const tr = seg?.check?.transfer;
+    if (!tr) return;
+    const evalRes = checkTypedAnswer(ans, tr.answer ?? '', tr.answer_type);
+    const ok = Boolean(evalRes?.ok);
+    state.segTransferResult = {
+      ...(state.segTransferResult || {}),
+      [seg.id]: {
+        ok,
+        msg: ok
+          ? `✅ Отлично, перенос усвоен! ${tr.explanation || ''}`
+          : `Пока неверно.${evalRes?.formatHint ? ' ' + evalRes.formatHint : ''} 💡 ${tr.step_hint || tr.explanation || ''}`
+      }
+    };
+    state.mascotState = ok ? 'happy' : 'thinking';
     if (ok) fireConfetti();
     render();
     return;

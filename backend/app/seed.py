@@ -752,7 +752,7 @@ def seed_database(db: Session) -> None:
                     new_t = Task(**item)
                     db.add(new_t)
                     db.flush()
-                    register_task_governance(db, new_t, approved_internal=True)
+                    register_task_governance(db, new_t)
     db.flush()
 
     # 4. Demo accounts (only when ENABLE_DEMO_LOGIN=true)

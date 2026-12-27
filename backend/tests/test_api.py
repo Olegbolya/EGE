@@ -210,7 +210,7 @@ def test_student_learning_flow(client: TestClient):
     assert len(test_data["tasks"]) == 9
     assert [t["difficulty"] for t in test_data["tasks"]] == [1, 1, 1, 1, 2, 2, 2, 3, 3]
 
-    # Submit wrong answers -> fails and resets review interval to 1 day
+    # Submit wrong answers without assessment_id -> ungraded practice (never passed)
     sub_fail = client.post(
         "/api/topics/inf-1/test/submit",
         headers=headers,
@@ -218,7 +218,7 @@ def test_student_learning_flow(client: TestClient):
     ).json()
     assert sub_fail["passed"] is False
     assert sub_fail["total"] == 9
-    assert sub_fail["next_review_days"] == 1
+    assert sub_fail["next_review_days"] is None
 
 
 def test_tutor_cheatsheet_filter_and_faq_cache(client: TestClient):
@@ -363,7 +363,7 @@ def test_all_52_topics_generators_and_lectures():
             assert len(item["hints"]) == 3, f"{tid}: expected 3 hints"
             assert item["answer"] != ""
             assert item["source"] == "internal_template"
-            assert item["license"] == "internal_template"
+            assert item["license"] == "unverified"
             assert item["is_active"] is True
 
         lec = get_lecture(tid)

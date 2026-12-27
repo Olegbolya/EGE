@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import (
     AuditEvent,
     ContentDependency,
@@ -68,15 +69,24 @@ VALID_CHANNELS: frozenset[str] = frozenset({
     "download",
 })
 
-DEFAULT_INTERNAL_CHANNELS: list[str] = [
+DEFAULT_PREVIEW_CHANNELS: list[str] = [
     "free_practice",
-    "paid_practice",
     "assessment",
     "exam",
     "parent",
-    "audio",
-    "external_ai",
 ]
+
+# Placeholder references that are NEVER accepted as legal proof of rights
+INVALID_AGREEMENT_REFS: frozenset[str] = frozenset({
+    "",
+    "internal-template-2026",
+    "todo",
+    "tbd",
+    "none",
+    "n/a",
+    "-",
+    "unknown",
+})
 
 VALID_ANSWER_TYPES: frozenset[str] = frozenset({
     "integer",
@@ -112,16 +122,34 @@ _LEGACY_ORIGIN_MAP: dict[str, str] = {
 }
 
 
+def get_publication_mode() -> str:
+    mode = str(getattr(settings, "PUBLICATION_MODE", "development") or "development").strip().lower()
+    return "commercial" if mode == "commercial" else "development"
+
+
+def is_commercial_mode() -> bool:
+    return get_publication_mode() == "commercial"
+
+
+def is_valid_agreement_ref(ref: str | None) -> bool:
+    val = str(ref or "").strip()
+    if not val:
+        return False
+    return val.lower() not in INVALID_AGREEMENT_REFS
+
+
 def map_legacy_origin(raw: str | None) -> str:
     k = str(raw or "").strip().lower()
     return _LEGACY_ORIGIN_MAP.get(k, "legacy_unknown")
 
 
 def origin_display_label(origin: str | None, review_status: str | None = None, rights_status: str | None = None) -> str:
-    """Honest user-facing label based on verified status — never auto 'Авторская'."""
+    """Honest user-facing label based on verified status — never auto 'Авторская' or 'approved'."""
     orig = map_legacy_origin(origin)
-    if orig == "internal_template" and review_status == "reviewed" and rights_status in ("approved", "limited"):
-        return "Шаблон команды"
+    if orig == "internal_template":
+        if review_status == "reviewed" and rights_status in ("approved", "limited"):
+            return "Шаблон команды (проверено)"
+        return "Шаблон кода (права не подтверждены)"
     if orig == "staff" and review_status == "reviewed" and rights_status in ("approved", "limited"):
         return "Редакция «без Шпор»"
     if orig == "contractor" and review_status == "reviewed" and rights_status in ("approved", "limited"):
@@ -148,6 +176,15 @@ def compute_norm_hash(text: str | None) -> str:
     return hashlib.sha256(normalize_statement_text(text).encode("utf-8")).hexdigest()
 
 
+def compute_structural_family_id(topic_id: str, statement_md: str | None) -> str:
+    """Skeleton hash replacing numeric literals with <N> so dynamic variants share one family_id."""
+    norm = normalize_statement_text(statement_md).lower()
+    skeleton = re.sub(r"-?\d+(?:[.,]\d+)?", "<N>", norm)
+    skeleton = re.sub(r"\s+", " ", skeleton).strip()
+    digest = hashlib.sha256(skeleton.encode("utf-8")).hexdigest()[:10]
+    return f"{topic_id}:{digest}"
+
+
 def compute_segment_hash(seg: dict[str, Any]) -> str:
     payload = json.dumps(seg, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -160,7 +197,6 @@ def get_allowed_kim_numbers_for_topic(db: Session, topic_id: str) -> set[str]:
         return allowed
     raw = str(topic.kim_number).strip()
     allowed.add(raw)
-    # Parse ranges like "6–8", "19-21", or comma lists like "14, 15"
     for part in re.split(r"[,;/]+", raw):
         p = part.strip()
         if not p:
@@ -199,6 +235,8 @@ def infer_answer_type(statement_md: str | None, answer: str | None) -> str:
             "координаты",
             "ordered_tuple",
             "введите два числа",
+            "сначала",
+            "затем",
         )
         if any(m in stmt for m in ordered_markers):
             return "ordered_tuple"
@@ -282,11 +320,40 @@ def dependency_closure(db: Session, version_id: int, include_root: bool = True) 
     return result
 
 
+def _missing_declared_dependencies(db: Session, version: ContentVersion) -> list[str]:
+    declared = [str(d).strip() for d in (version.declared_dependencies or []) if str(d).strip()]
+    if not declared:
+        return []
+    linked_ids = list(
+        db.scalars(
+            select(ContentDependency.component_version_id).where(
+                ContentDependency.version_id == version.id,
+            )
+        )
+    )
+    linked_keys: set[str] = set()
+    for cid in linked_ids:
+        cver = db.get(ContentVersion, cid)
+        if not cver:
+            continue
+        citem = db.get(ContentItem, cver.item_id)
+        if citem and citem.ref_key:
+            linked_keys.add(citem.ref_key)
+        linked_keys.add(f"version:{cid}")
+    missing: list[str] = []
+    for ref in declared:
+        if ref not in linked_keys:
+            missing.append(ref)
+    return missing
+
+
 def _basis_valid(basis: RightsBasis | None, *, region: str, now: datetime) -> tuple[bool, str]:
     if basis is None:
         return False, "Отсутствует основание прав."
     if basis.status not in ("approved", "limited"):
         return False, f"Правовой статус основания: {basis.status}."
+    if not is_valid_agreement_ref(basis.agreement_ref):
+        return False, "Отсутствует действительное основание/договор прав (agreement_ref)."
     terr = str(basis.territory or "unknown").upper()
     if terr == "UNKNOWN" or terr not in (region.upper(), "WORLD", "RU"):
         return False, f"Территория {terr} не покрывает {region}."
@@ -311,6 +378,7 @@ def is_version_publishable(
     now: datetime | None = None,
     attribution_rendered: bool = True,
 ) -> tuple[bool, str]:
+    """Strict verification gate across rights, subject/editorial/audio reviews, dependencies, and expiry."""
     if version is None:
         return False, "Версия контента не найдена."
     ts = now or utcnow()
@@ -320,6 +388,10 @@ def is_version_publishable(
     for obj in nodes:
         if obj.withdrawn:
             return False, f"Версия #{obj.id} отозвана."
+        missing_deps = _missing_declared_dependencies(db, obj)
+        if missing_deps:
+            return False, f"Версия #{obj.id}: незарегистрированные зависимости: {', '.join(missing_deps)}."
+
         latest_rev = db.scalar(
             select(ContentReview)
             .where(ContentReview.version_id == obj.id)
@@ -328,6 +400,10 @@ def is_version_publishable(
         )
         if not latest_rev or latest_rev.subject_status != "reviewed":
             return False, f"Версия #{obj.id} не прошла предметную проверку."
+        if latest_rev.editorial_status != "reviewed":
+            return False, f"Версия #{obj.id} не прошла редакционную проверку."
+        if channel == "audio" and latest_rev.audio_status != "reviewed":
+            return False, f"Версия #{obj.id} не прошла проверку озвучки."
 
         perms = list(
             db.scalars(
@@ -362,63 +438,134 @@ def is_version_publishable(
     return True, "ok"
 
 
+def _is_version_previewable_dev(db: Session, version: ContentVersion | None) -> tuple[bool, str]:
+    """Dev-mode preview check: block withdrawn versions or withdrawn dependencies."""
+    if version is None:
+        return True, "ok"
+    nodes = dependency_closure(db, version.id, include_root=True)
+    for obj in nodes:
+        if obj.withdrawn:
+            return False, f"Версия #{obj.id} отозвана."
+        missing_deps = _missing_declared_dependencies(db, obj)
+        if missing_deps:
+            return False, f"Версия #{obj.id}: незарегистрированные зависимости: {', '.join(missing_deps)}."
+    return True, "ok"
+
+
 def is_task_publishable(
     db: Session,
     task: Task | None,
     *,
     channel: str = "free_practice",
     region: str = "RU",
-    commercial: bool = False,
+    commercial: bool | None = None,
     now: datetime | None = None,
+    mode: str | None = None,
 ) -> tuple[bool, str]:
     if task is None:
         return False, "Задача не найдена."
     ts = now or utcnow()
+    eff_mode = (mode or get_publication_mode()).lower()
+    eff_commercial = bool(commercial if commercial is not None else (eff_mode == "commercial"))
+
     if not task.is_active:
         return False, "Задача неактивна."
-    if task.publish_status != "live":
-        return False, f"Статус публикации: {task.publish_status}."
-    if task.review_status != "reviewed":
-        return False, "Задача не прошла предметную проверку."
-    if task.rights_status not in ("approved", "limited"):
-        return False, f"Правовой статус: {task.rights_status}."
-    terr = str(task.territory or "unknown").upper()
-    if terr == "UNKNOWN" or terr not in (region.upper(), "WORLD", "RU"):
-        return False, f"Неподтверждённая территория: {terr}."
-    term_type = str(task.term_type or "unknown").lower()
-    if term_type == "unknown":
-        return False, "Срок действия прав не указан."
-    if term_type != "perpetual" and (task.valid_until is None or task.valid_until <= ts):
+    if task.publish_status == "withdrawn":
+        return False, "Задача отозвана."
+    if task.publish_status == "blocked":
+        return False, "Статус публикации: blocked."
+
+    # External AI ALWAYS enforces strict rights & explicit flag even in development mode!
+    if channel == "external_ai":
+        if not task.external_ai_allowed:
+            return False, "Передача задачи во внешний ИИ запрещена (external_ai_allowed=false)."
+        eff_mode = "commercial"
+
+    strict_required = (eff_mode == "commercial") or (task.publish_status == "live")
+
+    if strict_required:
+        if task.publish_status != "live":
+            return False, f"В коммерческом режиме статус должен быть live (сейчас: {task.publish_status})."
+        if task.subject_review_status != "reviewed" or task.review_status != "reviewed":
+            return False, "Задача не прошла предметную проверку."
+        if task.editorial_review_status != "reviewed":
+            return False, "Задача не прошла редакционную проверку."
+        if channel == "audio" and task.audio_review_status != "reviewed":
+            return False, "Задача не прошла проверку озвучки."
+        if task.rights_status not in ("approved", "limited"):
+            return False, f"Правовой статус: {task.rights_status}."
+        if eff_commercial and not task.commercial_publish_allowed:
+            return False, "Коммерческая публикация не разрешена (commercial_publish_allowed=false)."
+        terr = str(task.territory or "unknown").upper()
+        if terr == "UNKNOWN" or terr not in (region.upper(), "WORLD", "RU"):
+            return False, f"Неподтверждённая территория: {terr}."
+        term_type = str(task.term_type or "unknown").lower()
+        if term_type == "unknown":
+            return False, "Срок действия прав не указан."
+        if term_type != "perpetual" and (task.valid_until is None or task.valid_until <= ts):
+            return False, "Срок действия прав истёк."
+        chans = task.allowed_channels or []
+        if channel not in chans:
+            return False, f"Канал {channel} не разрешён для этой задачи."
+        if task.content_version_id is not None:
+            ver = db.get(ContentVersion, task.content_version_id)
+            return is_version_publishable(
+                db,
+                ver,
+                channel=channel,
+                region=region,
+                commercial=eff_commercial,
+                now=ts,
+            )
+        return False, "У задачи отсутствует зарегистрированная версия контента и основание прав."
+
+    # Development preview mode for staged tasks (never for external_ai / blocked / withdrawn / rejected / expired)
+    if task.rights_status in ("rejected", "revoked", "expired"):
+        return False, f"Правовой статус блокирует предпросмотр: {task.rights_status}."
+    if task.review_status == "rejected" or task.subject_review_status == "rejected" or task.editorial_review_status == "rejected":
+        return False, "Задача отклонена на проверке."
+    if task.valid_until is not None and task.valid_until <= ts:
         return False, "Срок действия прав истёк."
-    chans = task.allowed_channels or []
-    if channel not in chans:
-        return False, f"Канал {channel} не разрешён для этой задачи."
+    if channel == "audio" and task.audio_review_status == "rejected":
+        return False, "Озвучка этой задачи отклонена."
     if task.content_version_id is not None:
         ver = db.get(ContentVersion, task.content_version_id)
-        return is_version_publishable(
-            db,
-            ver,
-            channel=channel,
-            region=region,
-            commercial=commercial,
-            now=ts,
-        )
-    return True, "ok"
+        ok_dev, reason_dev = _is_version_previewable_dev(db, ver)
+        if not ok_dev:
+            return False, reason_dev
+    return True, "ok_dev_preview"
 
 
-def apply_task_publishable_sql_filter(stmt: Any, now: datetime | None = None) -> Any:
+def apply_task_publishable_sql_filter(stmt: Any, now: datetime | None = None, mode: str | None = None) -> Any:
     """SQL-level governance gate applied BEFORE LIMIT and COUNT."""
     ts = now or utcnow()
+    eff_mode = (mode or get_publication_mode()).lower()
+    if eff_mode == "commercial":
+        return stmt.where(
+            Task.is_active.is_(True),
+            Task.publish_status == "live",
+            Task.review_status == "reviewed",
+            Task.subject_review_status == "reviewed",
+            Task.editorial_review_status == "reviewed",
+            Task.rights_status.in_(("approved", "limited")),
+            Task.commercial_publish_allowed.is_(True),
+            Task.territory != "unknown",
+            Task.term_type != "unknown",
+            or_(
+                Task.term_type == "perpetual",
+                Task.valid_until.is_not(None) & (Task.valid_until > ts),
+            ),
+        )
     return stmt.where(
         Task.is_active.is_(True),
-        Task.publish_status == "live",
-        Task.review_status == "reviewed",
-        Task.rights_status.in_(("approved", "limited")),
-        Task.territory != "unknown",
-        Task.term_type != "unknown",
+        Task.publish_status.in_(("staged", "live")),
+        Task.rights_status.not_in(("rejected", "revoked", "expired")),
+        Task.review_status != "rejected",
+        Task.subject_review_status != "rejected",
+        Task.editorial_review_status != "rejected",
         or_(
-            Task.term_type == "perpetual",
-            Task.valid_until.is_not(None) & (Task.valid_until > ts),
+            Task.valid_until.is_(None),
+            Task.valid_until > ts,
         ),
     )
 
@@ -428,17 +575,16 @@ def register_task_governance(
     task: Task,
     *,
     actor_id: int | None = None,
-    approved_internal: bool = False,
 ) -> ContentVersion:
-    """Create ContentItem/ContentVersion (+ Basis/Permissions/Review/Release if approved internal template)."""
+    """Register technical ContentItem/ContentVersion and draft ContentReview WITHOUT auto-approving rights."""
     raw_h = task.raw_hash or compute_raw_hash(task.statement_md)
     norm_h = task.norm_hash or compute_norm_hash(task.statement_md)
     task.raw_hash = raw_h
     task.norm_hash = norm_h
     if not task.answer_type:
         task.answer_type = infer_answer_type(task.statement_md, task.answer)
-    if not task.family_id:
-        task.family_id = f"{task.topic_id}:d{task.difficulty}"
+    if not task.family_id or re.fullmatch(r"[^:]+:d\d+", str(task.family_id)):
+        task.family_id = compute_structural_family_id(task.topic_id, task.statement_md)
 
     ref_key = f"task:{task.id}" if task.id else f"task_tmp:{norm_h[:24]}"
     item = db.scalar(select(ContentItem).where(ContentItem.ref_key == ref_key))
@@ -448,7 +594,7 @@ def register_task_governance(
             family_id=task.family_id,
             topic_id=task.topic_id,
             skill_id=f"{task.topic_id}:kim-{task.kim_number}",
-            origin=task.origin or ("internal_template" if approved_internal else "legacy_unknown"),
+            origin=task.origin or "legacy_unknown",
             responsible_id=actor_id or task.responsible_id,
             ref_key=ref_key,
         )
@@ -471,76 +617,22 @@ def register_task_governance(
         seed=task.seed_value,
         parameters=task.parameters,
         answer_spec=task.answer_spec,
+        declared_dependencies=[],
         withdrawn=False,
     )
     db.add(ver)
     db.flush()
     task.content_version_id = ver.id
 
-    if approved_internal:
-        task.origin = "internal_template"
-        task.source = "internal_template"
-        task.license = "internal_template"
-        task.rights_status = "approved"
-        task.review_status = "reviewed"
-        task.publish_status = "live"
-        task.territory = "RU"
-        task.term_type = "perpetual"
-        task.allowed_channels = list(DEFAULT_INTERNAL_CHANNELS)
-        task.is_active = True
-
-        basis = RightsBasis(
-            type="internal_template",
-            holder="Команда «без Шпор»",
-            agreement_ref="INTERNAL-TEMPLATE-2026",
-            evidence_hash=compute_raw_hash(f"{task.topic_id}:{task.template_version or '2026.2'}"),
-            attribution=None,
-            territory="RU",
-            term_type="perpetual",
-            valid_from=None,
-            valid_until=None,
-            status="approved",
-            reviewed_by=actor_id,
-            reviewed_at=utcnow(),
-            reason="Внутренний параметрический шаблон команды",
-        )
-        db.add(basis)
-        db.flush()
-        for ch in DEFAULT_INTERNAL_CHANNELS:
-            db.add(ContentPermission(
-                basis_id=basis.id,
-                version_id=ver.id,
-                channel=ch,
-                commercial=True,
-                allowed=True,
-                restrictions=None,
-            ))
-        db.add(ContentReview(
-            version_id=ver.id,
-            subject_status="reviewed",
-            legal_status="approved",
-            editorial_status="reviewed",
-            audio_status="reviewed",
-            reviewer_id=actor_id,
-            comment="Детерминированный внутренний шаблон",
-        ))
-        db.add(ContentRelease(
-            version_id=ver.id,
-            channel="free_practice",
-            status="live",
-            activated_at=utcnow(),
-            reason="Автодопуск внутреннего проверенного шаблона",
-        ))
-    else:
-        db.add(ContentReview(
-            version_id=ver.id,
-            subject_status=task.review_status or "draft",
-            legal_status=task.rights_status or "unknown",
-            editorial_status="draft",
-            audio_status="draft",
-            reviewer_id=actor_id,
-            comment="Черновик ожидает предметной и правовой проверки",
-        ))
+    db.add(ContentReview(
+        version_id=ver.id,
+        subject_status=task.subject_review_status or task.review_status or "draft",
+        legal_status=task.rights_status or "unknown",
+        editorial_status=task.editorial_review_status or "draft",
+        audio_status=task.audio_review_status or "draft",
+        reviewer_id=actor_id,
+        comment="Зарегистрировано без автоматического подтверждения прав (требуется проверка)",
+    ))
     return ver
 
 
@@ -575,7 +667,6 @@ def withdraw_version_cascade(
                 b.status = "revoked"
                 b.reason = reason
 
-    # Cascade to tasks directly referencing this version or depending on it
     affected_version_ids: set[int] = {version_id}
     queue: deque[int] = deque([version_id])
     while queue:
@@ -594,6 +685,8 @@ def withdraw_version_cascade(
         for t in linked_tasks:
             t.is_active = False
             t.publish_status = "withdrawn"
+            t.commercial_publish_allowed = False
+            t.external_ai_allowed = False
             if revoke_rights:
                 t.rights_status = "revoked"
             withdrawn_tasks += 1
@@ -638,15 +731,44 @@ def is_family_withdrawn(db: Session, topic_id: str, family_id: str | None = None
     return db.scalar(item_stmt.limit(1)) is not None
 
 
+def compute_commercial_readiness(db: Session) -> dict[str, Any]:
+    """Return honest readiness status based on actual verified rights & reviews."""
+    tasks = list(db.scalars(select(Task)))
+    total = len(tasks)
+    live_tasks = [t for t in tasks if t.publish_status == "live" and t.is_active]
+    commercial_ok = [
+        t for t in live_tasks
+        if t.commercial_publish_allowed
+        and t.rights_status in ("approved", "limited")
+        and t.subject_review_status == "reviewed"
+        and t.editorial_review_status == "reviewed"
+    ]
+    unverified_live = [t for t in live_tasks if t not in commercial_ok]
+    ready = bool(total > 0 and len(commercial_ok) > 0 and len(unverified_live) == 0)
+    return {
+        "publication_mode": get_publication_mode(),
+        "commercial_ready": ready,
+        "tasks_total": total,
+        "tasks_live": len(live_tasks),
+        "tasks_commercial_verified": len(commercial_ok),
+        "tasks_unverified_live": len(unverified_live),
+    }
+
+
 def build_content_inventory(db: Session) -> dict[str, Any]:
-    """Zero-PII content inventory report (Section 2.5)."""
+    """Zero-PII content inventory report across all 7 separated governance dimensions."""
     tasks = list(db.scalars(select(Task)))
     by_origin: dict[str, int] = {}
     by_publish: dict[str, int] = {}
     by_rights: dict[str, int] = {}
     by_review: dict[str, int] = {}
+    by_subject_review: dict[str, int] = {}
+    by_editorial_review: dict[str, int] = {}
+    by_audio_review: dict[str, int] = {}
     active_count = 0
     inactive_count = 0
+    commercial_allowed_count = 0
+    external_ai_allowed_count = 0
     norm_answers: dict[str, set[str]] = {}
     per_topic: dict[str, int] = {}
 
@@ -655,14 +777,24 @@ def build_content_inventory(db: Session) -> dict[str, Any]:
         pub = t.publish_status or "blocked"
         rig = t.rights_status or "unknown"
         rev = t.review_status or "draft"
+        s_rev = t.subject_review_status or "draft"
+        e_rev = t.editorial_review_status or "draft"
+        a_rev = t.audio_review_status or "draft"
         by_origin[orig] = by_origin.get(orig, 0) + 1
         by_publish[pub] = by_publish.get(pub, 0) + 1
         by_rights[rig] = by_rights.get(rig, 0) + 1
         by_review[rev] = by_review.get(rev, 0) + 1
+        by_subject_review[s_rev] = by_subject_review.get(s_rev, 0) + 1
+        by_editorial_review[e_rev] = by_editorial_review.get(e_rev, 0) + 1
+        by_audio_review[a_rev] = by_audio_review.get(a_rev, 0) + 1
         if t.is_active:
             active_count += 1
         else:
             inactive_count += 1
+        if t.commercial_publish_allowed:
+            commercial_allowed_count += 1
+        if t.external_ai_allowed:
+            external_ai_allowed_count += 1
         per_topic[t.topic_id] = per_topic.get(t.topic_id, 0) + 1
         nh = t.norm_hash or compute_norm_hash(t.statement_md)
         norm_answers.setdefault(nh, set()).add(str(t.answer or "").strip())
@@ -672,17 +804,25 @@ def build_content_inventory(db: Session) -> dict[str, Any]:
 
     lecture_segments_total = sum(len(lec.get("segments") or []) for lec in LECTURES.values())
     topics_total = db.scalar(select(func.count(Topic.id))) or 0
+    readiness = compute_commercial_readiness(db)
 
     return {
+        "publication_mode": readiness["publication_mode"],
+        "commercial_ready": readiness["commercial_ready"],
         "tasks_total": len(tasks),
         "tasks_active": active_count,
         "tasks_inactive": inactive_count,
         "topics_total": int(topics_total),
         "lecture_segments_total": lecture_segments_total,
+        "commercial_publish_allowed_count": commercial_allowed_count,
+        "external_ai_allowed_count": external_ai_allowed_count,
         "by_origin": by_origin,
         "by_publish_status": by_publish,
         "by_rights_status": by_rights,
         "by_review_status": by_review,
+        "by_subject_review_status": by_subject_review,
+        "by_editorial_review_status": by_editorial_review,
+        "by_audio_review_status": by_audio_review,
         "conflicting_duplicate_statements": conflicting_statements,
         "topics_with_tasks": len(per_topic),
         "static_demo_sets": ["EXAMQ", "DIAGQ", "MTASKS", "CTASKS", "SAMPLES"],

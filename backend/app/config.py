@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     JWT_EXPIRE_HOURS: int = 168
 
     ENABLE_DEMO_LOGIN: bool = True
+    PUBLICATION_MODE: str = "development"  # development | commercial
 
     LLM_BASE_URL: str = ""
     LLM_API_KEY: str = ""

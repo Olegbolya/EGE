@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.content_governance import (
     apply_task_publishable_sql_filter,
     compute_norm_hash,
+    compute_structural_family_id,
     infer_answer_type,
     is_family_withdrawn,
     is_task_publishable,
@@ -673,11 +674,13 @@ def _ensure_test_tasks(
     topic_id: str,
     exclude_ids: set[int] | None = None,
     exclude_norm_hashes: set[str] | None = None,
+    exclude_family_ids: set[str] | None = None,
     allow_generate: bool = True,
 ) -> list[Task]:
     needed = {1: 4, 2: 3, 3: 2}
     excl = set(exclude_ids or ())
     excl_hashes = set(exclude_norm_hashes or ())
+    excl_fams = set(exclude_family_ids or ())
     chosen: list[Task] = []
     existing_norm_hashes = {
         (nh or compute_norm_hash(st))
@@ -696,11 +699,14 @@ def _ensure_test_tasks(
         )
         if excl:
             stmt = stmt.where(~Task.id.in_(excl))
-        raw_candidates = list(db.scalars(stmt.order_by(Task.id).limit(needed[diff] * 4)))
+        raw_candidates = list(db.scalars(stmt.order_by(Task.id).limit(needed[diff] * 8)))
         existing: list[Task] = []
         for cand in raw_candidates:
             c_nh = cand.norm_hash or compute_norm_hash(cand.statement_md)
             if c_nh in excl_hashes:
+                continue
+            c_fid = compute_structural_family_id(cand.topic_id, cand.statement_md)
+            if c_fid in excl_fams or (cand.family_id and cand.family_id in excl_fams):
                 continue
             ok_pub, _ = is_task_publishable(db, cand, channel="assessment")
             if not ok_pub:
@@ -713,7 +719,7 @@ def _ensure_test_tasks(
             missing = needed[diff] - len(existing)
             batch = generate_batch_for_topic(
                 topic_id,
-                counts={diff: missing + 12},
+                counts={diff: missing + 24},
                 seed_prefix=1700 + len(existing_norm_hashes) + diff * 37,
             )
             created_any = False
@@ -724,10 +730,14 @@ def _ensure_test_tasks(
                 nh = compute_norm_hash(st_txt)
                 if nh in existing_norm_hashes or nh in excl_hashes:
                     continue
+                fid = compute_structural_family_id(topic_id, st_txt)
+                if fid in excl_fams:
+                    continue
+                item["family_id"] = fid
                 new_t = Task(**item)
                 db.add(new_t)
                 db.flush()
-                register_task_governance(db, new_t, approved_internal=True)
+                register_task_governance(db, new_t)
                 existing_norm_hashes.add(nh)
                 existing.append(new_t)
                 created_any = True
@@ -754,6 +764,7 @@ def _serialize_task_public(task: Task) -> dict[str, Any]:
         "source": orig,
         "origin": orig,
         "origin_label": origin_display_label(orig, task.review_status, task.rights_status),
+        "is_preview": task.publish_status == "staged",
         "family_id": task.family_id,
         "content_version_id": task.content_version_id,
         "attribution_text": task.attribution_text,
@@ -770,6 +781,12 @@ def _serialize_task_admin(task: Task) -> dict[str, Any]:
         "legacy_source": task.legacy_source,
         "rights_status": task.rights_status,
         "review_status": task.review_status,
+        "subject_review_status": task.subject_review_status,
+        "editorial_review_status": task.editorial_review_status,
+        "audio_review_status": task.audio_review_status,
+        "commercial_publish_allowed": bool(task.commercial_publish_allowed),
+        "external_ai_allowed": bool(task.external_ai_allowed),
+        "rights_basis_id": task.rights_basis_id,
         "publish_status": task.publish_status,
         "allowed_channels": task.allowed_channels or [],
         "territory": task.territory,

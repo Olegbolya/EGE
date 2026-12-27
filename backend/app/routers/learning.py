@@ -15,6 +15,8 @@ from app.config import settings
 from app.content_governance import (
     apply_task_publishable_sql_filter,
     compute_norm_hash,
+    compute_structural_family_id,
+    infer_answer_type,
     is_task_publishable,
     is_version_publishable,
 )
@@ -29,6 +31,8 @@ from app.helpers import (
     _create_notification,
     _ensure_smart_notifications,
     _ensure_test_tasks,
+    evaluate_task_answer,
+    evaluate_typed_answer,
     _get_active_subscription,
     _get_quota,
     _new_ticket_number,
@@ -565,6 +569,22 @@ def _lecture_statement_norm_hashes(topic_id: str) -> set[str]:
     return out
 
 
+def _lecture_structural_family_ids(topic_id: str) -> set[str]:
+    lec = get_lecture(topic_id)
+    out: set[str] = set()
+    if not lec:
+        return out
+    for seg in lec.get("segments") or []:
+        ps = (seg.get("problem_statement") or "").strip()
+        if ps:
+            out.add(compute_structural_family_id(topic_id, ps))
+        chk = seg.get("check") or {}
+        cq = (chk.get("q") or "").strip()
+        if cq:
+            out.add(compute_structural_family_id(topic_id, cq))
+    return out
+
+
 @router.get("/api/topics/{topic_id}/test")
 def get_topic_test(
     topic_id: str,
@@ -593,9 +613,16 @@ def get_topic_test(
             )
         )
         practice_ids |= solved_ids
-    # L03: Exclude any statement shown as a worked example or check inside the lecture
+    # L03: Exclude any statement OR structural family shown as a worked example or check inside the lecture
     lec_hashes = _lecture_statement_norm_hashes(topic_id)
-    tasks = _ensure_test_tasks(db, topic_id, exclude_ids=practice_ids, exclude_norm_hashes=lec_hashes)
+    lec_fams = _lecture_structural_family_ids(topic_id)
+    tasks = _ensure_test_tasks(
+        db,
+        topic_id,
+        exclude_ids=practice_ids,
+        exclude_norm_hashes=lec_hashes,
+        exclude_family_ids=lec_fams,
+    )
     diff_counts = {1: 0, 2: 0, 3: 0}
     for t in tasks:
         if t.difficulty in diff_counts:
@@ -603,6 +630,21 @@ def get_topic_test(
     is_complete = len(tasks) == 9 and diff_counts == {1: 4, 2: 3, 3: 2}
     assessment_id: int | None = None
     if user:
+        issued_snapshots = [
+            {
+                "task_id": t.id,
+                "content_version_id": t.content_version_id,
+                "difficulty": t.difficulty,
+                "statement_md": t.statement_md,
+                "answer": t.answer,
+                "answer_type": t.answer_type or infer_answer_type(t.statement_md, t.answer),
+                "answer_spec": t.answer_spec,
+                "solution_md": t.solution_md,
+                "family_id": t.family_id or compute_structural_family_id(t.topic_id, t.statement_md),
+                "norm_hash": t.norm_hash or compute_norm_hash(t.statement_md),
+            }
+            for t in tasks
+        ]
         sess = AssessmentSession(
             user_id=user.id,
             scope="control_test",
@@ -610,6 +652,7 @@ def get_topic_test(
             skill_matrix_version="2026-v2",
             issued_task_ids=[t.id for t in tasks],
             issued_version_ids=[t.content_version_id for t in tasks],
+            issued_snapshots=issued_snapshots,
             expected_count=9,
             is_graded=is_complete,
             scoring_revision="v2",
@@ -649,7 +692,7 @@ def submit_topic_test(
         if not session or session.user_id != user.id or session.topic_id != topic_id:
             raise HTTPException(status_code=404, detail="Сессия контрольной не найдена.")
         # G07: Idempotent replay — return saved result with zero duplicate events/bonuses
-        if session.state == "finished" and isinstance(session.result_payload, dict):
+        if session.state in ("finished", "withdrawn_mid_test") and isinstance(session.result_payload, dict):
             return {**session.result_payload, "bonus_awarded": 0, "idempotent_replay": True}
 
     ans_by_id: dict[int, str] = {}
@@ -659,40 +702,124 @@ def submit_topic_test(
 
     items: list[dict[str, Any]] = []
     correct_count = 0
+    ungraded_reason: str | None = None
+    key_changed_during_test = False
+    now = utcnow()
+
     if session is not None:
-        # G06: Strict composition verification — only accept issued_task_ids
         issued_ids = list(session.issued_task_ids or [])
+        snapshots_list = list(session.issued_snapshots or [])
+        snap_by_id = {int(s["task_id"]): s for s in snapshots_list if isinstance(s, dict) and s.get("task_id") is not None}
+
+        # Check mid-test withdrawal BEFORE grading (zero penalty, replacement available!)
+        withdrawn_task_ids: list[int] = []
+        for idx, tid in enumerate(issued_ids):
+            task = db.get(Task, tid)
+            issued_vid = (
+                (snap_by_id.get(tid) or {}).get("content_version_id")
+                if tid in snap_by_id
+                else (session.issued_version_ids[idx] if idx < len(session.issued_version_ids or []) else None)
+            )
+            ver_withdrawn = False
+            if issued_vid is not None:
+                from app.models import ContentVersion
+
+                cv = db.get(ContentVersion, issued_vid)
+                if cv and cv.withdrawn:
+                    ver_withdrawn = True
+            if task is None or task.publish_status == "withdrawn" or ver_withdrawn:
+                withdrawn_task_ids.append(tid)
+
+        if withdrawn_task_ids:
+            inval_payload = {
+                "assessment_id": session.id,
+                "graded": False,
+                "invalidated_by_withdrawal": True,
+                "replacement_available": True,
+                "withdrawn_task_ids": withdrawn_task_ids,
+                "ungraded_reason": "withdrawn_mid_test",
+                "expected_count": session.expected_count,
+                "correct_count": 0,
+                "total": len(issued_ids),
+                "score_pct": 0,
+                "threshold_pct": 70,
+                "passed": False,
+                "next_review_days": None,
+                "notice": "Во время контрольной одно из заданий было отозвано. Результат не засчитан и не влияет на повторения — доступна бесплатная замена варианта.",
+                "bonus_awarded": 0,
+                "key_changed_during_test": False,
+                "mascot_summary": "Одно из заданий контрольной отозвано на проверку. Штрафа нет — нажми «Начать новый вариант».",
+                "items": [],
+            }
+            session.state = "withdrawn_mid_test"
+            session.finished_at = now
+            session.result_payload = inval_payload
+            db.commit()
+            return inval_payload
+
+        # G06 + Snapshot grading: grade strictly against the saved issued_snapshot (never mutated live task.answer!)
         is_graded = bool(session.is_graded and len(issued_ids) == session.expected_count)
+        if not is_graded:
+            ungraded_reason = "incomplete_set"
         for tid in issued_ids:
             task = db.get(Task, tid)
-            if not task or task.topic_id != topic_id:
+            snap = snap_by_id.get(tid)
+            if snap is not None:
+                expected_ans = str(snap.get("answer") or "")
+                a_type = snap.get("answer_type") or infer_answer_type(snap.get("statement_md"), expected_ans)
+                a_spec = snap.get("answer_spec")
+                stmt_md = str(snap.get("statement_md") or "")
+                sol_md = str(snap.get("solution_md") or "")
+                diff_val = snap.get("difficulty")
+                if task is not None and str(task.answer or "").strip() != expected_ans.strip():
+                    key_changed_during_test = True
+                raw_ans = ans_by_id.get(tid, "")
+                ok = bool(evaluate_typed_answer(raw_ans, expected_ans, answer_type=a_type, answer_spec=a_spec)["ok"]) if raw_ans.strip() else False
+                items.append({
+                    "task_id": tid,
+                    "difficulty": diff_val,
+                    "statement_md": stmt_md,
+                    "user_answer": raw_ans.strip(),
+                    "expected_answer": expected_ans,
+                    "answer_type": a_type,
+                    "correct": ok,
+                    "solution_md": sol_md,
+                    "graded_by_snapshot": True,
+                    "key_changed_during_test": bool(task is not None and str(task.answer or "").strip() != expected_ans.strip()),
+                })
+            elif task and task.topic_id == topic_id:
+                raw_ans = ans_by_id.get(tid, "")
+                ok = bool(evaluate_task_answer(raw_ans, task)["ok"]) if raw_ans.strip() else False
+                items.append({
+                    "task_id": task.id,
+                    "difficulty": task.difficulty,
+                    "statement_md": task.statement_md,
+                    "user_answer": raw_ans.strip(),
+                    "expected_answer": task.answer,
+                    "answer_type": task.answer_type,
+                    "correct": ok,
+                    "solution_md": task.solution_md,
+                    "graded_by_snapshot": False,
+                })
+            else:
                 continue
-            raw_ans = ans_by_id.get(tid, "")
-            ok = bool(evaluate_task_answer(raw_ans, task)["ok"]) if raw_ans.strip() else False
             if ok:
                 correct_count += 1
-            items.append({
-                "task_id": task.id,
-                "difficulty": task.difficulty,
-                "statement_md": task.statement_md,
-                "user_answer": raw_ans.strip(),
-                "expected_answer": task.answer,
-                "answer_type": task.answer_type,
-                "correct": ok,
-                "solution_md": task.solution_md,
-            })
             db.add(
                 Attempt(
                     user_id=user.id,
-                    task_id=task.id,
+                    task_id=tid,
                     topic_id=topic_id,
-                    user_answer=raw_ans.strip(),
+                    user_answer=ans_by_id.get(tid, "").strip(),
                     correct=ok,
                     used_hints=0,
                 )
             )
         total = len(issued_ids) or len(items)
     else:
+        # Stage 2 rule: assessment_id is MANDATORY for graded зачёт!
+        is_graded = False
+        ungraded_reason = "missing_assessment_id"
         seen_ids: set[int] = set()
         for ans in payload.answers:
             if ans.task_id in seen_ids or len(seen_ids) >= 9:
@@ -725,16 +852,14 @@ def submit_topic_test(
                 )
             )
         total = len(items)
-        is_graded = total == 9
 
-    # G05: Never divide an incomplete set by 9; mark incomplete set as ungraded practice
+    # G05: Never divide an incomplete set by 9; mark incomplete/missing-session set as ungraded practice
     score_pct = round(correct_count / total * 100) if total > 0 else 0
     # G08: Exact integer comparison before rounding (6/9 => 600 < 630 False; 7/9 => 700 >= 630 True)
     passed = bool(is_graded and total > 0 and (correct_count * 100 >= 70 * total))
 
     bonus_awarded = 0
     next_days = 1
-    now = utcnow()
     if is_graded:
         already_passed = db.scalar(
             select(TestSubmission.id).where(
@@ -791,7 +916,7 @@ def submit_topic_test(
             assessment_id=session.id if session else None,
             graded=is_graded,
             scoring_revision="v2",
-            needs_regrade=False,
+            needs_regrade=key_changed_during_test,
         )
     )
     _touch_streak(user)
@@ -805,26 +930,38 @@ def submit_topic_test(
         )
 
     if not is_graded:
-        mascot_summary = (
-            f"Тренировка без оценки завершена: {correct_count} из {total} ({score_pct}%). "
-            "Пока не хватает новых задач для зачёта — прогресс сохранён, на оценку не влияет."
-        )
-    elif topic.subject == "math":
-        mascot_summary = (
-            f"Мяу, блестяще! {correct_count} из {total} ({score_pct}%) — тема зачтена. Повторим через {next_days} дн.!"
-            if passed
-            else f"{correct_count} из {total} ({score_pct}%). До зачёта чуть-чуть не хватило — разбери ошибки ниже и вернёмся завтра!"
-        )
+        if ungraded_reason == "missing_assessment_id":
+            notice_text = "Контрольная отправлена без обязательного идентификатора сессии (assessment_id). Попытка засчитана как тренировка без оценки."
+            mascot_summary = f"Тренировка без зачёта: {correct_count} из {total} ({score_pct}%). Для зачёта открой контрольную через сервер (нужен assessment_id)."
+        else:
+            notice_text = "Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится."
+            mascot_summary = (
+                f"Тренировка без оценки завершена: {correct_count} из {total} ({score_pct}%). "
+                "Пока не хватает новых задач для зачёта — прогресс сохранён, на оценку не влияет."
+            )
     else:
-        mascot_summary = (
-            f"Плотина выдержала! {correct_count} из {total} ({score_pct}%) — зачёт! Следующее повторение через {next_days} дн."
-            if passed
-            else f"{correct_count} из {total} ({score_pct}%). Не беда — изучи разборы ниже, подкрутим слабые шаги и пересдадим!"
-        )
+        notice_text = None
+        if topic.subject == "math":
+            mascot_summary = (
+                f"Мяу, блестяще! {correct_count} из {total} ({score_pct}%) — тема зачтена. Повторим через {next_days} дн.!"
+                if passed
+                else f"{correct_count} из {total} ({score_pct}%). До зачёта чуть-чуть не хватило — разбери ошибки ниже и вернёмся завтра!"
+            )
+        else:
+            mascot_summary = (
+                f"Плотина выдержала! {correct_count} из {total} ({score_pct}%) — зачёт! Следующее повторение через {next_days} дн."
+                if passed
+                else f"{correct_count} из {total} ({score_pct}%). Не беда — изучи разборы ниже, подкрутим слабые шаги и пересдадим!"
+            )
 
     result_payload = {
         "assessment_id": session.id if session else None,
         "graded": is_graded,
+        "ungraded_reason": ungraded_reason,
+        "invalidated_by_withdrawal": False,
+        "replacement_available": False,
+        "key_changed_during_test": key_changed_during_test,
+        "needs_regrade": key_changed_during_test,
         "expected_count": 9,
         "correct_count": correct_count,
         "total": total,
@@ -832,7 +969,7 @@ def submit_topic_test(
         "threshold_pct": 70,
         "passed": passed,
         "next_review_days": next_days if is_graded else None,
-        "notice": None if is_graded else "Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.",
+        "notice": notice_text,
         "bonus_awarded": bonus_awarded,
         "mascot_summary": mascot_summary,
         "items": items,

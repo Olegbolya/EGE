@@ -157,6 +157,8 @@ def health(db: Session = Depends(get_db)):
 @router.get("/api/meta/version")
 def meta_version(db: Session = Depends(get_db)):
     """Service build & catalog report without any personal data (R01)."""
+    from app.content_governance import compute_commercial_readiness
+
     topics = list(db.scalars(select(Topic)))
     task_counts_rows = db.execute(
         select(Task.exam_type, Task.subject, func.count(Task.id))
@@ -176,9 +178,14 @@ def meta_version(db: Session = Depends(get_db)):
         active_tasks_total += c_int
         if key in by_track:
             by_track[key] += c_int
+    readiness = compute_commercial_readiness(db)
     return {
         "service": "bez-shpor-api",
         "version": _read_app_version(),
+        "publication_mode": readiness["publication_mode"],
+        "commercial_ready": readiness["commercial_ready"],
+        "tasks_commercial_verified": readiness["tasks_commercial_verified"],
+        "tasks_unverified_live": readiness["tasks_unverified_live"],
         "demo_login_enabled": bool(settings.ENABLE_DEMO_LOGIN),
         "llm_configured": bool(settings.LLM_API_KEY or settings.LLM_FALLBACK_API_KEY),
         "tts_configured": bool(settings.YANDEX_TTS_API_KEY),

@@ -691,9 +691,10 @@ def _gen_inf2(difficulty: int, rng: random.Random) -> dict[str, Any]:
 
 def _attach_generator_meta(item: dict[str, Any], topic_id: str, difficulty: int, seed: int | None) -> dict[str, Any]:
     from app.content_governance import (
-        DEFAULT_INTERNAL_CHANNELS,
+        DEFAULT_PREVIEW_CHANNELS,
         compute_norm_hash,
         compute_raw_hash,
+        compute_structural_family_id,
         infer_answer_type,
     )
 
@@ -701,14 +702,19 @@ def _attach_generator_meta(item: dict[str, Any], topic_id: str, difficulty: int,
     ans = str(item.get("answer") or "")
     item["origin"] = item.get("origin") or "internal_template"
     item["source"] = item["origin"]
-    item["license"] = item.get("license") if item.get("license") not in (None, "", "own") else "internal_template"
-    item["rights_status"] = "approved"
-    item["review_status"] = "reviewed"
-    item["publish_status"] = "live"
-    item["territory"] = "RU"
-    item["term_type"] = "perpetual"
-    item["allowed_channels"] = list(DEFAULT_INTERNAL_CHANNELS)
-    item["family_id"] = item.get("family_id") or f"{topic_id}:d{difficulty}"
+    item["license"] = item.get("license") if item.get("license") not in (None, "", "own", "internal_template") else "unverified"
+    item["rights_status"] = "unknown"
+    item["review_status"] = "draft"
+    item["subject_review_status"] = "draft"
+    item["editorial_review_status"] = "draft"
+    item["audio_review_status"] = "draft"
+    item["commercial_publish_allowed"] = False
+    item["external_ai_allowed"] = False
+    item["publish_status"] = "staged"
+    item["territory"] = "unknown"
+    item["term_type"] = "unknown"
+    item["allowed_channels"] = list(DEFAULT_PREVIEW_CHANNELS)
+    item["family_id"] = item.get("family_id") or compute_structural_family_id(topic_id, stmt)
     item["template_version"] = item.get("template_version") or "2026.2"
     item["seed_value"] = seed
     item["raw_hash"] = compute_raw_hash(stmt)
@@ -767,7 +773,13 @@ def _dispatch_generate(topic_id: str, difficulty: int, rng: random.Random) -> di
 
 def generate_task(topic_id: str, difficulty: int, seed: int | None = None) -> dict[str, Any]:
     rng = random.Random(seed) if seed is not None else random.SystemRandom()
-    item = _dispatch_generate(topic_id, difficulty, rng)
+    from app.generators_subfamilies import SUBFAMILY_GENERATORS
+
+    sub = SUBFAMILY_GENERATORS.get((topic_id, difficulty))
+    if sub is not None and rng.randint(0, 1) == 1:
+        item = sub(rng)
+    else:
+        item = _dispatch_generate(topic_id, difficulty, rng)
     return _attach_generator_meta(item, topic_id, difficulty, seed)
 
 
