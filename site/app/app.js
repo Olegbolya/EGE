@@ -267,6 +267,11 @@ const state = {
   adminInventory: null,
   adminNpdFinance: null,
   routeWhyOpen: {},
+  parentConfirmToken: null,
+  parentConfirmData: null,
+  parentConfirmError: null,
+  parentConfirmBusy: false,
+  parentConsentStatus: null,
   adminFamilies: [],
   adminSelectedFamily: null,
   adminFamilyDetail: null,
@@ -2031,6 +2036,7 @@ function updateMascotDOM() {
 const VALID_TABS = new Set(['today', 'lectures', 'bank', 'mistakes', 'bookmarks', 'exams', 'tutor', 'progress', 'achievements', 'billing', 'profile', 'parent', 'admin']);
 
 function syncHashFromState() {
+  if (state.parentConfirmToken) return;
   if (!state.token || !state.user) return;
   let path = `/${state.tab || 'today'}`;
   if (state.tab === 'lectures' && state.activeTopic?.id) {
@@ -2040,6 +2046,141 @@ function syncHashFromState() {
   if (window.location.hash !== desired) {
     window.history.replaceState(null, '', desired);
   }
+}
+
+function _parseParentConfirmTokenFromHash() {
+  const h = String(window.location.hash || '');
+  if (!h.startsWith('#/parent-confirm')) return null;
+  const qIdx = h.indexOf('?');
+  if (qIdx === -1) return '';
+  try {
+    const sp = new URLSearchParams(h.slice(qIdx + 1));
+    return String(sp.get('token') || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function loadParentConfirmToken(token) {
+  state.parentConfirmToken = token;
+  state.parentConfirmData = null;
+  state.parentConfirmError = null;
+  state.parentConfirmBusy = true;
+  render();
+  if (!token) {
+    state.parentConfirmError = 'В ссылке отсутствует токен подтверждения.';
+    state.parentConfirmBusy = false;
+    render();
+    return;
+  }
+  try {
+    const res = await api(`/api/parent-consent/${encodeURIComponent(token)}`, { ignoreAuth: true });
+    state.parentConfirmData = res;
+  } catch (err) {
+    state.parentConfirmError = err.message || 'Не удалось загрузить запрос подтверждения.';
+  } finally {
+    state.parentConfirmBusy = false;
+    render();
+  }
+}
+
+async function loadParentConsentStatus() {
+  if (!state.token) return;
+  try {
+    state.parentConsentStatus = await api('/api/parent-consent/status');
+  } catch {
+    state.parentConsentStatus = null;
+  }
+}
+
+function _consentStatusBadge(st) {
+  const map = {
+    not_required: ['Не требуется', 'chip-teal'],
+    pending: ['Ожидает подтверждения', 'chip-amber'],
+    verified: ['Подтверждено', 'chip-lime'],
+    rejected: ['Отклонено', 'chip-coral'],
+    revoked: ['Отозвано', 'chip-coral'],
+    expired: ['Срок истёк', 'chip-amber']
+  };
+  const [label, cls] = map[st] || [st || 'Не указано', 'chip-blue'];
+  return `<span class="chip ${cls}">${esc(label)}</span>`;
+}
+
+function renderParentConfirmPage() {
+  const tok = state.parentConfirmToken || '';
+  const data = state.parentConfirmData;
+  const req = data?.request;
+  const student = data?.student;
+  const busy = state.parentConfirmBusy;
+  const err = state.parentConfirmError;
+  return `
+  <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg)">
+    <div class="card" style="max-width:620px;width:100%;padding:28px" id="parent-confirm-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap">
+        <div>
+          <span class="chip chip-blue">без Шпор · 152-ФЗ</span>
+          <h1 style="font-family:var(--fd);font-size:1.35rem;margin-top:8px">Подтверждение законного представителя</h1>
+        </div>
+        ${req ? _consentStatusBadge(req.status) : ''}
+      </div>
+      ${busy ? `<p class="muted">Загружаем данные запроса…</p>` : err ? `
+        <div class="notice notice-warn" style="margin-bottom:14px">${esc(err)}</div>
+        <a href="/app/" class="btn btn-soft">Вернуться в кабинет</a>
+      ` : req ? `
+        ${data.demo_warning ? `<div class="notice notice-warn" style="margin-bottom:14px">⚠️ ${esc(data.demo_warning)}</div>` : ''}
+        <div style="background:var(--bg);border-radius:12px;padding:14px;margin-bottom:14px;font-size:.92rem;line-height:1.5">
+          <div><b>Ученик:</b> ${esc(student?.name || 'Ученик')} (возрастная категория: <code>${esc(student?.age_category || 'under_14')}</code>)</div>
+          <div><b>Email родителя:</b> <code>${esc(req.parent_email || '—')}</code></div>
+          <div><b>Версия согласия и документов:</b> <code>${esc(req.consent_version || 'draft-2026-03.1')}</code></div>
+          <div><b>Режим доставки:</b> <code>${esc(req.delivery_mode || 'demo_test')}</code>${req.is_demo_verification ? ' · <b>демо-подтверждение (не для коммерции)</b>' : ''}</div>
+          <div><b>Действует до:</b> ${req.expires_at ? esc(new Date(req.expires_at).toLocaleString('ru-RU')) : '—'}</div>
+        </div>
+        <p class="small muted" style="margin-bottom:14px">${esc(data.consent_summary || '')}</p>
+        ${req.status === 'pending' ? `
+          <form id="parent-confirm-form" data-pc-token="${esc(tok)}" style="display:flex;flex-direction:column;gap:12px">
+            <div class="field-row-2">
+              <div class="field">
+                <label>ФИО / имя родителя (по желанию)</label>
+                <input name="parent_name" type="text" value="${esc(req.parent_name || '')}" placeholder="Например, Анна Ивановна">
+              </div>
+              <div class="field">
+                <label>Основание полномочий</label>
+                <select name="authority_basis" class="select">
+                  <option value="parent">Родитель</option>
+                  <option value="guardian">Опекун / попечитель</option>
+                  <option value="adoptive_parent">Усыновитель</option>
+                </select>
+              </div>
+            </div>
+            <label class="check-line">
+              <input type="checkbox" name="email_confirmed" required>
+              <span>Подтверждаю, что адрес <b>${esc(req.parent_email)}</b> принадлежит мне (подтверждение email).</span>
+            </label>
+            <label class="check-line">
+              <input type="checkbox" name="authority_confirmed" required>
+              <span>Подтверждаю полномочия законного представителя и даю согласие на использование сервиса «без Шпор» несовершеннолетним (согласие на рекламу не требуется).</span>
+            </label>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+              <button type="submit" class="btn btn-primary">Подтвердить согласие</button>
+              <button type="button" class="btn btn-danger" data-pc-reject="${esc(tok)}">Отклонить</button>
+            </div>
+          </form>
+        ` : req.status === 'verified' ? `
+          <div class="notice notice-ok" style="margin-bottom:14px">
+            ✅ Согласие подтверждено ${req.verified_at ? esc(new Date(req.verified_at).toLocaleString('ru-RU')) : ''}.
+            ${req.is_demo_verification ? '<b>Внимание:</b> это тестовое демо-подтверждение — оно НЕ действительно в коммерческом режиме.' : ''}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn btn-danger" data-pc-revoke-token="${esc(tok)}">Отозвать согласие</button>
+            <a href="/app/" class="btn btn-soft">Перейти в кабинет</a>
+          </div>
+        ` : `
+          <div class="notice notice-warn" style="margin-bottom:14px">Текущий статус запроса: <b>${esc(req.status)}</b>. При необходимости ученик может отправить новый запрос.</div>
+          <a href="/app/" class="btn btn-soft">Вернуться в кабинет</a>
+        `}
+      ` : ''}
+    </div>
+  </div>`;
 }
 
 async function applyHashRoute() {
@@ -2092,6 +2233,11 @@ function loadLandingDiagDraft() {
 async function bootstrap() {
   loadLandingDiagDraft();
   loadBankSeriesFromStorage();
+  const pcTok = _parseParentConfirmTokenFromHash();
+  if (pcTok !== null) {
+    await loadParentConfirmToken(pcTok);
+    return;
+  }
   try {
     const sp = new URLSearchParams(window.location.search);
     if (sp.get('mode') === 'register' || sp.get('from') === 'diag') state.authMode = 'register';
@@ -2274,6 +2420,7 @@ async function loadCurrentTabData() {
     } else if (t === 'profile') {
       const me = await api('/api/auth/me').catch(() => null);
       if (me) state.user = me.user || me;
+      await loadParentConsentStatus();
     } else if (t === 'parent') {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
@@ -5263,6 +5410,32 @@ function renderProfileTab() {
           Версия документов: <code>${esc(u.docs_accepted_version || u.offer_version || 'draft-2026-03.1')}</code> ·
           Возрастная категория: <code>${esc(u.age_category || 'adult_18_plus')}</code>
         </div>
+        <div style="margin-top:8px;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)" id="profile-parent-consent-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <b class="small">Статус согласия законного представителя</b>
+            ${_consentStatusBadge(state.parentConsentStatus?.parent_consent_status || u.parent_consent_status || 'not_required')}
+          </div>
+          <div class="xs muted" style="margin-bottom:8px">
+            Отметка ученика при регистрации сама по себе не подтверждает согласие. Для несовершеннолетних требуется подтверждение родителя по отдельной ссылке (в тестовом режиме ссылка помечается как демо и не действует в коммерции).
+          </div>
+          <form id="parent-consent-req-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input name="parent_email" type="email" required placeholder="email родителя" class="route-inp" style="flex:1;min-width:170px">
+            <button type="submit" class="btn btn-soft btn-sm">Отправить запрос родителю</button>
+            ${(u.parent_consent_status === 'verified' || u.parent_consent_status === 'pending' || state.parentConsentStatus?.parent_consent_status === 'verified')
+              ? `<button type="button" class="btn btn-danger btn-sm" data-pc-revoke-self>Отозвать согласие</button>` : ''}
+          </form>
+          ${(state.parentConsentStatus?.requests || []).length ? `
+            <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
+              ${(state.parentConsentStatus.requests || []).slice(0, 3).map((r) => `
+                <div class="xs" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  <code>${esc(r.status)}</code> · ${esc(r.parent_email)} · v<code>${esc(r.consent_version)}</code>
+                  ${r.is_demo_verification ? '<span class="chip chip-amber xs">демо</span>' : ''}
+                  ${r.confirm_url ? `<a href="${esc(r.confirm_url)}" class="btn btn-ghost btn-sm" style="padding:2px 8px">Открыть страницу подтверждения →</a>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
       </div>
     </section>
 
@@ -5641,9 +5814,19 @@ function renderAdminNpdFinancePanel() {
       <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Возвраты</span><b class="kpi-val coral">${fmtRub(f.refunds_total_rub)}</b></div>
       <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Остаток лимита НПД (${f.limit_used_pct}%)</span><b class="kpi-val teal">${fmtRub(f.remaining_limit_rub)}</b><span class="xs muted">из ${fmtRub(f.npd_annual_limit_rub)}</span></div>
     </div>
-    <div class="xs muted" style="margin-bottom:12px">
-      Платежей: <b>${f.payments_count}</b> · Чеков сформировано: <b>${f.receipts_issued_count}</b> · Оплат без подтверждённого чека: <b>${f.payments_without_receipt_count}</b> · Ошибок чеков: <b>${f.receipt_errors_count}</b>
+    <div class="xs muted" style="margin-bottom:8px">
+      Контур расчёта: <b>только production</b> · Часовой пояс: <b>${esc(f.timezone || 'Europe/Moscow (UTC+3)')}</b> ·
+      Платежей: <b>${f.payments_count}</b> · Ошибок оплаты: <b>${f.failed_payments_count || 0}</b> · Чеков сформировано: <b>${f.receipts_issued_count}</b> · Оплат без подтверждённого чека: <b>${f.payments_without_receipt_count}</b> · Ошибок чеков: <b>${f.receipt_errors_count}</b>
+      ${f.cross_year_refunds_rub ? ` · Межгодовые возвраты: <b>${fmtRub(f.cross_year_refunds_rub)}</b>` : ''}
     </div>
+    ${(f.demo_summary || f.sandbox_summary) ? `
+      <div class="xs muted" style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line)">
+        <b>Исключено из реальных доходов НПД:</b>
+        Demo — ${f.demo_summary?.payments_count || 0} оплат (${fmtRub(f.demo_summary?.net_income_rub || 0)}) ·
+        Sandbox — ${f.sandbox_summary?.payments_count || 0} оплат (${fmtRub(f.sandbox_summary?.net_income_rub || 0)})
+      </div>
+    ` : ''}
+    ${f.official_fns_disclaimer ? `<div class="xs muted" style="margin-bottom:12px">ℹ️ ${esc(f.official_fns_disclaimer)}</div>` : ''}
 
     <div class="grid-2">
       <form id="npd-external-income-form" style="padding:12px;background:var(--bg);border-radius:10px">
@@ -5900,10 +6083,57 @@ function renderPersonalRouteCard(route, opts = {}) {
   const skipped = route.skipped_topics || [];
   const alts = route.available_alternatives || [];
   const diagSaved = opts.diagSaved || null;
+  const customIds = Array.isArray(route.custom_topics) ? route.custom_topics : [];
+  const customSet = new Set(customIds);
+  const addableTopics = alts.filter((a) => !customSet.has(a.topic_id));
+
+  const customBuilderHTML = rMode === 'custom' ? `
+    <div class="card" style="margin-bottom:16px;padding:16px" id="custom-route-builder">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div>
+          <h3 style="margin:0;font-size:1.02rem">🛠️ Конструктор собственного маршрута</h3>
+          <div class="xs muted">Здесь только выбранные вами темы (${customIds.length}). Остальные темы всегда доступны в общем каталоге «Лекции и темы».</div>
+        </div>
+        ${customIds.length ? `<button type="button" class="btn btn-ghost btn-sm" data-custom-route-clear>Очистить (с нуля)</button>` : ''}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <select id="custom-route-add-select" class="route-inp" style="flex:1;min-width:220px">
+          ${addableTopics.length
+            ? addableTopics.map((a) => `<option value="${esc(a.topic_id)}">${esc(a.exam_type ? a.exam_type.toUpperCase() + ' · ' : '')}${isInf(a.subject) ? 'Инф' : 'Мат'} · №${esc(a.kim_number || '—')} — ${esc(a.title)}</option>`).join('')
+            : `<option value="">Все доступные темы уже добавлены</option>`}
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" data-custom-route-add ${addableTopics.length ? '' : 'disabled'}>+ Добавить тему</button>
+      </div>
+      ${seq.length ? `
+        <div class="route-seq" id="custom-route-list">
+          ${seq.map((item, idx) => `
+            <div class="route-seq-item ${esc(item.status)}" data-custom-item="${esc(item.topic_id)}">
+              <span class="route-seq-num">${idx + 1}</span>
+              <div class="route-seq-body">
+                <b>${esc(item.title)} <span class="xs muted">· ${isInf(item.subject) ? 'Инф' : 'Мат'} · № ${esc(item.kim_number || '—')}</span></b>
+                <span class="xs muted">${esc(item.topic_state_label || item.reason || '')}</span>
+              </div>
+              <div class="route-seq-acts">
+                <button type="button" class="btn btn-ghost btn-sm" data-custom-route-move="up" data-custom-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="Выше">↑</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-custom-route-move="down" data-custom-idx="${idx}" ${idx === seq.length - 1 ? 'disabled' : ''} title="Ниже">↓</button>
+                <button type="button" class="btn btn-soft btn-sm" data-open-topic="${esc(item.topic_id)}">Открыть</button>
+                <button type="button" class="btn btn-danger btn-sm" data-custom-route-remove="${esc(item.topic_id)}" title="Убрать из маршрута">✕</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : `
+        <div class="notice" style="background:var(--bg);border:1px dashed var(--line)">
+          Маршрут пока пуст — добавьте нужные темы из списка выше или откройте любую тему через общий каталог.
+        </div>
+      `}
+    </div>
+  ` : '';
 
   return `
   <section class="route-blocks-section" id="personal-route-card">
     ${modeBar}
+    ${customBuilderHTML}
     ${state.routeEditOpen ? `
       <div class="route-editor">
         <div class="route-editor-grid">
@@ -6462,6 +6692,10 @@ function openParentPrintReport(child) {
 function render() {
   const root = document.getElementById('app');
   if (!root) return;
+  if (state.parentConfirmToken !== null) {
+    root.innerHTML = renderParentConfirmPage();
+    return;
+  }
   if (!state.token || !state.user) {
     root.innerHTML = renderAuthView();
   } else {
@@ -8191,6 +8425,106 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  if (target.closest('[data-custom-route-add]')) {
+    const sel = document.getElementById('custom-route-add-select');
+    const tid = sel ? String(sel.value || '').trim() : '';
+    if (!tid) return;
+    const cur = Array.isArray(state.dashboard?.personal_route?.custom_topics) ? [...state.dashboard.personal_route.custom_topics] : [];
+    if (!cur.includes(tid)) cur.push(tid);
+    try {
+      const res = await api('/api/route/preferences', { method: 'PATCH', body: { mode: 'custom', enabled: true, custom_topics: cur } });
+      if (state.dashboard && res.personal_route) state.dashboard.personal_route = res.personal_route;
+      if (res.user) state.user = res.user;
+      toast('Тема добавлена в собственный маршрут', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось добавить тему', 'error');
+    }
+    return;
+  }
+  if (target.closest('[data-custom-route-clear]')) {
+    try {
+      const res = await api('/api/route/preferences', { method: 'PATCH', body: { mode: 'custom', enabled: true, custom_topics: [] } });
+      if (state.dashboard && res.personal_route) state.dashboard.personal_route = res.personal_route;
+      if (res.user) state.user = res.user;
+      toast('Собственный маршрут очищен. Общий каталог остаётся доступен.', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось очистить маршрут', 'error');
+    }
+    return;
+  }
+  const crRemBtn = target.closest('[data-custom-route-remove]');
+  if (crRemBtn) {
+    const tid = crRemBtn.getAttribute('data-custom-route-remove');
+    const cur = (state.dashboard?.personal_route?.custom_topics || []).filter((id) => id !== tid);
+    try {
+      const res = await api('/api/route/preferences', { method: 'PATCH', body: { mode: 'custom', enabled: true, custom_topics: cur } });
+      if (state.dashboard && res.personal_route) state.dashboard.personal_route = res.personal_route;
+      if (res.user) state.user = res.user;
+      toast('Тема убрана из маршрута', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось убрать тему', 'error');
+    }
+    return;
+  }
+  const crMoveBtn = target.closest('[data-custom-route-move]');
+  if (crMoveBtn) {
+    const dir = crMoveBtn.getAttribute('data-custom-route-move');
+    const idx = Number(crMoveBtn.getAttribute('data-custom-idx'));
+    const cur = [...(state.dashboard?.personal_route?.custom_topics || [])];
+    const swapIdx = dir === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx >= 0 && swapIdx < cur.length) {
+      [cur[idx], cur[swapIdx]] = [cur[swapIdx], cur[idx]];
+      try {
+        const res = await api('/api/route/preferences', { method: 'PATCH', body: { mode: 'custom', enabled: true, custom_topics: cur } });
+        if (state.dashboard && res.personal_route) state.dashboard.personal_route = res.personal_route;
+        if (res.user) state.user = res.user;
+        render();
+      } catch (err) {
+        toast(err.message || 'Не удалось изменить порядок', 'error');
+      }
+    }
+    return;
+  }
+  const pcRejBtn = target.closest('[data-pc-reject]');
+  if (pcRejBtn) {
+    const tok = pcRejBtn.getAttribute('data-pc-reject');
+    try {
+      await api(`/api/parent-consent/${encodeURIComponent(tok)}/reject`, { method: 'POST', body: { reason: 'Отклонено законным представителем' }, ignoreAuth: true });
+      await loadParentConfirmToken(tok);
+      toast('Запрос согласия отклонён', 'info');
+    } catch (err) {
+      toast(err.message || 'Не удалось отклонить запрос', 'error');
+    }
+    return;
+  }
+  const pcRevTokBtn = target.closest('[data-pc-revoke-token]');
+  if (pcRevTokBtn) {
+    const tok = pcRevTokBtn.getAttribute('data-pc-revoke-token');
+    try {
+      await api(`/api/parent-consent/${encodeURIComponent(tok)}/revoke`, { method: 'POST', body: { reason: 'Отозвано на странице подтверждения' }, ignoreAuth: true });
+      await loadParentConfirmToken(tok);
+      toast('Согласие отозвано', 'info');
+    } catch (err) {
+      toast(err.message || 'Не удалось отозвать согласие', 'error');
+    }
+    return;
+  }
+  if (target.closest('[data-pc-revoke-self]')) {
+    try {
+      await api('/api/parent-consent/revoke', { method: 'POST', body: { reason: 'Отзыв согласия из профиля' } });
+      await loadParentConsentStatus();
+      const me = await api('/api/auth/me').catch(() => null);
+      if (me) state.user = me.user || me;
+      toast('Согласие законного представителя отозвано', 'info');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось отозвать согласие', 'error');
+    }
+    return;
+  }
   const routeWhyBtn = target.closest('[data-route-why-toggle]');
   if (routeWhyBtn) {
     const sid = routeWhyBtn.getAttribute('data-route-why-toggle');
@@ -9009,6 +9343,51 @@ document.addEventListener('submit', async (e) => {
     return;
   }
 
+  if (form.id === 'parent-confirm-form') {
+    e.preventDefault();
+    const tok = form.getAttribute('data-pc-token');
+    const fd = new FormData(form);
+    try {
+      const res = await api(`/api/parent-consent/${encodeURIComponent(tok)}/confirm`, {
+        method: 'POST',
+        body: {
+          parent_name: String(fd.get('parent_name') || '').trim() || null,
+          authority_basis: String(fd.get('authority_basis') || 'parent'),
+          email_confirmed: Boolean(fd.get('email_confirmed')),
+          authority_confirmed: Boolean(fd.get('authority_confirmed'))
+        },
+        ignoreAuth: true
+      });
+      await loadParentConfirmToken(tok);
+      toast(res.warning ? 'Демо-подтверждение сохранено (не для коммерции)' : 'Согласие законного представителя подтверждено', 'success');
+    } catch (err) {
+      toast(err.message || 'Не удалось подтвердить согласие', 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'parent-consent-req-form') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      const res = await api('/api/parent-consent/request', {
+        method: 'POST',
+        body: {
+          parent_email: String(fd.get('parent_email') || '').trim(),
+          delivery_mode: 'demo_test'
+        }
+      });
+      await loadParentConsentStatus();
+      const me = await api('/api/auth/me').catch(() => null);
+      if (me) state.user = me.user || me;
+      toast(res.test_mode_notice || 'Запрос подтверждения создан', 'success');
+      render();
+    } catch (err) {
+      toast(err.message || 'Не удалось создать запрос', 'error');
+    }
+    return;
+  }
+
   if (form.id === 'npd-external-income-form') {
     e.preventDefault();
     const fd = new FormData(form);
@@ -9449,6 +9828,12 @@ document.addEventListener('change', (e) => {
 
 // URL hash navigation support (BS-16)
 window.addEventListener('hashchange', async () => {
+  const pcTok = _parseParentConfirmTokenFromHash();
+  if (pcTok !== null) {
+    await loadParentConfirmToken(pcTok);
+    return;
+  }
+  state.parentConfirmToken = null;
   if (!state.token) return;
   if (applyHashRoute()) {
     render();

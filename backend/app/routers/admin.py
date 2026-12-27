@@ -676,12 +676,13 @@ def admin_content_inventory(
 @router.get("/api/admin/finance/npd-summary")
 def admin_npd_finance_summary(
     year: int | None = Query(default=None, ge=2019, le=2100),
+    month: int | None = Query(default=None, ge=1, le=12),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     from app.npd_finance import build_npd_finance_summary
 
-    return build_npd_finance_summary(db, year=year)
+    return build_npd_finance_summary(db, year=year, month=month)
 
 
 @router.post("/api/admin/finance/external-income")
@@ -691,13 +692,15 @@ def admin_add_external_npd_income(
     db: Session = Depends(get_db),
 ):
     from app.models import ExternalNpdIncome
-    from app.npd_finance import build_npd_finance_summary
+    from app.npd_finance import build_npd_finance_summary, normalize_payment_env
 
+    eff_env = normalize_payment_env(payload.payment_env, default="production")
     row = ExternalNpdIncome(
         year=payload.year,
         month=payload.month,
         amount_rub=payload.amount_rub,
         description=payload.description.strip(),
+        payment_env=eff_env,
         created_by=_admin.id,
     )
     db.add(row)
@@ -797,20 +800,22 @@ def admin_complete_order_refund(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    from app.npd_finance import apply_order_refund
+    from app.npd_finance import apply_order_refund, parse_iso_utc_naive
 
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Заказ не найден.")
     if order.status != "paid":
         raise HTTPException(status_code=400, detail="Заказ не оплачен.")
+    comp_dt = parse_iso_utc_naive(payload.completed_at) if payload.completed_at else None
     info = apply_order_refund(
         db,
         order,
-        refund_amount_rub=payload.refund_amount_rub if payload.refund_amount_rub is not None else order.refund_amount_rub,
+        refund_amount_rub=payload.refund_amount_rub,
         reason=payload.reason,
         actor_id=_admin.id,
         complete_now=True,
+        completed_at=comp_dt,
     )
     db.commit()
     db.refresh(order)

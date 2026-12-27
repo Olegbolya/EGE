@@ -50,6 +50,8 @@ class User(Base):
     consent_recorded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     parent_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    parent_consent_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_required")  # not_required | pending | verified | rejected | revoked | expired
+    parent_consent_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     parent_stats_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     docs_accepted_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
@@ -119,7 +121,8 @@ class Order(Base):
 
     promo_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     payment_method: Mapped[str] = mapped_column(String(20), nullable=False, default="sbp")  # sbp | card
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")  # pending | paid | cancelled
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")  # pending | paid | failed | cancelled
+    payment_env: Mapped[str] = mapped_column(String(16), nullable=False, default="demo")  # demo | sandbox | production
     auto_renew: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     subscription_id: Mapped[int | None] = mapped_column(ForeignKey("subscriptions.id", ondelete="SET NULL"), nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
@@ -565,8 +568,47 @@ class NpdReceipt(Base):
     partner_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    payment_env: Mapped[str] = mapped_column(String(16), nullable=False, default="demo")  # demo | sandbox | production
     issued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class OrderRefund(Base):
+    __tablename__ = "order_refunds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True, nullable=False)
+    event_key: Mapped[str | None] = mapped_column(String(100), unique=True, index=True, nullable=True)
+    amount_rub: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="completed")  # requested | approved | completed | rejected
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payment_env: Mapped[str] = mapped_column(String(16), nullable=False, default="demo")  # demo | sandbox | production
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class ParentConsentRequest(Base):
+    __tablename__ = "parent_consent_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(96), unique=True, index=True, nullable=False)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    parent_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    parent_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")  # pending | verified | rejected | revoked | expired
+    consent_version: Mapped[str] = mapped_column(String(40), nullable=False, default="draft-2026-03.1")
+    declared_by_student: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    email_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    authority_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    authority_basis: Mapped[str | None] = mapped_column(String(64), nullable=True)  # parent | guardian | adoptive_parent
+    delivery_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="demo_test")  # demo_test | email
+    is_demo_verification: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
@@ -578,6 +620,7 @@ class ExternalNpdIncome(Base):
     month: Mapped[int] = mapped_column(Integer, nullable=False)
     amount_rub: Mapped[int] = mapped_column(Integer, nullable=False)
     description: Mapped[str] = mapped_column(String(255), nullable=False, default="Доход от иной деятельности на НПД")
+    payment_env: Mapped[str] = mapped_column(String(16), nullable=False, default="production")  # demo | sandbox | production
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 

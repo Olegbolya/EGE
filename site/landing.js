@@ -153,7 +153,7 @@ var FAQ=[
 ['Можно ли заниматься со смартфона?','Да, интерфейс адаптирован под смартфоны и планшеты: чат, тренажёры, теория и пробники работают в мобильном браузере без установки приложений.'],
 ['Что входит в бесплатный тариф?','Диагностика, базовый план, доступ к стартовому банку заданий, 15 сообщений ИИ-репетитору и один тренировочный вариант.'],
 ['Какие ограничения действуют на использование ИИ?','Без регистрации на лендинге доступно 3 демо-сообщения. После бесплатной регистрации — 15 сообщений ИИ-репетитору. В PRO — 300 / 550 сообщений и 30 / 55 проверок 2-й части в месяц.'],
-['Как отменить подписку?','В личном кабинете: «Подписка → Отменить». Доступ к PRO сохранится до конца оплаченного периода, автосписание отключится сразу.'],
+['Как отменить подписку?','По умолчанию доступ оплачивается разово за выбранный период — автоматических списаний нет. Если автопродление включено на тарифе, его можно отключить в один клик в личном кабинете («Подписка → Отменить»).'],
 ['Как вернуть деньги?','Отменить продление, отозвать реквизиты и подать электронное обращение за возвратом можно прямо в личном кабинете — без каких-либо порогов по объёму использованных лимитов. Возврат рассматривается в соответствии со ст. 32 Закона РФ «О защите прав потребителей» и ст. 782 ГК РФ; срок зачисления — 3–10 рабочих дней в зависимости от банка.'],
 ['Будут ли добавляться другие предметы?','Да. После запуска математики и информатики планируем физику и русский язык. Анонсы публикуем прямо на сайте и в личном кабинете.']
 ];
@@ -2157,7 +2157,7 @@ root.innerHTML='<div class="per-toggle" role="tablist">'+PRICING.periods.map(fun
 '<a href="/app/?mode=register" class="btn btn-primary btn-block">Выбрать 1 предмет</a></div>'+
 '<div class="price-card pro"><span class="pc-pop">'+icon('zap')+'Выбор учеников</span><div class="pc-head"><span class="chip chip-lime">PRO · 2 предмета · '+per.m+' '+plural(per.m,'мес.','мес.','мес.')+'</span><h3>Полная подготовка</h3><div class="pc-price"><b>'+fmt(per.price)+' ₽</b><span>/мес.</span></div><div class="pc-total">Итого '+rub(per.total)+' за '+per.m+' '+plural(per.m,'месяц','месяца','месяцев')+(save?' · выгода '+save+'%':'')+'</div></div>'+
 '<ul class="pc-list"><li>'+icon('checkCircle')+'Математика + информатика полностью</li><li>'+icon('checkCircle')+'Кот Пифагор и Бобёр Байт</li><li>'+icon('checkCircle')+'550 сообщений маскотам/мес.</li><li>'+icon('checkCircle')+'55 проверок ч.2 · 45 мин голоса</li><li>'+icon('checkCircle')+'Персональный план с пересборкой</li><li>'+icon('checkCircle')+'Статистика и отчёты родителям</li></ul>'+
-'<a href="/app/?mode=register" class="btn btn-lime btn-block">Подключить PRO '+icon('arrowR')+'</a><span class="pc-cancel">Отмена в один клик · СБП +15 бонусов</span></div></div>'+
+'<a href="/app/?mode=register" class="btn btn-lime btn-block">Подключить PRO '+icon('arrowR')+'</a><span class="pc-cancel">'+(S.autoRenewEnabled?'Отмена в один клик':'Разовая оплата · без автосписаний')+' · СБП +15 бонусов</span></div></div>'+
 '<div class="booster-note"><span>⚡ Нужны ещё проверки 2-й части или живой голос? Разовый микро-пакет <b>«Бустер» — 190 ₽</b> (+30 проверок ч.2 и +30 мин голоса).</span><a href="/app/" class="btn btn-primary btn-sm">Открыть кабинет</a></div>'+
 '<div class="price-table"><table><thead><tr><th>Возможности</th><th>Бесплатно</th><th class="us">Платные тарифы</th></tr></thead><tbody>'+
 PRICING.rows.map(function(r){
@@ -2165,7 +2165,7 @@ PRICING.rows.map(function(r){
  var p=r[2]==='Да'?icon('checkCircle'):r[2];
  return '<tr><td>'+r[0]+'</td><td>'+f+'</td><td class="us">'+p+'</td></tr>';
 }).join('')+'</tbody></table></div>'+
-'<p class="price-note">'+icon('info')+'Списание бонусов — до 15% от чека. Оплата по СБП даёт +15 бонусных баллов. Автопродление отключается в один клик в кабинете.</p>';
+'<p class="price-note">'+icon('info')+'Списание бонусов — до 15% от чека. Оплата по СБП даёт +15 бонусных баллов. '+(S.autoRenewEnabled?'Автопродление отключается в один клик в кабинете.':'Разовая оплата выбранного периода. Автоматических списаний нет.')+'</p>';
 }
 on(root,'click','[data-per]',function(e,b){st.p=parseInt(b.getAttribute('data-per'),10);render()});
 render();
@@ -2421,6 +2421,15 @@ fetch('/api/meta/version').then(function(r){return r.ok?r.json():null}).then(fun
  var ts=D.getElementById('heroTasksStat'),tp=D.getElementById('heroTopicsStat');
  if(ts&&m.catalog.active_tasks_total){ts.setAttribute('data-to',String(m.catalog.active_tasks_total));ts.textContent=fmt(m.catalog.active_tasks_total);}
  if(tp&&m.catalog.topics_total){tp.setAttribute('data-to',String(m.catalog.topics_total));tp.textContent=fmt(m.catalog.topics_total);}
+}).catch(function(){});
+fetch('/api/legal/operator').then(function(r){return r.ok?r.json():null}).then(function(op){
+ if(!op)return;
+ var nextVal=Boolean(op.auto_renew_enabled);
+ if(Boolean(S.autoRenewEnabled)!==nextVal){
+  S.autoRenewEnabled=nextVal;
+  var pr=$('#pricing .pricing-root');
+  if(pr)createPricing(pr);
+ }
 }).catch(function(){});
 }
 init();

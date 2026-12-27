@@ -207,6 +207,7 @@ class ExternalNpdIncomeIn(BaseModel):
     month: int = Field(ge=1, le=12)
     amount_rub: int = Field(ge=1, le=100_000_000)
     description: str = Field(default="Доход от иной деятельности на НПД", min_length=2, max_length=255)
+    payment_env: Literal["demo", "sandbox", "production"] = "production"
 
 
 class NpdPauseIn(BaseModel):
@@ -224,17 +225,43 @@ class NpdReceiptStatusIn(BaseModel):
 class NpdPaymentEventIn(BaseModel):
     order_id: int
     event_id: str = Field(min_length=2, max_length=100)
-    status: Literal["paid", "refunded"] = "paid"
+    status: Literal["paid", "refunded", "failed"] = "paid"
+    payment_env: Literal["demo", "sandbox", "production"] = "production"
     refund_amount_rub: int | None = Field(default=None, ge=1)
+    occurred_at: str | None = None
 
 
 class AdminRefundCompleteIn(BaseModel):
     refund_amount_rub: int | None = Field(default=None, ge=1)
     reason: str = Field(default="Возврат средств обработан", min_length=2, max_length=500)
+    completed_at: str | None = None
 
 
 class ParentLinkIn(BaseModel):
     invite_code: str = Field(min_length=3, max_length=40)
+
+
+class ParentConsentRequestIn(BaseModel):
+    parent_email: str = Field(min_length=5, max_length=255)
+    parent_name: str | None = Field(default=None, max_length=120)
+    delivery_mode: Literal["demo_test", "email"] = "demo_test"
+    expires_hours: int = Field(default=72, ge=1, le=720)
+
+
+class ParentConsentConfirmIn(BaseModel):
+    email_confirmed: bool = False
+    authority_confirmed: bool = False
+    authority_basis: Literal["parent", "guardian", "adoptive_parent"] = "parent"
+    parent_name: str | None = Field(default=None, max_length=120)
+
+
+class ParentConsentRejectIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class ParentConsentRevokeIn(BaseModel):
+    student_id: int | None = None
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class AdminGenerateIn(BaseModel):

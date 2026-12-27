@@ -464,6 +464,7 @@ def confirm_order_demo(
     }
 
     order.status = "paid"
+    order.payment_env = "demo"
     order.paid_at = now
     order.subscription_id = sub.id
     order.receipt_demo = receipt
@@ -473,6 +474,7 @@ def confirm_order_demo(
         event_key=f"demo_confirm:order:{order.id}",
         tariff=tariff,
         is_demo=True,
+        payment_env="demo",
     )
     db.commit()
     db.refresh(order)
@@ -572,12 +574,34 @@ def handle_payment_event(
     db: Session = Depends(get_db),
 ):
     """Idempotent provider payment event webhook (demo/admin safe — never duplicates NPD receipt)."""
-    from app.npd_finance import apply_order_refund, ensure_npd_receipt_for_order
+    from app.npd_finance import (
+        apply_order_refund,
+        ensure_npd_receipt_for_order,
+        normalize_payment_env,
+        parse_iso_utc_naive,
+    )
 
     order = db.get(Order, payload.order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Заказ не найден.")
     tariff = TARIFF_MAP.get(order.tariff_code, {"code": order.tariff_code, "duration_days": 30, "is_booster": False})
+    eff_env = normalize_payment_env(payload.payment_env, default="production")
+    occurred_dt = parse_iso_utc_naive(payload.occurred_at) if payload.occurred_at else None
+
+    if payload.status == "failed":
+        if order.status != "paid":
+            order.status = "failed"
+            order.payment_env = eff_env
+            order.payment_webhook_id = payload.event_id
+            db.commit()
+            db.refresh(order)
+        return {
+            "ok": True,
+            "receipt_created": False,
+            "status": order.status,
+            "payment_env": order.payment_env,
+            "order": _serialize_order(order),
+        }
 
     if payload.status == "refunded":
         ref_info = apply_order_refund(
@@ -587,22 +611,26 @@ def handle_payment_event(
             reason=f"Уведомление провайдера о возврате ({payload.event_id})",
             actor_id=_admin.id,
             complete_now=True,
+            event_key=f"webhook_refund:{payload.event_id}",
+            completed_at=occurred_dt,
         )
         db.commit()
         db.refresh(order)
         return {"ok": True, "order": _serialize_order(order), **ref_info}
 
-    now = utcnow()
+    now = occurred_dt or utcnow()
     if order.status != "paid":
         order.status = "paid"
         order.paid_at = now
+    order.payment_env = eff_env
     order.payment_webhook_id = payload.event_id
     rec, created = ensure_npd_receipt_for_order(
         db,
         order,
         event_key=f"webhook:{payload.event_id}",
         tariff=tariff,
-        is_demo=True,
+        is_demo=(eff_env != "production"),
+        payment_env=eff_env,
     )
     db.commit()
     db.refresh(order)
@@ -610,6 +638,7 @@ def handle_payment_event(
         "ok": True,
         "idempotent_replay": not created,
         "receipt_created": created,
+        "payment_env": rec.payment_env,
         "npd_receipt": {
             "id": rec.id,
             "order_id": rec.order_id,
@@ -617,6 +646,8 @@ def handle_payment_event(
             "status": rec.status,
             "service_name": rec.service_name,
             "amount_rub": rec.amount_rub,
+            "is_demo": rec.is_demo,
+            "payment_env": rec.payment_env,
         },
         "order": _serialize_order(order),
     }
@@ -661,7 +692,8 @@ def request_order_refund(
         raise HTTPException(status_code=403, detail="Нет доступа к этому заказу.")
     if order.status != "paid":
         raise HTTPException(status_code=400, detail="Возврат возможен только по оплаченному заказу.")
-    if order.refund_status in ("requested", "approved", "completed"):
+    already_refunded = int(order.refund_amount_rub or 0)
+    if order.refund_status == "requested" or already_refunded >= int(order.final_price_rub or 0):
         return {
             "order": _serialize_order(order),
             "refund_status": order.refund_status,

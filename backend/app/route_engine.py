@@ -92,7 +92,10 @@ def normalize_route_prefs(raw: dict[str, Any] | None) -> dict[str, Any]:
     skipped = [str(x) for x in (src.get("skipped_topics") or []) if x]
     deferred = [str(x) for x in (src.get("deferred_topics") or []) if x]
     pinned = [str(x) for x in (src.get("pinned_order") or []) if x]
-    custom_topics = [str(x) for x in (src.get("custom_topics") or pinned) if x]
+    if "custom_topics" in src and isinstance(src.get("custom_topics"), list):
+        custom_topics = [str(x) for x in src["custom_topics"] if x]
+    else:
+        custom_topics = [str(x) for x in pinned if x]
     custom_raw = src.get("custom_tasks") if isinstance(src.get("custom_tasks"), dict) else {}
     custom_tasks = {str(k): str(v) for k, v in custom_raw.items() if k and v}
     return {
@@ -246,13 +249,9 @@ def build_personal_route(
         is_done = 1 if tp.get("test_passed") else 0
         return (is_deferred, is_pinned, pin_rank, is_weak, is_due, is_done, t.order_index, 0 if t.subject == "math" else 1)
 
-    if route_mode == "custom" and custom_list:
+    if route_mode == "custom":
+        # Custom route contains ONLY user-selected topics (remaining topics stay open in general catalog)
         active_topics = [topic_by_id[tid] for tid in custom_list if tid in topic_by_id and tid not in skipped_set]
-        # Keep remaining candidate topics after custom ones so user never loses access
-        custom_seen = {t.id for t in active_topics}
-        for t in candidate_topics:
-            if t.id not in custom_seen and t.id not in skipped_set:
-                active_topics.append(t)
     else:
         active_topics = [t for t in candidate_topics if t.id not in skipped_set]
         active_topics.sort(key=_sort_key)
@@ -354,7 +353,7 @@ def build_personal_route(
             return topic_by_id[oid]
         return fallback
 
-    first_active = active_topics[0] if active_topics else (candidate_topics[0] if candidate_topics else None)
+    first_active = active_topics[0] if active_topics else (None if route_mode == "custom" else (candidate_topics[0] if candidate_topics else None))
     second_active = active_topics[1] if len(active_topics) > 1 else first_active
     due_topic = next((topic_by_id[r["topic_id"]] for r in spaced_list if r.get("due_now") and r["topic_id"] in topic_by_id and r["topic_id"] not in skipped_set), None)
     weak_topic = next((t for t in active_topics if t.id in mock_weak_set or t.id in diag_weak_set), first_active)
@@ -660,9 +659,10 @@ def build_personal_route(
             "topic_id": t.id,
             "title": t.title,
             "subject": t.subject,
+            "exam_type": t.exam_type,
             "kim_number": t.kim_number,
         }
-        for t in candidate_topics
+        for t in (db_topics if route_mode == "custom" else candidate_topics)
     ]
 
     return {
@@ -683,7 +683,7 @@ def build_personal_route(
         "source_label": source_label,
         "mascot_intro": mascot_intro,
         "today_steps": today_steps,
-        "sequence": sequence[:12],
+        "sequence": sequence if route_mode == "custom" else sequence[:12],
         "skipped_topics": skipped_list,
         "deferred_topics": deferred_list,
         "custom_topics": custom_list,

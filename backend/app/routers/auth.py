@@ -148,6 +148,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
             referred_by_id = referrer.id
 
     now = utcnow()
+    is_minor_student = payload.role == "student" and payload.age_category in ("under_14", "age_14_17")
     user = User(
         name=payload.name.strip(),
         email=email_norm,
@@ -159,7 +160,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
         target_score=payload.target_score,
         exam_date=date.today() + timedelta(days=150) if payload.role == "student" else None,
         consent_pdn=True,
-        consent_parent=payload.consent_parent,
+        consent_parent=bool(payload.consent_parent),
         age_category=payload.age_category,
         offer_accepted=True if payload.offer_accepted is None else bool(payload.offer_accepted),
         offer_version=payload.offer_version or settings.LEGAL_DOCS_VERSION,
@@ -167,7 +168,9 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
         consent_marketing=bool(payload.consent_marketing),
         consent_recorded_at=now,
         email_verified=False,
-        parent_confirmed_at=now if payload.consent_parent else None,
+        parent_confirmed_at=None,
+        parent_consent_status="pending" if is_minor_student else "not_required",
+        parent_consent_version=(payload.offer_version or settings.LEGAL_DOCS_VERSION) if is_minor_student else None,
         parent_stats_enabled=True,
         referral_code=_unique_code(db, User.referral_code, "BS"),
         referred_by_id=referred_by_id,
@@ -268,9 +271,11 @@ def update_profile(
                 )
         user.exam_date = new_date
     if payload.consent_parent is not None:
-        user.consent_parent = payload.consent_parent
-        if payload.consent_parent and user.parent_confirmed_at is None:
-            user.parent_confirmed_at = utcnow()
+        # User's declaration alone NEVER verifies legal-representative consent.
+        user.consent_parent = bool(payload.consent_parent)
+        if payload.consent_parent and getattr(user, "parent_consent_status", "not_required") == "not_required":
+            user.parent_consent_status = "pending"
+            user.parent_consent_version = settings.LEGAL_DOCS_VERSION
     if payload.parent_stats_enabled is not None:
         user.parent_stats_enabled = bool(payload.parent_stats_enabled)
     db.commit()

@@ -66,6 +66,8 @@ def _apply_schema_migrations(target_engine) -> None:
             ("consent_recorded_at", ts_type),
             ("email_verified", f"BOOLEAN DEFAULT {bool_false}"),
             ("parent_confirmed_at", ts_type),
+            ("parent_consent_status", "VARCHAR(24) DEFAULT 'not_required'"),
+            ("parent_consent_version", "VARCHAR(40)"),
             ("parent_stats_enabled", f"BOOLEAN DEFAULT {bool_true}"),
             ("docs_accepted_version", "VARCHAR(40)"),
         ],
@@ -73,6 +75,13 @@ def _apply_schema_migrations(target_engine) -> None:
             ("tariff_version", "VARCHAR(32) DEFAULT '2026-03'"),
             ("terms_version", "VARCHAR(40) DEFAULT 'draft-2026-03'"),
             ("terms_snapshot", json_type),
+            ("payment_env", "VARCHAR(16) DEFAULT 'demo'"),
+        ],
+        "npd_receipts": [
+            ("payment_env", "VARCHAR(16) DEFAULT 'demo'"),
+        ],
+        "external_npd_incomes": [
+            ("payment_env", "VARCHAR(16) DEFAULT 'production'"),
         ],
         "orders": [
             ("idempotency_key", "VARCHAR(80)"),
@@ -84,6 +93,13 @@ def _apply_schema_migrations(target_engine) -> None:
             ("tariff_version", "VARCHAR(32) DEFAULT '2026-03'"),
             ("terms_version", "VARCHAR(40) DEFAULT 'draft-2026-03'"),
             ("terms_snapshot", json_type),
+            ("payment_env", "VARCHAR(16) DEFAULT 'demo'"),
+        ],
+        "npd_receipts": [
+            ("payment_env", "VARCHAR(16) DEFAULT 'demo'"),
+        ],
+        "external_npd_incomes": [
+            ("payment_env", "VARCHAR(16) DEFAULT 'production'"),
         ],
         "rights_bases": [
             ("owner_declaration_ref", "VARCHAR(160)"),

@@ -79,6 +79,8 @@ def _serialize_user(user: User) -> dict[str, Any]:
         "consent_recorded_at": user.consent_recorded_at.isoformat() if getattr(user, "consent_recorded_at", None) else None,
         "email_verified": bool(getattr(user, "email_verified", False)),
         "parent_confirmed_at": user.parent_confirmed_at.isoformat() if getattr(user, "parent_confirmed_at", None) else None,
+        "parent_consent_status": getattr(user, "parent_consent_status", "not_required") or "not_required",
+        "parent_consent_version": getattr(user, "parent_consent_version", None),
         "parent_stats_enabled": bool(getattr(user, "parent_stats_enabled", True)),
         "docs_accepted_version": getattr(user, "docs_accepted_version", None),
         "referral_code": user.referral_code,
@@ -170,6 +172,7 @@ def _serialize_order(order: Order) -> dict[str, Any]:
         "promo_code": order.promo_code,
         "payment_method": order.payment_method,
         "status": order.status,
+        "payment_env": getattr(order, "payment_env", "demo") or "demo",
         "auto_renew": order.auto_renew,
         "subscription_id": order.subscription_id,
         "receipt_demo": order.receipt_demo,
@@ -861,6 +864,10 @@ def _notify_linked_parents(
     body: str,
     dedup_key_prefix: str | None = None,
 ) -> None:
+    from app.parent_privacy import can_notify_parent_stats
+
+    if not can_notify_parent_stats(child):
+        return
     parent_ids = list(
         db.scalars(select(ParentLink.parent_id).where(ParentLink.child_id == child.id))
     )

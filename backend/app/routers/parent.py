@@ -56,6 +56,7 @@ from app.models import (
     MockExam,
     Notification,
     Order,
+    ParentConsentRequest,
     ParentLink,
     SpacedReview,
     Subscription,
@@ -86,6 +87,10 @@ from app.schemas import (
     NotificationReadIn,
     OrderCreateIn,
     PROMO_CODES,
+    ParentConsentConfirmIn,
+    ParentConsentRejectIn,
+    ParentConsentRequestIn,
+    ParentConsentRevokeIn,
     ParentLinkIn,
     Part2CheckIn,
     ProfilePatchIn,
@@ -116,12 +121,361 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _serialize_consent_request(req: ParentConsentRequest, *, include_token: bool = False) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "id": req.id,
+        "student_id": req.student_id,
+        "parent_email": req.parent_email,
+        "parent_name": req.parent_name,
+        "status": req.status,
+        "consent_version": req.consent_version,
+        "declared_by_student": bool(req.declared_by_student),
+        "email_confirmed": bool(req.email_confirmed),
+        "authority_confirmed": bool(req.authority_confirmed),
+        "authority_basis": req.authority_basis,
+        "delivery_mode": req.delivery_mode,
+        "is_demo_verification": bool(req.is_demo_verification),
+        "commercial_valid": req.status == "verified" and not bool(req.is_demo_verification),
+        "expires_at": req.expires_at.isoformat() if req.expires_at else None,
+        "verified_at": req.verified_at.isoformat() if req.verified_at else None,
+        "rejected_at": req.rejected_at.isoformat() if req.rejected_at else None,
+        "revoked_at": req.revoked_at.isoformat() if req.revoked_at else None,
+        "created_at": req.created_at.isoformat() if req.created_at else None,
+    }
+    if include_token:
+        data["token"] = req.token
+        data["confirm_url"] = f"/app/#/parent-confirm?token={req.token}"
+    return data
+
+
+def _expire_stale_consent_requests(db: Session, student: User) -> bool:
+    now = utcnow()
+    changed = False
+    pending_rows = list(
+        db.scalars(
+            select(ParentConsentRequest).where(
+                ParentConsentRequest.student_id == student.id,
+                ParentConsentRequest.status == "pending",
+                ParentConsentRequest.expires_at <= now,
+            )
+        )
+    )
+    for row in pending_rows:
+        row.status = "expired"
+        changed = True
+    if changed and getattr(student, "parent_consent_status", "not_required") == "pending":
+        has_active_pending = db.scalar(
+            select(ParentConsentRequest.id).where(
+                ParentConsentRequest.student_id == student.id,
+                ParentConsentRequest.status == "pending",
+                ParentConsentRequest.expires_at > now,
+            )
+        )
+        if not has_active_pending:
+            student.parent_consent_status = "expired"
+    return changed
+
+
+@router.post("/api/parent-consent/request")
+def create_parent_consent_request(
+    payload: ParentConsentRequestIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.content_governance import log_audit_event
+
+    email_norm = payload.parent_email.strip().lower()
+    if "@" not in email_norm or "." not in email_norm.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Укажите корректный email родителя / законного представителя.")
+    now = utcnow()
+    token = secrets.token_urlsafe(32)
+    req = ParentConsentRequest(
+        token=token,
+        student_id=user.id,
+        parent_email=email_norm,
+        parent_name=(payload.parent_name or "").strip() or None,
+        status="pending",
+        consent_version=settings.LEGAL_DOCS_VERSION,
+        declared_by_student=True,
+        email_confirmed=False,
+        authority_confirmed=False,
+        delivery_mode=payload.delivery_mode,
+        is_demo_verification=False,
+        expires_at=now + timedelta(hours=payload.expires_hours),
+    )
+    db.add(req)
+    old_st = getattr(user, "parent_consent_status", "not_required") or "not_required"
+    user.parent_consent_status = "pending"
+    user.parent_consent_version = settings.LEGAL_DOCS_VERSION
+    user.parent_confirmed_at = None
+    db.flush()
+    log_audit_event(
+        db,
+        actor_id=user.id,
+        object_type="parent_consent",
+        object_id=req.id,
+        old_status=old_st,
+        new_status="pending",
+        reason=f"Запрос подтверждения законного представителя ({payload.delivery_mode})",
+    )
+    db.commit()
+    db.refresh(req)
+    notice = (
+        "Тестовый режим доставки: подтверждение по этой ссылке помечается как демо-подтверждение "
+        "и НЕ действительно в коммерческом режиме."
+        if payload.delivery_mode == "demo_test"
+        else "Запрос создан для отправки по email законному представителю."
+    )
+    return {
+        "request": _serialize_consent_request(req, include_token=True),
+        "delivery_mode": payload.delivery_mode,
+        "test_mode_notice": notice,
+        "parent_consent_status": user.parent_consent_status,
+    }
+
+
+@router.get("/api/parent-consent/status")
+def get_parent_consent_status(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.parent_privacy import is_parent_consent_valid
+
+    if _expire_stale_consent_requests(db, user):
+        db.commit()
+        db.refresh(user)
+    rows = list(
+        db.scalars(
+            select(ParentConsentRequest)
+            .where(ParentConsentRequest.student_id == user.id)
+            .order_by(desc(ParentConsentRequest.id))
+            .limit(20)
+        )
+    )
+    return {
+        "parent_consent_status": getattr(user, "parent_consent_status", "not_required") or "not_required",
+        "parent_consent_version": getattr(user, "parent_consent_version", None),
+        "parent_confirmed_at": user.parent_confirmed_at.isoformat() if user.parent_confirmed_at else None,
+        "commercial_valid": is_parent_consent_valid(db, user, commercial_mode=True),
+        "development_valid": is_parent_consent_valid(db, user, commercial_mode=False),
+        "requests": [_serialize_consent_request(r, include_token=(r.status == "pending" and r.delivery_mode == "demo_test")) for r in rows],
+    }
+
+
+@router.post("/api/parent-consent/revoke")
+def revoke_parent_consent(
+    payload: ParentConsentRevokeIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.content_governance import log_audit_event
+
+    target_id = payload.student_id or user.id
+    if target_id != user.id and user.role != "admin":
+        lnk = db.scalar(
+            select(ParentLink).where(
+                ParentLink.parent_id == user.id,
+                ParentLink.child_id == target_id,
+            )
+        )
+        if not lnk:
+            raise HTTPException(status_code=403, detail="Нет прав для отзыва согласия этого пользователя.")
+    student = db.get(User, target_id)
+    if not student:
+        raise HTTPException(status_code=404, detail="Пользователь не найден.")
+
+    now = utcnow()
+    old_st = getattr(student, "parent_consent_status", "not_required") or "not_required"
+    rows = list(
+        db.scalars(
+            select(ParentConsentRequest).where(
+                ParentConsentRequest.student_id == student.id,
+                ParentConsentRequest.status.in_(("pending", "verified")),
+            )
+        )
+    )
+    for row in rows:
+        row.status = "revoked"
+        row.revoked_at = now
+    student.parent_consent_status = "revoked"
+    student.parent_confirmed_at = None
+    log_audit_event(
+        db,
+        actor_id=user.id,
+        object_type="parent_consent",
+        object_id=student.id,
+        old_status=old_st,
+        new_status="revoked",
+        reason=payload.reason or "Согласие законного представителя отозвано",
+    )
+    db.commit()
+    return {
+        "ok": True,
+        "student_id": student.id,
+        "parent_consent_status": "revoked",
+        "parent_confirmed_at": None,
+        "revoked_requests": len(rows),
+    }
+
+
+@router.get("/api/parent-consent/{token}")
+def get_parent_consent_by_token(token: str, db: Session = Depends(get_db)):
+    req = db.scalar(select(ParentConsentRequest).where(ParentConsentRequest.token == token))
+    if not req:
+        raise HTTPException(status_code=404, detail="Запрос подтверждения не найден.")
+    student = db.get(User, req.student_id)
+    if req.status == "pending" and req.expires_at <= utcnow():
+        req.status = "expired"
+        if student and getattr(student, "parent_consent_status", "not_required") == "pending":
+            student.parent_consent_status = "expired"
+        db.commit()
+        db.refresh(req)
+    return {
+        "request": _serialize_consent_request(req, include_token=False),
+        "student": {
+            "name": student.name if student else "Ученик",
+            "age_category": getattr(student, "age_category", "under_14") if student else "under_14",
+        },
+        "consent_summary": (
+            "Подтверждая согласие, законный представитель подтверждает ознакомление с пользовательским "
+            "соглашением (офертой), политикой обработки персональных данных (152-ФЗ) и даёт согласие "
+            "на использование сервиса несовершеннолетним. Согласие на рекламу не требуется."
+        ),
+        "demo_warning": (
+            "Тестовый режим доставки: данное подтверждение не считается действительным в коммерческом режиме."
+            if req.delivery_mode == "demo_test"
+            else None
+        ),
+    }
+
+
+@router.post("/api/parent-consent/{token}/confirm")
+def confirm_parent_consent(token: str, payload: ParentConsentConfirmIn, db: Session = Depends(get_db)):
+    from app.content_governance import log_audit_event
+
+    req = db.scalar(select(ParentConsentRequest).where(ParentConsentRequest.token == token))
+    if not req:
+        raise HTTPException(status_code=404, detail="Запрос подтверждения не найден.")
+    student = db.get(User, req.student_id)
+    if req.status == "pending" and req.expires_at <= utcnow():
+        req.status = "expired"
+        if student and getattr(student, "parent_consent_status", "not_required") == "pending":
+            student.parent_consent_status = "expired"
+        db.commit()
+        raise HTTPException(status_code=410, detail="Срок действия ссылки подтверждения истёк.")
+    if req.status != "pending":
+        raise HTTPException(status_code=400, detail=f"Запрос уже в статусе «{req.status}».")
+    if not payload.email_confirmed:
+        raise HTTPException(status_code=400, detail="Необходимо отдельно подтвердить владение указанным email.")
+    if not payload.authority_confirmed:
+        raise HTTPException(status_code=400, detail="Необходимо отдельно подтвердить полномочия законного представителя.")
+
+    now = utcnow()
+    is_demo = req.delivery_mode == "demo_test"
+    req.email_confirmed = True
+    req.authority_confirmed = True
+    req.authority_basis = payload.authority_basis
+    if payload.parent_name and payload.parent_name.strip():
+        req.parent_name = payload.parent_name.strip()
+    req.is_demo_verification = is_demo
+    req.status = "verified"
+    req.verified_at = now
+    if student:
+        student.parent_consent_status = "verified"
+        student.parent_confirmed_at = now
+        student.parent_consent_version = req.consent_version
+        student.consent_parent = True
+    log_audit_event(
+        db,
+        actor_id=None,
+        object_type="parent_consent",
+        object_id=req.id,
+        old_status="pending",
+        new_status="verified",
+        reason=f"Подтверждение родителем (demo={is_demo}, basis={payload.authority_basis})",
+    )
+    db.commit()
+    db.refresh(req)
+    return {
+        "ok": True,
+        "request": _serialize_consent_request(req, include_token=False),
+        "parent_consent_status": "verified",
+        "commercial_valid": not is_demo,
+        "warning": (
+            "Демо-подтверждение записано для тестирования и НЕ действительно в коммерческом режиме."
+            if is_demo
+            else None
+        ),
+    }
+
+
+@router.post("/api/parent-consent/{token}/reject")
+def reject_parent_consent(token: str, payload: ParentConsentRejectIn, db: Session = Depends(get_db)):
+    from app.content_governance import log_audit_event
+
+    req = db.scalar(select(ParentConsentRequest).where(ParentConsentRequest.token == token))
+    if not req:
+        raise HTTPException(status_code=404, detail="Запрос подтверждения не найден.")
+    if req.status != "pending":
+        raise HTTPException(status_code=400, detail=f"Запрос уже в статусе «{req.status}».")
+    now = utcnow()
+    req.status = "rejected"
+    req.rejected_at = now
+    student = db.get(User, req.student_id)
+    if student:
+        student.parent_consent_status = "rejected"
+        student.parent_confirmed_at = None
+    log_audit_event(
+        db,
+        actor_id=None,
+        object_type="parent_consent",
+        object_id=req.id,
+        old_status="pending",
+        new_status="rejected",
+        reason=payload.reason or "Отклонено законным представителем",
+    )
+    db.commit()
+    db.refresh(req)
+    return {"ok": True, "request": _serialize_consent_request(req, include_token=False), "parent_consent_status": "rejected"}
+
+
+@router.post("/api/parent-consent/{token}/revoke")
+def revoke_parent_consent_by_token(token: str, payload: ParentConsentRejectIn, db: Session = Depends(get_db)):
+    from app.content_governance import log_audit_event
+
+    req = db.scalar(select(ParentConsentRequest).where(ParentConsentRequest.token == token))
+    if not req:
+        raise HTTPException(status_code=404, detail="Запрос подтверждения не найден.")
+    old = req.status
+    now = utcnow()
+    req.status = "revoked"
+    req.revoked_at = now
+    student = db.get(User, req.student_id)
+    if student:
+        student.parent_consent_status = "revoked"
+        student.parent_confirmed_at = None
+    log_audit_event(
+        db,
+        actor_id=None,
+        object_type="parent_consent",
+        object_id=req.id,
+        old_status=old,
+        new_status="revoked",
+        reason=payload.reason or "Отозвано по ссылке подтверждения",
+    )
+    db.commit()
+    db.refresh(req)
+    return {"ok": True, "request": _serialize_consent_request(req, include_token=False), "parent_consent_status": "revoked"}
+
+
 @router.post("/api/parent/link")
 def parent_link_child(
     payload: ParentLinkIn,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    from app.parent_privacy import build_parent_child_view
+
     code = payload.invite_code.strip().upper()
     child = db.scalar(select(User).where(User.invite_code == code, User.role == "student"))
     if not child:
@@ -135,300 +489,26 @@ def parent_link_child(
         )
     )
     if not existing:
-        db.add(ParentLink(parent_id=user.id, child_id=child.id))
+        existing = ParentLink(parent_id=user.id, child_id=child.id)
+        db.add(existing)
         db.commit()
-    summary = _build_student_summary(db, child)
+        db.refresh(existing)
     return {
-        "child": {
-            "id": child.id,
-            "name": child.name,
-            "grade": child.grade,
-            "exam_type": child.exam_type,
-            "target_score": child.target_score,
-            "stats": {
-                "solved_total": summary["solved_total"],
-                "accuracy_pct": summary["accuracy_pct"],
-                "tests_passed": summary["tests_passed"],
-                "streak_days": summary["streak_days"],
-                "predicted_scores": summary["predicted_scores"],
-            },
-            "weak_topics": summary["weak_topics"],
-        }
+        "child": build_parent_child_view(db, child, existing, include_full_analytics=False),
     }
 
 
 @router.get("/api/parent/children")
 def parent_children(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.parent_privacy import build_parent_child_view
+
     links = list(db.scalars(select(ParentLink).where(ParentLink.parent_id == user.id)))
     result: list[dict[str, Any]] = []
-    now = utcnow()
-    week_ago = now - timedelta(days=7)
-    all_topics = {t.id: t for t in db.scalars(select(Topic))}
     for lnk in links:
         child = db.get(User, lnk.child_id)
         if not child:
             continue
-        summary = _build_student_summary(db, child)
-        sub = _get_active_subscription(db, child.id)
-        weekly_attempts = db.scalar(
-            select(func.count(Attempt.id)).where(
-                Attempt.user_id == child.id,
-                Attempt.created_at >= week_ago,
-            )
-        ) or 0
-        weekly_correct = db.scalar(
-            select(func.count(Attempt.id)).where(
-                Attempt.user_id == child.id,
-                Attempt.created_at >= week_ago,
-                Attempt.correct.is_(True),
-            )
-        ) or 0
-        weekly_tests = db.scalar(
-            select(func.count(TestSubmission.id)).where(
-                TestSubmission.user_id == child.id,
-                TestSubmission.created_at >= week_ago,
-            )
-        ) or 0
-
-        child_exams = list(
-            db.scalars(
-                select(MockExam)
-                .where(MockExam.user_id == child.id, MockExam.status == "finished")
-                .order_by(desc(MockExam.finished_at), desc(MockExam.id))
-                .limit(10)
-            )
-        )
-        mock_exams_list = [
-            {
-                "exam_id": e.id,
-                "subject": e.subject,
-                "exam_type": e.exam_type,
-                "correct_count": e.correct_count,
-                "total": e.total,
-                "scaled_score": e.scaled_score,
-                "grade_oge": e.grade_oge,
-                "weak_topics": [
-                    all_topics[w_tid].title if w_tid in all_topics else w_tid
-                    for w_tid in (e.weak_topic_ids or [])
-                ],
-                "finished_at": e.finished_at.isoformat() if e.finished_at else None,
-            }
-            for e in child_exams
-        ]
-
-        four_weeks_ago = now - timedelta(days=28)
-        recent_attempts = list(
-            db.scalars(
-                select(Attempt).where(
-                    Attempt.user_id == child.id,
-                    Attempt.created_at >= four_weeks_ago,
-                )
-            )
-        )
-        recent_tests = list(
-            db.scalars(
-                select(TestSubmission).where(
-                    TestSubmission.user_id == child.id,
-                    TestSubmission.created_at >= four_weeks_ago,
-                )
-            )
-        )
-
-        cur_math = int(summary["predicted_scores"].get("math", 45))
-        cur_inf = int(summary["predicted_scores"].get("inf", 45))
-        weekly_dynamics: list[dict[str, Any]] = []
-        # Compute 4 sequential 7-day buckets (oldest -> current week)
-        raw_buckets: list[dict[str, Any]] = []
-        for idx in range(3, -1, -1):
-            w_end = now - timedelta(days=idx * 7)
-            w_start = w_end - timedelta(days=7)
-            b_att = [a for a in recent_attempts if w_start <= a.created_at < w_end]
-            b_ok = sum(1 for a in b_att if a.correct)
-            b_tests = sum(
-                1 for ts in recent_tests
-                if w_start <= ts.created_at < w_end and ts.passed
-            )
-            b_exams_math = [
-                e.scaled_score for e in child_exams
-                if e.finished_at and w_start <= e.finished_at < w_end
-                and e.subject == "math" and e.exam_type == "ege"
-            ]
-            b_exams_inf = [
-                e.scaled_score for e in child_exams
-                if e.finished_at and w_start <= e.finished_at < w_end
-                and e.subject == "inf" and e.exam_type == "ege"
-            ]
-            end_lbl = w_end.strftime("%d.%m")
-            start_lbl = w_start.strftime("%d.%m")
-            raw_buckets.append({
-                "label": "Эта нед." if idx == 0 else f"{start_lbl}–{end_lbl}",
-                "attempts": len(b_att),
-                "correct": b_ok,
-                "accuracy_pct": round(b_ok / len(b_att) * 100) if b_att else 0,
-                "tests_passed": b_tests,
-                "exam_math": round(sum(b_exams_math) / len(b_exams_math)) if b_exams_math else None,
-                "exam_inf": round(sum(b_exams_inf) / len(b_exams_inf)) if b_exams_inf else None,
-            })
-
-        # Derive historical score trend backwards from current predicted scores
-        m_val = cur_math
-        i_val = cur_inf
-        scored_rev: list[tuple[int, int]] = []
-        for idx_rev in range(3, -1, -1):
-            b = raw_buckets[idx_rev]
-            if idx_rev == 3:
-                scored_rev.append((cur_math, cur_inf))
-            else:
-                next_b = raw_buckets[idx_rev + 1]
-                step_m = 2 + (2 if next_b["tests_passed"] > 0 else 0) + (1 if next_b["attempts"] >= 5 else 0)
-                step_i = 2 + (2 if next_b["tests_passed"] > 0 else 0) + (1 if next_b["attempts"] >= 5 else 0)
-                m_val = b["exam_math"] if b["exam_math"] is not None else (0 if cur_math == 0 else max(35, min(98, m_val - step_m)))
-                i_val = b["exam_inf"] if b["exam_inf"] is not None else (0 if cur_inf == 0 else max(35, min(98, i_val - step_i)))
-                scored_rev.append((m_val, i_val))
-        scored_fwd = list(reversed(scored_rev))
-        for idx_b, b in enumerate(raw_buckets):
-            weekly_dynamics.append({
-                "label": b["label"],
-                "attempts": b["attempts"],
-                "correct": b["correct"],
-                "accuracy_pct": b["accuracy_pct"],
-                "tests_passed": b["tests_passed"],
-                "score_math": scored_fwd[idx_b][0],
-                "score_inf": scored_fwd[idx_b][1],
-            })
-
-        # Activity heatmap (last 28 days) + pace traffic light + recent milestones
-        child_lectures = list(
-            db.scalars(
-                select(LectureCompletion).where(
-                    LectureCompletion.user_id == child.id,
-                    LectureCompletion.completed_at >= four_weeks_ago,
-                )
-            )
-        )
-        day_counts: dict[str, int] = {}
-        for a in recent_attempts:
-            dk = a.created_at.date().isoformat()
-            day_counts[dk] = day_counts.get(dk, 0) + 1
-        for ts in recent_tests:
-            dk = ts.created_at.date().isoformat()
-            day_counts[dk] = day_counts.get(dk, 0) + 2
-        for lc in child_lectures:
-            dk = lc.completed_at.date().isoformat()
-            day_counts[dk] = day_counts.get(dk, 0) + 2
-
-        today_d = date.today()
-        activity_heatmap: list[dict[str, Any]] = []
-        for offset in range(27, -1, -1):
-            dd = today_d - timedelta(days=offset)
-            cnt = int(day_counts.get(dd.isoformat(), 0))
-            lvl = 0 if cnt == 0 else (1 if cnt <= 2 else (2 if cnt <= 5 else 3))
-            activity_heatmap.append({
-                "date": dd.isoformat(),
-                "label": dd.strftime("%d.%m"),
-                "count": cnt,
-                "level": lvl,
-            })
-
-        active_days_28 = sum(1 for item in activity_heatmap if item["count"] > 0)
-        active_days_7 = sum(1 for item in activity_heatmap[-7:] if item["count"] > 0)
-        if active_days_28 >= 10 or (active_days_7 >= 5 and weekly_attempts >= 15):
-            pace_status = {
-                "code": "great",
-                "label": "Отличный рывок",
-                "hint": f"Стабильный темп: {active_days_28} активных дн. за 4 недели — так держать!",
-                "active_days_28": active_days_28,
-                "active_days_7": active_days_7,
-            }
-        elif weekly_attempts >= 3 or weekly_tests >= 1 or active_days_7 >= 2:
-            pace_status = {
-                "code": "on_track",
-                "label": "Идёт по плану",
-                "hint": "Хороший рабочий ритм. Можно добавить 1–2 интервальных повторения.",
-                "active_days_28": active_days_28,
-                "active_days_7": active_days_7,
-            }
-        else:
-            pace_status = {
-                "code": "needs_support",
-                "label": "Нужна поддержка",
-                "hint": "На этой неделе мало занятий — поддержите ребёнка мягко, без давления.",
-                "active_days_28": active_days_28,
-                "active_days_7": active_days_7,
-            }
-
-        milestones: list[dict[str, Any]] = []
-        for e in child_exams[:3]:
-            subj_lbl = "Математика" if e.subject == "math" else "Информатика"
-            sc = f"Оценка {e.grade_oge}" if e.exam_type == "oge" else f"{e.scaled_score}/100"
-            milestones.append({
-                "kind": "mock_exam",
-                "title": f"Пробник {e.exam_type.upper()} · {subj_lbl}: {sc}",
-                "date": e.finished_at.isoformat() if e.finished_at else None,
-            })
-        for ts in sorted(recent_tests, key=lambda x: x.created_at, reverse=True)[:3]:
-            if ts.passed:
-                t_obj = all_topics.get(ts.topic_id)
-                milestones.append({
-                    "kind": "test_passed",
-                    "title": f"Зачёт по теме «{t_obj.title if t_obj else ts.topic_id}» ({ts.score_pct}%)",
-                    "date": ts.created_at.isoformat(),
-                })
-        milestones.sort(key=lambda x: x["date"] or "", reverse=True)
-        recent_milestones = milestones[:5]
-
-        # Respect student's parent_stats_enabled privacy control (never expose AI chat history)
-        stats_enabled = bool(getattr(child, "parent_stats_enabled", True))
-        result.append({
-            "id": child.id,
-            "name": child.name,
-            "email": child.email,
-            "grade": child.grade,
-            "exam_type": child.exam_type,
-            "subjects": child.subjects,
-            "target_score": child.target_score,
-            "access_basis": "По коду-приглашению ученика",
-            "linked_at": lnk.created_at.isoformat() if lnk.created_at else None,
-            "stats_enabled": stats_enabled,
-            "stats_hidden_notice": None if stats_enabled else "Ученик ограничил показ подробной статистики.",
-            "stats": {
-                "solved_total": summary["solved_total"] if stats_enabled else 0,
-                "accuracy_pct": summary["accuracy_pct"] if stats_enabled else 0,
-                "tests_passed": summary["tests_passed"] if stats_enabled else 0,
-                "streak_days": summary["streak_days"] if stats_enabled else 0,
-                "predicted_scores": summary["predicted_scores"] if stats_enabled else {"math": 0, "inf": 0},
-            },
-            "weak_topics": summary["weak_topics"] if stats_enabled else [],
-            "topics_progress": summary["topics_progress"] if stats_enabled else [],
-            "subscription": _serialize_subscription(sub),
-            "mock_exams": mock_exams_list if stats_enabled else [],
-            "weekly_dynamics": weekly_dynamics if stats_enabled else [],
-            "activity_heatmap": activity_heatmap if stats_enabled else [],
-            "pace_status": pace_status if stats_enabled else None,
-            "recent_milestones": recent_milestones if stats_enabled else [],
-            "weekly_report": (
-                {
-                    "attempts": weekly_attempts,
-                    "correct": weekly_correct,
-                    "accuracy_pct": round(weekly_correct / weekly_attempts * 100) if weekly_attempts else 0,
-                    "tests_taken": weekly_tests,
-                    "summary_text": (
-                        f"За последние 7 дней: {weekly_attempts} {_ru_plural(weekly_attempts, 'тренировочная попытка', 'тренировочные попытки', 'тренировочных попыток')} "
-                        f"({weekly_correct} {_ru_plural(weekly_correct, 'верная', 'верные', 'верных')}), "
-                        f"{weekly_tests} {_ru_plural(weekly_tests, 'проверка знаний', 'проверки знаний', 'проверок знаний')}. "
-                        f"Приоритет: {summary['weak_topics'][0]['title'] if summary['weak_topics'] else 'закрепление пройденного'}."
-                    ),
-                }
-                if stats_enabled
-                else {
-                    "attempts": 0,
-                    "correct": 0,
-                    "accuracy_pct": 0,
-                    "tests_taken": 0,
-                    "summary_text": "Ученик ограничил показ подробной статистики.",
-                }
-            ),
-        })
+        result.append(build_parent_child_view(db, child, lnk, include_full_analytics=True))
     return {"children": result}
 
 
