@@ -285,7 +285,7 @@ def test_parent_privacy_and_admin_endpoints(client: TestClient):
     )
     assert patched.status_code == 200
     assert patched.json()["task"]["is_active"] is False
-    assert patched.json()["task"]["source"] == "methodist"
+    assert patched.json()["task"]["source"] == "staff"
 
     leads = client.get("/api/admin/leads", headers=adm_h)
     assert leads.status_code == 200
@@ -362,7 +362,7 @@ def test_all_52_topics_generators_and_lectures():
             assert item["exam_type"] == t["exam_type"]
             assert len(item["hints"]) == 3, f"{tid}: expected 3 hints"
             assert item["answer"] != ""
-            assert item["source"] == "generated"
+            assert item["source"] == "internal_template"
             assert item["license"] == "own"
             assert item["is_active"] is True
 
@@ -1349,7 +1349,7 @@ def test_external_audit_fixes_bs05_bs21_bs23_bs24(client: TestClient):
     assert pace["code"] != "great"
     assert "SM-2" not in pace["hint"]
     wr_text = child["weekly_report"]["summary_text"]
-    assert "1 контрольная" in wr_text
+    assert "1 оценённая контрольная" in wr_text
     assert "1 контрольных" not in wr_text
 
 
@@ -1460,7 +1460,7 @@ def test_re_audit_r02_and_oge_math_12_lectures():
     from app.lectures import LECTURES
 
     # R02 P0 lecture cards
-    assert get_lecture("math-5")["segments"][6]["check"]["answer"] == "1/3|0.33"
+    assert get_lecture("math-5")["segments"][6]["check"]["answer"] == "1/3"
 
     inf1_code = get_lecture("inf-1")["segments"][9]["formula_or_code"]
     assert "\n" in inf1_code and "print(" in inf1_code
