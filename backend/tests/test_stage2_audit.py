@@ -1,7 +1,16 @@
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
+os.environ.setdefault("DATABASE_URL", "sqlite:///./test_stage2.db")
+os.environ.setdefault("JWT_SECRET", "test-secret-key-for-pytest-32bytes-minimum-safe")
+os.environ.setdefault("ENABLE_DEMO_LOGIN", "true")
+os.environ.setdefault("LLM_BASE_URL", "")
+os.environ.setdefault("LLM_API_KEY", "")
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
@@ -9,10 +18,10 @@ from app.content_governance import (
     compute_structural_family_id,
     is_version_publishable,
 )
-from app.database import SessionLocal
+from app.database import Base, SessionLocal, engine
 from app.generators import generate_task
 from app.lectures import LECTURES, get_lecture
-from app.main import _backfill_legacy_tasks
+from app.main import _backfill_legacy_tasks, app
 from app.models import (
     AssessmentSession,
     ContentDependency,
@@ -27,6 +36,20 @@ from app.models import (
     utcnow,
 )
 from app.topic_seeds import TOPIC_SEED_PREFIXES
+
+TEST_DB_PATH = Path("./test_stage2.db")
+
+
+@pytest.fixture(scope="module")
+def client():
+    if TEST_DB_PATH.exists():
+        TEST_DB_PATH.unlink()
+    Base.metadata.drop_all(bind=engine)
+    with TestClient(app) as c:
+        yield c
+    engine.dispose()
+    if TEST_DB_PATH.exists():
+        TEST_DB_PATH.unlink()
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -356,6 +379,7 @@ def test_stage2_mandatory_assessment_id_and_family_exclusion(client: TestClient)
 
     td = client.get("/api/topics/math-7/test", headers=_auth(stu_t)).json()
     assert td["is_graded"] is True
+    assert len(td["tasks"]) == 9
     with SessionLocal() as db:
         all_right = [{"task_id": it["id"], "answer": db.get(Task, it["id"]).answer} for it in td["tasks"]]
 
@@ -396,9 +420,9 @@ def test_stage2_four_pilots_visible_in_segments(client: TestClient):
         "oge-inf-1": ("oge-inf-1-ex1", "20", "4"),
     }
     for tid, (pid, main_ans, tr_ans) in expected_pilots.items():
-        r = client.get(f"/api/topics/{tid}/lecture", headers=_auth(stu_t))
+        r = client.get(f"/api/topics/{tid}", headers=_auth(stu_t))
         assert r.status_code == 200
-        lec = r.json()
+        lec = r.json()["lecture"]
         assert "pilot_sample" not in lec, f"{tid} still has dead pilot_sample"
         matches = [s for s in lec["segments"] if s["id"] == pid]
         assert len(matches) == 1, f"{tid} missing pilot segment {pid}"

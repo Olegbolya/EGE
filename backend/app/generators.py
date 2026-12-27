@@ -771,15 +771,28 @@ def _dispatch_generate(topic_id: str, difficulty: int, rng: random.Random) -> di
     raise ValueError(f"Unknown topic_id: {topic_id}")
 
 
-def generate_task(topic_id: str, difficulty: int, seed: int | None = None) -> dict[str, Any]:
+def generate_task(
+    topic_id: str,
+    difficulty: int,
+    seed: int | None = None,
+    exclude_family_ids: set[str] | None = None,
+) -> dict[str, Any]:
     rng = random.Random(seed) if seed is not None else random.SystemRandom()
-    from app.generators_subfamilies import SUBFAMILY_GENERATORS
+    from app.content_governance import compute_structural_family_id
+    from app.generators_subfamilies import CONTROL_EXTRA_FAMILIES, SUBFAMILY_GENERATORS
 
     sub = SUBFAMILY_GENERATORS.get((topic_id, difficulty))
     if sub is not None and rng.randint(0, 1) == 1:
         item = sub(rng)
     else:
         item = _dispatch_generate(topic_id, difficulty, rng)
+
+    if exclude_family_ids:
+        fid = compute_structural_family_id(topic_id, item.get("statement_md"))
+        cx = CONTROL_EXTRA_FAMILIES.get((topic_id, difficulty))
+        if fid in exclude_family_ids and cx is not None:
+            item = cx(rng)
+
     return _attach_generator_meta(item, topic_id, difficulty, seed)
 
 
@@ -787,6 +800,7 @@ def generate_batch_for_topic(
     topic_id: str,
     counts: dict[int, int] | None = None,
     seed_prefix: int | None = None,
+    exclude_family_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     counts = counts or {1: 5, 2: 4, 3: 3}
     tasks: list[dict[str, Any]] = []
@@ -797,7 +811,7 @@ def generate_batch_for_topic(
         while produced < needed and attempt_counter < needed * 30:
             attempt_counter += 1
             seed = None if seed_prefix is None else (seed_prefix * 1000 + diff * 100 + attempt_counter)
-            item = generate_task(topic_id, diff, seed=seed)
+            item = generate_task(topic_id, diff, seed=seed, exclude_family_ids=exclude_family_ids)
             key = item["statement_md"]
             if key in seen:
                 continue

@@ -208,11 +208,11 @@ def test_r03_withdrawn_dependency_blocks_lecture_and_audio(client: TestClient, m
         db.add_all([diag_ver, seg_ver])
         db.flush()
         db.add(ContentDependency(version_id=seg_ver.id, component_version_id=diag_ver.id, relation="embeds", required=True))
-        basis = RightsBasis(type="staff", holder="Test", territory="RU", term_type="perpetual", status="approved")
+        basis = RightsBasis(type="staff", holder="Test", agreement_ref="STAFF-CONTRACT-R03", territory="RU", term_type="perpetual", status="approved")
         db.add(basis)
         db.flush()
         for ver in (diag_ver, seg_ver):
-            db.add(ContentReview(version_id=ver.id, subject_status="reviewed"))
+            db.add(ContentReview(version_id=ver.id, subject_status="reviewed", editorial_status="reviewed", audio_status="reviewed"))
             for ch in ("free_practice", "audio"):
                 db.add(ContentPermission(basis_id=basis.id, version_id=ver.id, channel=ch, commercial=True, allowed=True))
         db.commit()
@@ -348,25 +348,50 @@ def test_g01_to_g04_typed_answer_evaluator():
 def test_g05_incomplete_test_ungraded_no_div_by_9(client: TestClient):
     stu_t = _login_demo(client, "student")
     # inf-14 was withdrawn in R05 so pool generation is disabled; mark remaining inactive except 5 tasks
+    from app.content_governance import compute_structural_family_id
+
+    lec_14 = get_lecture("inf-14")
+    lec_fams_14 = set()
+    for seg in lec_14["segments"]:
+        if seg.get("problem_statement"):
+            lec_fams_14.add(compute_structural_family_id("inf-14", seg["problem_statement"]))
+        if (seg.get("check") or {}).get("q"):
+            lec_fams_14.add(compute_structural_family_id("inf-14", seg["check"]["q"]))
+
     with SessionLocal() as db:
-        rows = db.query(Task).filter(Task.topic_id == "inf-14").order_by(Task.id).all()
-        live_keep = 0
+        rows = db.query(Task).filter(Task.topic_id == "inf-14").order_by(Task.difficulty.asc(), Task.id.asc()).all()
+        practice_kept = 0
+        disjoint_kept = 0
         for row in rows:
             if row.publish_status == "withdrawn":
                 continue
-            if live_keep < 5:
+            fid = compute_structural_family_id("inf-14", row.statement_md)
+            if practice_kept < 3 and fid in lec_fams_14:
                 row.is_active = True
                 row.publish_status = "staged"
-                live_keep += 1
+                practice_kept += 1
+            elif disjoint_kept < 2 and fid not in lec_fams_14:
+                row.is_active = True
+                row.publish_status = "staged"
+                disjoint_kept += 1
             else:
                 row.is_active = False
                 row.publish_status = "blocked"
+        # Guarantee at least 1 disjoint task if first 3 weren't in lec_fams_14
+        if disjoint_kept == 0:
+            for row in rows:
+                if row.publish_status == "withdrawn":
+                    continue
+                if compute_structural_family_id("inf-14", row.statement_md) not in lec_fams_14:
+                    row.is_active = True
+                    row.publish_status = "staged"
+                    break
         db.commit()
 
     get_r = client.get("/api/topics/inf-14/test", headers=_auth(stu_t))
     assert get_r.status_code == 200
     td = get_r.json()
-    assert td["total"] <= 5
+    assert 1 <= td["total"] <= 5
     assert td["is_graded"] is False
     assert td["incomplete_notice"] is not None
 

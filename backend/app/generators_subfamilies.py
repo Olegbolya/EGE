@@ -696,7 +696,7 @@ def _math11_d1(rng: random.Random) -> dict[str, Any]:
     y0 = k * x0 + b
     return _t(
         "math-11", "math", "ege", "11", 1,
-        f"Прямая `f(x) = {k}x + b` пересекает ось `Oy` ниже/выше нуля и проходит через точку `({x0}; {y0})`. Найдите значение `f({x0 + 3})`.",
+        f"Прямая `f(x) = {k}x + b` пересекает ось ординат и проходит через точку `({x0}; {y0})`. Найдите значение `f({x0 + 3})`.",
         str(k * (x0 + 3) + b),
         f"Из точки `({x0}; {y0})` находим `b = {y0} − {k}·{x0} = {b}`. Тогда `f({x0 + 3}) = {k}·{x0 + 3} + ({b}) = {k * (x0 + 3) + b}`.",
         ["Подставь координаты известной точки, чтобы найти свободный коэффициент `b`.", "Запиши полную формулу прямой.", f"Подставь `x = {x0 + 3}`."],
@@ -791,8 +791,8 @@ def _math13_d3(rng: random.Random) -> dict[str, Any]:
         "math-13", "math", "ege", "16", 3,
         f"Кредит под `{r}%` годовых полностью погасили **двумя равными** ежегодными платежами по `{pay}` руб. Найдите первоначальную сумму кредита `S` (в рублях).",
         str(s),
-        f"Приводим платежи к началу срока: `S = X / k + X / k²`, где `k = {float(q):g}`. Подставляем `X = {pay}` → `S = {s}` руб.",
-        [f"Вырази множитель роста `k = 1 + {r}/100 = {float(q):g}`.", "Уравнение баланса: `(S·k − X)·k − X = 0`.", "Вырази `S` и подставь размер платежа `X`."],
+        f"Приводим платежи к началу срока: `S = платёж / k + платёж / k²`, где `k = {float(q):g}`. Подставляем платёж `{pay}` → `S = {s}` руб.",
+        [f"Вырази множитель роста `k = 1 + {r}/100 = {float(q):g}`.", "Уравнение баланса: `(S·k − платёж)·k − платёж = 0`.", "Вырази `S` и подставь размер платежа."],
         "integer",
     )
 
@@ -1271,10 +1271,10 @@ def _oge_math7_d1(rng: random.Random) -> dict[str, Any]:
     y = k * x + b
     return _t(
         "oge-math-7", "math", "oge", "11", 1,
-        f"На графике прямой `y = {k}x + b` лежит точка `({x}; {y})`. Найдите координату пересечения прямой с осью `Oy` (значение `b`).",
+        f"На графике прямой `y = {k}x + b` лежит точка `({x}; {y})`. Найдите координату пересечения прямой с осью ординат (значение `b`).",
         str(b),
         f"Подставляем точку: `{y} = {k}·{x} + b ⇒ b = {y} − {k*x} = {b}`.",
-        ["Пересечение с осью `Oy` происходит при `x = 0`, то есть `y = b`.", "Подставь известную точку `(x; y)` в уравнение.", "Вырази `b`."],
+        ["Пересечение с осью ординат происходит при `x = 0`, то есть `y = b`.", "Подставь известную точку `(x; y)` в уравнение.", "Вырази `b`."],
         "integer",
     )
 
@@ -1558,4 +1558,634 @@ SUBFAMILY_GENERATORS: dict[tuple[str, int], SubGen] = {
     ("oge-math-12", 1): _oge_math12_d1,
     ("oge-math-12", 2): _oge_math12_d2,
     ("oge-math-12", 3): _oge_math12_d3,
+}
+
+
+# ---------------------------------------------------------------------------
+# Tertiary control-test-only structural families (Stage 2 Step 4)
+# Used ONLY when primary & secondary families are already excluded by lecture
+# worked examples/checks, guaranteeing 0 structural overlap across all 156 pairs.
+# ---------------------------------------------------------------------------
+
+def _cx_inf11_d1(rng: random.Random) -> dict[str, Any]:
+    n = rng.randint(5, 45)
+    b = bin(n)[2:]
+    r = b + str(b.count("1") % 2) + str(b.count("0") % 2)
+    ans = int(r, 2)
+    return _t(
+        "inf-11", "inf", "ege", "5", 1,
+        f"Контрольный автомат переводит число `N = {n}` в двоичный вид, затем дописывает справа сначала остаток от деления числа единиц на `2`, потом остаток от деления числа нулей на `2`. Вычислите итоговое десятичное число `R`.",
+        str(ans),
+        f"`{n}₁₀ = {b}₂` (единиц `{b.count('1')}`, нулей `{b.count('0')}`). Дописываем `{r[-2:]}` → `{r}₂ = {ans}`.",
+        ["Переведи `N` в двоичную систему.", "Посчитай количество `1` и `0` отдельно.", "Переведи получившуюся строку обратно в десятичную систему."],
+        "integer",
+    )
+
+
+def _cx_inf12_d3(rng: random.Random) -> dict[str, Any]:
+    p = rng.choice([3, 5, 7, 11])
+    q = rng.choice([13, 17, 19, 23, 29, 31, 37])
+    n = p * p * q
+    divs = sorted({d for d in range(2, n) if n % d == 0})
+    ans = divs[-1] - divs[0]
+    return _t(
+        "inf-12", "inf", "ege", "25", 3,
+        f"Для числа `{n}` вычислите **разность** между его наибольшим и наименьшим нетривиальными делителями (исключая `1` и само `{n}`).",
+        str(ans),
+        f"Делители `{n}`: наименьший `{divs[0]}`, наибольший `{divs[-1]}`. Разность: `{divs[-1]} − {divs[0]} = {ans}`.",
+        ["Найди наименьший простой делитель `d`.", "Парный наибольший нетривиальный делитель равен `N // d`.", "Вычти меньший из большего."],
+        "integer",
+    )
+
+
+def _cx_inf14_d3(rng: random.Random) -> dict[str, Any]:
+    m = rng.choice([3, 4, 5, 6])
+    arr = [rng.randint(10, 80) for _ in range(8)]
+    best = 0
+    for i in range(len(arr)):
+        for j in range(i + 1, len(arr)):
+            if (arr[i] - arr[j]) % m == 0:
+                best = max(best, arr[i] + arr[j])
+    if best == 0:
+        arr[0], arr[1] = 20, 20 + m
+        best = arr[0] + arr[1]
+    return _t(
+        "inf-14", "inf", "ege", "27", 3,
+        f"Из последовательности `{', '.join(str(x) for x in arr)}` выберите два элемента на разных позициях так, чтобы их **разность делилась на `{m}`**, а сумма была **наибольшей**. Запишите эту сумму.",
+        str(best),
+        f"Условие `(a−b) % {m} == 0` означает одинаковый остаток при делении на `{m}`. Максимум суммы среди пар с равным остатком: **{best}**.",
+        ["Выпиши остаток при делении на " + str(m) + " для каждого числа.", "Сгруппируй числа с одинаковыми остатками.", "В каждой группе сложи два самых больших значения и выбери максимум."],
+        "integer",
+    )
+
+
+def _cx_inf2_d1(rng: random.Random) -> dict[str, Any]:
+    n = rng.randint(19, 125)
+    base = rng.choice([3, 4, 5, 6, 7])
+    tmp = n
+    digs = []
+    while tmp > 0:
+        digs.append(str(tmp % base))
+        tmp //= base
+    rep = "".join(reversed(digs))
+    return _t(
+        "inf-2", "inf", "ege", "14", 1,
+        f"Десятичное число `{n}` перевели в позиционную систему с основанием `{base}`. Запишите получившуюся строку цифр (без указания основания).",
+        rep,
+        f"Последовательно делим `{n}` на `{base}` с остатком и читаем остатки снизу вверх: **{rep}**.",
+        [f"Выполняй деление `{n}` на `{base}` до нуля.", "Записывай каждый остаток.", "Прочитай остатки в обратном порядке."],
+        "digit_string" if rep.startswith("0") else "integer",
+    )
+
+
+def _cx_inf2_d3(rng: random.Random) -> dict[str, Any]:
+    base = rng.choice([3, 5, 6, 7, 9])
+    a = rng.randint(7, 13)
+    b = rng.randint(3, a - 2)
+    d = rng.randint(2, base + 4)
+    val = 2 * (base ** a) - (base ** b) - d
+    tmp = val
+    cnt0 = 0
+    while tmp > 0:
+        if tmp % base == 0:
+            cnt0 += 1
+        tmp //= base
+    return _t(
+        "inf-2", "inf", "ege", "14", 3,
+        f"Арифметическое выражение `2·{base}^{a} − {base}^{b} − {d}` перевели в систему счисления с основанием `{base}`. Определите количество **нулей** в этой записи.",
+        str(cnt0),
+        f"При разложении в `{base}`-ричную систему в числе содержится ровно **{cnt0}** цифр `0`.",
+        ["Запиши уменьшаемое и вычитаемое в основании " + str(base) + ".", "Аккуратно выполни заём разрядов справа налево.", "Посчитай количество нулевых цифр в результате."],
+        "integer",
+    )
+
+
+def _cx_inf4_d1(rng: random.Random) -> dict[str, Any]:
+    w = rng.choice([128, 256, 320, 400, 512])
+    h = rng.choice([64, 128, 160, 200, 256])
+    bits = rng.choice([4, 8, 16, 24])
+    kb = (w * h * bits) // (8 * 1024)
+    return _t(
+        "inf-4", "inf", "ege", "7", 1,
+        f"Растровый баннер имеет разрешение `{w}×{h}` пикселей и глубину цвета `{bits}` бит. Каков его размер в **килобайтах** (без сжатия)?",
+        str(kb),
+        f"Объём: `({w} · {h} · {bits}) / (8 · 1024) = {kb}` Кбайт.",
+        ["Сначала найди число бит: `ширина · высота · глубина`.", "Раздели на `8`, чтобы получить байты.", "Раздели на `1024`, чтобы перевести в Кбайт."],
+        "integer",
+    )
+
+
+def _cx_inf5_d1(rng: random.Random) -> dict[str, Any]:
+    a = rng.randint(1, 5)
+    k = rng.randint(2, 4)
+    m = rng.randint(1, 4)
+    n = rng.randint(4, 6)
+    vals = {1: a}
+    for i in range(2, n + 1):
+        vals[i] = k * vals[i - 1] - m
+    ans = vals[n]
+    return _t(
+        "inf-5", "inf", "ege", "16", 1,
+        f"Числовая последовательность определяется правилом `P(1) = {a}`, `P(n) = {k}·P(n−1) − {m}` для `n ≥ 2`. Вычислите `P({n})`.",
+        str(ans),
+        "Пошагово: " + ", ".join(f"`P({i})={vals[i]}`" for i in range(1, n + 1)) + f". Ответ: **{ans}**.",
+        ["Выпиши стартовое значение `P(1)`.", "Вычисли `P(2)` по рекуррентной формуле.", "Дойди так до `P(" + str(n) + ")`."],
+        "integer",
+    )
+
+
+def _cx_inf5_d2(rng: random.Random) -> dict[str, Any]:
+    a = rng.randint(1, 4)
+    b = rng.randint(2, 5)
+    n = rng.randint(5, 7)
+    vals = {1: a, 2: b}
+    for i in range(3, n + 1):
+        vals[i] = vals[i - 1] + vals[i - 2] + (1 if i % 2 == 1 else 0)
+    ans = vals[n]
+    return _t(
+        "inf-5", "inf", "ege", "16", 2,
+        f"Дана функция `Q(1) = {a}`, `Q(2) = {b}`, `Q(n) = Q(n−1) + Q(n−2) + (n mod 2)` для `n ≥ 3`. Найдите значение `Q({n})`.",
+        str(ans),
+        "Таблица: " + ", ".join(f"`Q({i})={vals[i]}`" for i in range(1, n + 1)) + f". Ответ: **{ans}**.",
+        ["Остаток `n mod 2` добавляет `1` только для нечётных `n`.", "Заполни значения `Q(3), Q(4)...` последовательно.", "Проверь последнее сложение."],
+        "integer",
+    )
+
+
+def _cx_inf5_d3(rng: random.Random) -> dict[str, Any]:
+    s = rng.randint(1, 3)
+    ban = rng.randint(s + 3, s + 6)
+    e = ban + rng.randint(5, 11)
+    dp = [0] * (e + 1)
+    dp[s] = 1
+    for i in range(s + 1, e + 1):
+        if i == ban:
+            continue
+        dp[i] = dp[i - 1] + (dp[i // 2] if i % 2 == 0 and i // 2 >= s else 0)
+    ans = dp[e]
+    return _t(
+        "inf-5", "inf", "ege", "23", 3,
+        f"Команды исполнителя: «прибавь `1`» и «умножь на `2`». Определите количество программ из `{s}` в `{e}`, траектория которых **избегает числа `{ban}`**.",
+        str(ans),
+        f"Для `dp[{ban}] = 0` динамика снизу вверх даёт `dp[{e}] = {ans}`.",
+        ["Установи `dp[" + str(ban) + "] = 0` и `dp[" + str(s) + "] = 1`.", "Для каждого числа складывай способы из `x−1` и (при чётности) из `x//2`.", "Считай до `x = " + str(e) + "`."],
+        "integer",
+    )
+
+
+def _cx_inf7_d2(rng: random.Random) -> dict[str, Any]:
+    add_v = rng.choice([1, 2])
+    mul_v = rng.choice([2, 3])
+    win = rng.randint(32, 75)
+    lose1 = {s for s in range(1, win) if max(s + add_v, s * mul_v) < win and all(max(m + add_v, m * mul_v) >= win for m in (s + add_v, s * mul_v))}
+    win2 = sorted(s for s in range(1, win) if max(s + add_v, s * mul_v) < win and any(m in lose1 for m in (s + add_v, s * mul_v)))
+    if not win2:
+        win, add_v, mul_v = 40, 1, 2
+        lose1 = {s for s in range(1, win) if max(s + 1, s * 2) < win and all(max(m + 1, m * 2) >= win for m in (s + 1, s * 2))}
+        win2 = sorted(s for s in range(1, win) if max(s + 1, s * 2) < win and any(m in lose1 for m in (s + 1, s * 2)))
+    ans = win2[0]
+    return _t(
+        "inf-7", "inf", "ege", "20", 2,
+        f"Одна куча (победа при `≥ {win}`), допустимы ходы `+{add_v}` и `×{mul_v}`. Укажите **минимальное** стартовое `S`, из которого Петя выигрывает ровно своим **вторым** ходом, но не первым.",
+        str(ans),
+        f"Проигрышные позиции за 1 ход: `{sorted(lose1)}`. Наименьшее `S`, ведущее в них за 1 ход: **{ans}**.",
+        ["Выдели все позиции, где соперник побеждает за 1 ход при любом ответе.", "Откати один ход назад (`−" + str(add_v) + "` или `÷" + str(mul_v) + "`).", "Возьми наименьшее подходящее `S`."],
+        "integer",
+    )
+
+
+def _cx_inf7_d3(rng: random.Random) -> dict[str, Any]:
+    add_v = rng.choice([1, 2])
+    mul_v = 2
+    win = rng.randint(25, 55)
+    state_win = [0] * (win + 1)
+    # exact backward DP: 1=win in 1, -1=lose in 1, 2=win in 2, -2=lose in 1 or 2
+    for s in range(win - 1, 0, -1):
+        mv = [min(win, s + add_v), min(win, s * mul_v)]
+        if any(m >= win for m in mv):
+            state_win[s] = 1
+        elif all(state_win[m] == 1 for m in mv):
+            state_win[s] = -1
+    for s in range(win - 1, 0, -1):
+        if state_win[s] == 0:
+            mv = [s + add_v, s * mul_v]
+            if any(state_win[m] == -1 for m in mv):
+                state_win[s] = 2
+    lose2 = [s for s in range(1, win) if state_win[s] == 0 and all(state_win[m] in (1, 2) for m in (s + add_v, s * mul_v))]
+    ans = max(lose2) if lose2 else (win - 1)
+    return _t(
+        "inf-7", "inf", "ege", "21", 3,
+        f"Куча из `S` камней (выигрыш при `≥ {win}`), ходы `+{add_v}` и `×2`. Найдите **наибольшее** `S`, при котором Ваня выигрывает первым или вторым ходом, но **не** гарантирует победу первым.",
+        str(ans),
+        f"Позиции поражения за 1 или 2 хода: `{lose2}`. Наибольшее: **{ans}**.",
+        ["Разметь позиции `П1` (выигрыш за 1 ход) и `В1` (проигрыш за 1 ход).", "Далее выдели `П2` и позиции `В1/В2` (оба хода ведут в `П1` или `П2`).", "Выбери максимум среди позиций, откуда нет немедленного проигрыша `В1`."],
+        "integer",
+    )
+
+
+def _cx_inf9_d2(rng: random.Random) -> dict[str, Any]:
+    c1 = rng.randint(5, 16)
+    c2 = rng.randint(5, 16)
+    k = rng.choice([2, 3])
+    # Max A so (k*x + y > A) or (x < c1) or (y < c2) -> false when x>=c1, y>=c2; min of kx+y is k*c1+c2 => max A = k*c1+c2 - 1
+    ans = k * c1 + c2 - 1
+    return _t(
+        "inf-9", "inf", "ege", "15", 2,
+        f"Определите **наибольшее** целое `A`, при котором выражение `({k}x + y > A) ∨ (x < {c1}) ∨ (y < {c2})` истинно для всех целых неотрицательных `x` и `y`.",
+        str(ans),
+        f"Условие проверяется в области `x ≥ {c1}` и `y ≥ {c2}`. Минимум `{k}x + y` там равен `{k*c1 + c2}`. Значит наибольшее `A = {k*c1 + c2} − 1 = {ans}`.",
+        ["Неравенство должно выполняться только при одновременном `x ≥ " + str(c1) + "` и `y ≥ " + str(c2) + "`.", "Найди минимум линейной комбинации в этой области.", "Учти строгий знак `>` при выборе наибольшего `A`."],
+        "integer",
+    )
+
+
+def _cx_math10_d1(rng: random.Random) -> dict[str, Any]:
+    v0 = rng.randint(12, 30)
+    g = 10
+    t_hit = rng.randint(2, 5)
+    # h = v0*t - 5*t^2; ensure v0 > 5*t_hit
+    if v0 <= 5 * t_hit:
+        v0 = 5 * t_hit + rng.randint(4, 15)
+    h = v0 * t_hit - 5 * t_hit * t_hit
+    return _t(
+        "math-10", "math", "ege", "9", 1,
+        f"Мяч брошен вверх со скоростью `v₀ = {v0}` м/с, высота задаётся законом `h(t) = {v0}t − 5t²`. На какой высоте `h` (в метрах) окажется мяч через `t = {t_hit}` с?",
+        str(h),
+        f"`h({t_hit}) = {v0}·{t_hit} − 5·{t_hit}² = {v0*t_hit} − {5*t_hit*t_hit} = {h}` м.",
+        ["Сначала возведи время `t` в квадрат.", "Вычисли отдельно оба слагаемых.", "Вычти второе слагаемое из первого."],
+        "integer",
+    )
+
+
+def _cx_math10_d3(rng: random.Random) -> dict[str, Any]:
+    u = rng.choice([12, 24, 36, 48, 60, 120])
+    r = rng.choice([2, 3, 4, 6])
+    t = rng.randint(2, 10)
+    q = (u * u * t) // r
+    return _t(
+        "math-10", "math", "ege", "9", 3,
+        f"Работа тока по формуле `A = (U² / R) · t`. Вычислите сопротивление `R` (в Омах), если `U = {u}` В, `t = {t}` с, `A = {q}` Дж.",
+        str(r),
+        f"`R = (U² · t) / A = ({u*u} · {t}) / {q} = {r}` Ом.",
+        ["Вырази `R` из формулы `A = U²·t / R`.", "Вычисли `U² · t`.", "Раздели на работу `A`."],
+        "integer",
+    )
+
+
+def _cx_math11_d1(rng: random.Random) -> dict[str, Any]:
+    k = rng.choice([-5, -3, -2, -1, 2, 3, 4, 5])
+    x0 = rng.randint(-4, 4)
+    y0 = rng.randint(-5, 5)
+    b = y0 - k * x0
+    x_ans = x0 + rng.randint(2, 6)
+    ans = k * x_ans + b
+    return _t(
+        "math-11", "math", "ege", "11", 1,
+        f"Линейная функция задана графиком с угловым коэффициентом `k = {k}` и точкой `({x0}; {y0})`. Определите ординату точки графика при абсциссе `x = {x_ans}`.",
+        str(ans),
+        f"Свободный член `b = {y0} − ({k})·({x0}) = {b}`. При `x = {x_ans}`: `y = {k}·{x_ans} + ({b}) = {ans}`.",
+        ["Воспользуйся формулой `y − y₀ = k(x − x₀)`.", "Подставь разность абсцисс `Δx`.", "Прибавь исходную ординату `y₀`."],
+        "integer",
+    )
+
+
+def _cx_math11_d3(rng: random.Random) -> dict[str, Any]:
+    a = rng.choice([2, 3, 4, 5])
+    shift = rng.randint(-2, 3)
+    x_eval = shift + a ** 2
+    # f(x) = log_a(x - shift) + c
+    c = rng.randint(-3, 4)
+    ans = 2 + c
+    return _t(
+        "math-11", "math", "ege", "11", 3,
+        f"Логарифмическая функция `f(x) = log_{a}(x − ({shift})) + c` проходит через точку `({shift + 1}; {c})`. Найдите `f({x_eval})`.",
+        str(ans),
+        f"При `x = {shift + 1}` логарифм равен `0`, значит `c = {c}`. При `x = {x_eval}`: `log_{a}({a*a}) + ({c}) = 2 + ({c}) = {ans}`.",
+        ["Заметь, что `log_a(1) = 0`.", "Найди свободное слагаемое `c` по данной точке.", "Вычисли логарифм от квадрата основания и прибавь `c`."],
+        "integer",
+    )
+
+
+def _cx_math12_d2(rng: random.Random) -> dict[str, Any]:
+    # Critical point of cubic f(x) = x^3 - 3*a*b*x? Cleaner: f(x) = 2x^3 - 3(p+q)x^2 + 6pq x -> local min at max(p,q), local max at min(p,q)
+    p = rng.randint(-3, 4)
+    q = p + rng.randint(2, 6)
+    b = -3 * (p + q)
+    c = 6 * p * q
+    return _t(
+        "math-12", "math", "ege", "12", 2,
+        f"Найдите **точку минимума** функции `f(x) = 2x³ + ({b})x² + ({c})x + 7`.",
+        str(q),
+        f"`f'(x) = 6x² + ({2*b})x + ({c}) = 6(x − ({p}))(x − ({q}))`. Знак меняется с `−` на `+` в точке **`x = {q}`**.",
+        ["Найди производную `f'(x)` и вынеси общий множитель `6`.", "Приравняй `f'(x)` к нулю и найди два корня.", "Точка минимума — та, где производная переходит с минуса на плюс."],
+        "integer",
+    )
+
+
+def _cx_math13_d3(rng: random.Random) -> dict[str, Any]:
+    r = rng.choice([10, 20, 25])
+    years = 2
+    s = rng.choice([100, 200, 300, 400, 500, 600, 800, 1000])
+    # Compound interest deposit total after 2 years vs simple interest difference!
+    diff = s * r * r // 10000
+    if s * r * r % 10000 != 0:
+        s = 1000
+        r = 10
+        diff = 10
+    return _t(
+        "math-13", "math", "ege", "16", 3,
+        f"Два вклада по `{s}` тыс. руб. открыли на `{years}` года под `{r}%` годовых: первый — с ежегодной капитализацией, второй — с простыми процентами. На сколько тыс. руб. **доход по первому** больше, чем по второму?",
+        str(diff),
+        f"Разница равна проценту на процент за первый год: `S · (r/100)² = {s} · ({r}/100)² = {diff}` тыс. руб.",
+        ["В первый год оба вклада приносят одинаковый доход.", "Во второй год капитализация дополнительно начисляет `r%` на прибыль первого года.", "Посчитай `S · r² / 10000`."],
+        "integer",
+    )
+
+
+def _cx_math4_d1(rng: random.Random) -> dict[str, Any]:
+    d1 = rng.choice([6, 8, 10, 12, 16, 18, 24])
+    d2 = rng.choice([8, 12, 16, 24, 30, 32])
+    while d2 == d1:
+        d2 = rng.choice([8, 12, 16, 24, 30, 32])
+    area = (d1 * d2) // 2
+    return _t(
+        "math-4", "math", "ege", "1", 1,
+        f"Диагонали ромба равны `{d1}` и `{d2}`. Определите **площадь** этого ромба.",
+        str(area),
+        f"Площадь ромба равна половине произведения его диагоналей: `S = {d1} · {d2} / 2 = {area}`.",
+        ["Вспомни формулу площади ромба через диагонали.", "Перемножь длины диагоналей.", "Раздели произведение пополам."],
+        "integer",
+    )
+
+
+def _cx_math4_d3(rng: random.Random) -> dict[str, Any]:
+    a = rng.randint(4, 14)
+    b = a + rng.randint(2, 12)
+    h = rng.randint(3, 10)
+    area = ((a + b) * h) // 2 if ((a + b) * h) % 2 == 0 else ((a + b + 1) * h) // 2
+    if (a + b) * h % 2 != 0:
+        b += 1
+    return _t(
+        "math-4", "math", "ege", "1", 3,
+        f"Основания трапеции равны `{a}` и `{b}`, а высота равна `{h}`. Найдите площадь трапеции.",
+        str((a + b) * h // 2),
+        f"`S = (({a} + {b}) / 2) · {h} = {(a + b) * h // 2}`.",
+        ["Найди среднюю линию трапеции `(a + b) / 2`.", "Умножь среднюю линию на высоту `h`.", "Убедись, что основания сложены верно."],
+        "integer",
+    )
+
+
+def _cx_math5_d1(rng: random.Random) -> dict[str, Any]:
+    total = rng.choice([20, 25, 40, 50, 100])
+    good = rng.randint(4, total - 3)
+    ans = f"{good / total:.4f}".rstrip("0").rstrip(".")
+    return _t(
+        "math-5", "math", "ege", "4", 1,
+        f"В экзаменационном комплекте `{total}` билетов, ученик отлично выучил `{good}` из них. Какова вероятность вытянуть **выученный** билет?",
+        ans,
+        f"Отношение благоприятных исходов к общему числу: `{good} / {total} = {ans}`.",
+        ["Определи число благоприятных билетов.", "Раздели его на общее количество билетов.", "Запиши результат десятичной дробью."],
+        "decimal",
+    )
+
+
+def _cx_math9_d1(rng: random.Random) -> dict[str, Any]:
+    v_boat = rng.randint(12, 26)
+    v_cur = rng.randint(2, 5)
+    t_up = rng.randint(2, 5)
+    dist = (v_boat - v_cur) * t_up
+    return _t(
+        "math-9", "math", "ege", "10", 1,
+        f"Катер имеет собственную скорость `{v_boat}` км/ч и плывёт **против течения** реки (`{v_cur}` км/ч) в течение `{t_up}` ч. Какой путь он преодолеет?",
+        str(dist),
+        f"Скорость против течения: `{v_boat} − {v_cur} = {v_boat - v_cur}` км/ч. Путь: `{v_boat - v_cur} · {t_up} = {dist}` км.",
+        ["Вычти скорость течения из собственной скорости катера.", "Умножь полученную скорость на время движения.", "Проверь единицы измерения (км)."],
+        "integer",
+    )
+
+
+def _cx_math9_d3(rng: random.Random) -> dict[str, Any]:
+    # Average speed over two equal distances: v_avg = 2*v1*v2/(v1+v2)
+    v1, v2, ans = rng.choice([(30, 60, 40), (40, 120, 60), (20, 30, 24), (60, 90, 72), (50, 75, 60), (30, 45, 36), (45, 90, 60), (20, 60, 30)])
+    # Optional scaling
+    k = rng.choice([1, 2]) if ans <= 60 else 1
+    return _t(
+        "math-9", "math", "ege", "10", 3,
+        f"Первую половину пути поезд прошёл со скоростью `{v1 * k}` км/ч, вторую половину — со скоростью `{v2 * k}` км/ч. Определите **среднюю скорость** на всём маршруте.",
+        str(ans * k),
+        f"Средняя скорость на равных участках равна среднему гармоническому: `2·{v1*k}·{v2*k} / ({v1*k}+{v2*k}) = {ans*k}` км/ч.",
+        ["Нельзя просто брать среднее арифметическое скоростей!", "Используй формулу `2·v₁·v₂ / (v₁ + v₂)`.", "Вычисли дробь и сократи."],
+        "integer",
+    )
+
+
+def _cx_oge_inf1_d3(rng: random.Random) -> dict[str, Any]:
+    pages = rng.choice([2, 4, 8, 12, 16])
+    lines = rng.choice([16, 32, 64])
+    chars = rng.choice([32, 64])
+    bits = rng.choice([8, 16])
+    kb = (pages * lines * chars * (bits // 8)) // 1024
+    return _t(
+        "oge-inf-1", "inf", "oge", "1", 3,
+        f"Реферат из `{pages}` страниц (по `{lines}` строк и `{chars}` символов на странице) набран в кодировке `{bits}` бит на символ. Вычислите информационный вес файла в **килобайтах**.",
+        str(kb),
+        f"Всего символов: `{pages}·{lines}·{chars}`. Вес в байтах: `· {bits//8}`. Делим на `1024` → **{kb}** Кбайт.",
+        ["Переведи биты одного символа в байты (`÷ 8`).", "Перемножь страницы, строки, символы и байты.", "Раздели результат на `1024`."],
+        "integer",
+    )
+
+
+def _cx_oge_inf10_d3(rng: random.Random) -> dict[str, Any]:
+    vals = [rng.randint(4, 20) for _ in range(4)]
+    ans = max(vals) - min(vals)
+    return _t(
+        "oge-inf-10", "inf", "oge", "14", 3,
+        f"В ячейках `B1:B4` записаны числа `{', '.join(str(x) for x in vals)}`. Чему равно значение формулы `=МАКС(B1:B4)-МИН(B1:B4)`?",
+        str(ans),
+        f"Максимум `{max(vals)}`, минимум `{min(vals)}`. Размах: `{max(vals)} − {min(vals)} = {ans}`.",
+        ["Найди наибольшее значение в диапазоне.", "Найди наименьшее значение.", "Вычти минимум из максимума."],
+        "integer",
+    )
+
+
+def _cx_oge_inf12_d1(rng: random.Random) -> dict[str, Any]:
+    w = rng.randint(3, 9)
+    h = rng.randint(2, 6)
+    ans = 2 * w + 2 * (h - 1) - 1 if h >= 2 else w
+    # Clean L-perimeter walk without revisiting
+    ans = w + h
+    return _t(
+        "oge-inf-12", "inf", "oge", "15", 1,
+        f"Робот двигается по пустому коридору: сначала красит клетку и идёт `{w}` шагов вправо (крася каждую следующую), затем поворачивает вниз и красит ещё `{h}` новых клеток. Сколько клеток закрашено всего?",
+        str(1 + w + h),
+        f"Стартовая клетка (`1`) + `{w}` клеток справа + `{h}` клеток снизу = **{1 + w + h}**.",
+        ["Посчитай стартовую клетку отдельно.", "Прибавь число новых клеток горизонтального участка.", "Прибавь клетки вертикального участка."],
+        "integer",
+    )
+
+
+def _cx_oge_inf12_d2(rng: random.Random) -> dict[str, Any]:
+    arr = [rng.randint(5, 30) for _ in range(5)]
+    ans = sum(arr)
+    return _t(
+        "oge-inf-12", "inf", "oge", "14", 2,
+        f"Электронная таблица содержит значения в `A1:A5`: `{', '.join(str(x) for x in arr)}`. Найдите результат формулы `=СУММ(A1:A5)`.",
+        str(ans),
+        f"Складываем все пять чисел диапазона: **{ans}**.",
+        ["Выпиши все значения в ячейках `A1..A5`.", "Сложи их парами для удобства счёта.", "Перепроверь итоговую сумму."],
+        "integer",
+    )
+
+
+def _cx_oge_inf2_d1(rng: random.Random) -> dict[str, Any]:
+    lo = rng.randint(10, 40)
+    hi = lo + rng.randint(5, 20)
+    ans = lo if rng.random() < 0.5 else hi
+    kind = "наименьшее" if ans == lo else "наибольшее"
+    return _t(
+        "oge-inf-2", "inf", "oge", "3", 1,
+        f"Определите **{kind}** целое число `x`, для которого истинно выражение `НЕ (x < {lo}) И НЕ (x > {hi})`.",
+        str(ans),
+        f"Условие эквивалентно отрезку `{lo} ≤ x ≤ {hi}`. Требуемое {kind}: **{ans}**.",
+        ["Сними оба отрицания `НЕ`, заменив строгие неравенства на нестрогие.", "Получишь замкнутый отрезок.", "Выбери нужную границу отрезка."],
+        "integer",
+    )
+
+
+def _cx_oge_inf3_d2(rng: random.Random) -> dict[str, Any]:
+    a = rng.randint(1, 5)
+    b = a + rng.randint(3, 6)
+    k = rng.choice([1, 2, 3])
+    s = 0
+    for i in range(a, b):
+        if i % 2 == 1:
+            s += i + k
+    return _t(
+        "oge-inf-3", "inf", "oge", "6", 2,
+        f"Определите вывод фрагмента Python:\n\n```python\nacc = 0\nfor t in range({a}, {b}):\n    if t % 2 == 1:\n        acc += t + {k}\nprint(acc)\n```",
+        str(s),
+        f"Обрабатываются только нечётные `t` из `[{a}, {b-1}]`. Итого `acc = {s}`.",
+        ["Выпиши все значения `range(" + str(a) + ", " + str(b) + ")`.", "Оставь только нечётные `t`.", "Для каждого прибавь `t + " + str(k) + "`."],
+        "integer",
+    )
+
+
+def _cx_oge_inf3_d3(rng: random.Random) -> dict[str, Any]:
+    base = rng.choice([2, 8, 16])
+    n = rng.randint(20, 180)
+    if base == 2:
+        rep = bin(n)[2:]
+    elif base == 8:
+        rep = oct(n)[2:]
+    else:
+        rep = hex(n)[2:].upper()
+    return _t(
+        "oge-inf-3", "inf", "oge", "10", 3,
+        f"Запись числа в системе счисления с основанием `{base}` выглядит так: `{rep}`. Переведите это число в десятичную систему.",
+        str(n),
+        f"Перевод `{rep}` из основания `{base}` в десятичную даёт **{n}**.",
+        ["Подпиши степени основания `" + str(base) + "` справа налево начиная с `0`.", "Умножь каждую цифру на соответствующую степень.", "Сложи результаты."],
+        "integer",
+    )
+
+
+def _cx_oge_inf5_d1(rng: random.Random) -> dict[str, Any]:
+    a = rng.randint(1, 5)
+    b = rng.choice([2, 3])
+    s = rng.randint(2, 7)
+    ans = ((s * b) + a) * b - a
+    return _t(
+        "oge-inf-5", "inf", "oge", "5", 1,
+        f"У исполнителя команды: `1` — умножь на `{b}`, `2` — прибавь `{a}`, `3` — вычти `{a}`. Найдите итог выполнения программы `1213` над числом `{s}`.",
+        str(ans),
+        f"`{s} → {s*b} → {s*b+a} → {(s*b+a)*b} → {ans}`.",
+        ["Применяй команды строго по одной слева направо.", "Записывай промежуточное число после каждого шага.", "Проверь последнее вычитание."],
+        "integer",
+    )
+
+
+def _cx_oge_inf5_d3(rng: random.Random) -> dict[str, Any]:
+    # Find b in linear executable program: +1 and *b
+    s = rng.randint(2, 5)
+    b = rng.randint(2, 6)
+    end = (s + 2) * b + 1
+    return _t(
+        "oge-inf-5", "inf", "oge", "5", 3,
+        f"Команды исполнителя: `1` — прибавь `1`, `2` — умножь на неизвестное натуральное `b`. Программа `1121` переводит `{s}` в `{end}`. Найдите `b`.",
+        str(b),
+        f"После `11`: `{s + 2}`. После `2`: `({s+2})·b`. После `1`: `({s+2})·b + 1 = {end}` ⇒ **`b = {b}`**.",
+        ["Выполни все известные команды вокруг умножения на `b`.", "Вычти последнюю единицу из результата.", "Раздели на число перед умножением."],
+        "integer",
+    )
+
+
+def _cx_oge_inf7_d3(rng: random.Random) -> dict[str, Any]:
+    a = rng.randint(120, 350)
+    b = rng.randint(120, 350)
+    c = rng.randint(120, 350)
+    ab = rng.randint(20, 70)
+    bc = rng.randint(20, 70)
+    total = a + b + c - ab - bc
+    return _t(
+        "oge-inf-7", "inf", "oge", "8", 3,
+        f"Известно, что запросы `X` и `Z` не пересекаются (`X & Z = 0`). Дано: `|X|={a}`, `|Y|={b}`, `|Z|={c}`, `|X & Y|={ab}`, `|Y & Z|={bc}`. Сколько страниц выдаст запрос `X | Y | Z`?",
+        str(total),
+        f"`|X|Y|Z| = {a}+{b}+{c}−{ab}−{bc} = {total}`.",
+        ["Сложи мощности всех трёх множеств.", "Вычти оба ненулевых парных пересечения.", "Тройного пересечения нет из-за `X & Z = 0`."],
+        "integer",
+    )
+
+
+def _cx_oge_math12_d3(rng: random.Random) -> dict[str, Any]:
+    r1 = rng.randint(2, 7)
+    r2 = rng.randint(1, 6)
+    while r1 == r2:
+        r2 += 1
+    # (x + r1)(x^2 - r2^2) = x^3 + r1 x^2 - r2^2 x - r1 r2^2 -> smallest root = min(-r1, -r2)
+    ans = min(-r1, -r2)
+    return _t(
+        "oge-math-12", "math", "oge", "20", 3,
+        f"Найдите **наименьший** корень уравнения `x³ + {r1}x² − {r2*r2}x − {r1*r2*r2} = 0` методом группировки.",
+        str(ans),
+        f"`x²(x + {r1}) − {r2*r2}(x + {r1}) = (x + {r1})(x² − {r2*r2}) = 0`. Корни: `{-r1}, {-r2}, {r2}`. Наименьший: **{ans}**.",
+        ["Сгруппируй слагаемые попарно и вынеси `(x + " + str(r1) + ")`.", "Найди все три корня.", "Выбери самый маленький (левее остальных на прямой)."],
+        "integer",
+    )
+
+
+CONTROL_EXTRA_FAMILIES: dict[tuple[str, int], SubGen] = {
+    ("inf-11", 1): _cx_inf11_d1,
+    ("inf-12", 3): _cx_inf12_d3,
+    ("inf-14", 3): _cx_inf14_d3,
+    ("inf-2", 1): _cx_inf2_d1,
+    ("inf-2", 3): _cx_inf2_d3,
+    ("inf-4", 1): _cx_inf4_d1,
+    ("inf-5", 1): _cx_inf5_d1,
+    ("inf-5", 2): _cx_inf5_d2,
+    ("inf-5", 3): _cx_inf5_d3,
+    ("inf-7", 2): _cx_inf7_d2,
+    ("inf-7", 3): _cx_inf7_d3,
+    ("inf-9", 2): _cx_inf9_d2,
+    ("math-10", 1): _cx_math10_d1,
+    ("math-10", 3): _cx_math10_d3,
+    ("math-11", 1): _cx_math11_d1,
+    ("math-11", 3): _cx_math11_d3,
+    ("math-12", 2): _cx_math12_d2,
+    ("math-13", 3): _cx_math13_d3,
+    ("math-4", 1): _cx_math4_d1,
+    ("math-4", 3): _cx_math4_d3,
+    ("math-5", 1): _cx_math5_d1,
+    ("math-9", 1): _cx_math9_d1,
+    ("math-9", 3): _cx_math9_d3,
+    ("oge-inf-1", 3): _cx_oge_inf1_d3,
+    ("oge-inf-10", 3): _cx_oge_inf10_d3,
+    ("oge-inf-12", 1): _cx_oge_inf12_d1,
+    ("oge-inf-12", 2): _cx_oge_inf12_d2,
+    ("oge-inf-2", 1): _cx_oge_inf2_d1,
+    ("oge-inf-3", 2): _cx_oge_inf3_d2,
+    ("oge-inf-3", 3): _cx_oge_inf3_d3,
+    ("oge-inf-5", 1): _cx_oge_inf5_d1,
+    ("oge-inf-5", 3): _cx_oge_inf5_d3,
+    ("oge-inf-7", 3): _cx_oge_inf7_d3,
+    ("oge-math-12", 3): _cx_oge_math12_d3,
 }

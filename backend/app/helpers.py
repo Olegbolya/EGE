@@ -721,6 +721,7 @@ def _ensure_test_tasks(
                 topic_id,
                 counts={diff: missing + 24},
                 seed_prefix=1700 + len(existing_norm_hashes) + diff * 37,
+                exclude_family_ids=excl_fams,
             )
             created_any = False
             for item in batch:
