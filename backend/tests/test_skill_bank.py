@@ -46,3 +46,4 @@ def test_seed_idempotence_and_scope(monkeypatch):
 def test_oge_stress():
     for mascot in ("pifagor", "bayt"):
         assert normalize_speech_text("ОГЭ, огэ!", mascot) == "о гэ +э, о гэ +э!"
+        assert normalize_speech_text("ЕГЭ и ОГЭ", mascot) == "е гэ +э и о гэ +э"

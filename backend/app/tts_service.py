@@ -394,7 +394,7 @@ def normalize_speech_text(text: str, mascot: str = "pifagor") -> str:
     for pat, repl in _STRESS_PATTERNS:
         s = pat.sub(repl, s)
     s = _WS_RE.sub(" ", s).strip()
-    s = re.sub(r"(?<!\w)огэ(?!\w)", "о гэ +э", s, flags=re.I)
+    s = re.sub(r"(?<!\w)[ое]гэ(?!\w)", lambda m: m[0][0].lower() + " гэ +э", s, flags=re.I)
     return s[:2500]
 
 

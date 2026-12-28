@@ -1027,3 +1027,36 @@ body:has(.cinema-shell) .assistant-fab-label{display:none}
 body:has(.cinema-shell) .assistant-fab-dot{top:6px;left:auto;right:6px}
 body:has(.cinema-shell) .assistant-panel{bottom:64px;right:12px}
 body:has(.cinema-shell) .content{padding-bottom:112px}
+
+/* The paused board and the question share one fullscreen element. */
+#lecture-question:empty{display:none}
+#lecture-stage.asking{height:clamp(470px,78dvh,820px);min-height:0;box-sizing:border-box;overflow:hidden}
+#lecture-stage.asking:fullscreen{height:100dvh;max-height:none}
+#lecture-stage.asking .cinema-body{display:grid;grid-template-columns:minmax(0,1fr) clamp(305px,32%,420px);grid-template-rows:minmax(0,1fr);gap:14px;min-height:0}
+#lecture-stage.asking .cinema-content-col,#lecture-question{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
+#lecture-stage.asking .vb-workspace{grid-template-columns:minmax(0,1fr)}
+#lecture-stage.asking .vb-stage{grid-template-columns:32px minmax(0,1fr)}
+#lecture-stage.asking .visual-board{flex:none}
+#lecture-stage.asking .yt-controls,#lecture-stage.asking .yt-captions,#lecture-stage.asking .stage-overlay,#lecture-stage.asking [data-open-qa]{display:none}
+#lecture-question{background:var(--sur);border-radius:16px;color:var(--ink);scrollbar-width:thin}
+#lecture-question .qa-drawer{padding:0 14px 14px;border:0;box-shadow:none}
+#lecture-question .qa-drawer-head{position:sticky;top:0;background:var(--sur);padding:12px 0;z-index:2;margin:0;gap:6px}
+#lecture-question .qa-drawer-head h3{color:var(--ink);font-size:.89rem}
+#lecture-question input[name=question]{min-width:0;flex:1 0 100%;width:100%;box-sizing:border-box;font-size:16px;color:var(--ink)}
+#lecture-question .qa-quick{margin:12px 0 0}
+#lecture-question .qa-answer{overflow-wrap:anywhere;overflow-x:auto}
+@media(max-width:850px) and (orientation:portrait){
+  #lecture-stage.asking .cinema-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,2fr) minmax(0,3fr);gap:8px}
+  #lecture-stage.asking .stage-top-left{display:none}
+}
+@media(max-height:540px),(max-width:680px){
+  #lecture-stage.asking{padding:8px;gap:6px;min-height:0;height:94dvh}
+  #lecture-stage.asking .stage-top-left,#lecture-question .qa-drawer-head h3{display:none}
+  #lecture-stage.asking .stage-controls{display:flex;justify-content:space-between;width:100%}
+  #lecture-question .qa-drawer-head{padding:6px 0}
+}
+@media(max-width:610px){
+  #lecture-stage.asking .cinema-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,2fr) minmax(0,3fr)}
+}
+#lecture-stage.asking:not(:fullscreen){max-height:max(255px,calc(100dvh - var(--qa-offset,12px)));overflow-anchor:none}
+#lecture-stage.asking .stage-finish-bar{display:none}

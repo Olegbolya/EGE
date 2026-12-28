@@ -1025,7 +1025,7 @@ function _speakBrowserFallback(clean, onDone) {
     toast('Озвучка speechSynthesis не поддерживается вашим браузером', 'warning');
     return;
   }
-  const utter = new SpeechSynthesisUtterance(clean.replace(/(?<!\p{L})огэ(?!\p{L})/giu, 'о гэ э́'));
+  const utter = new SpeechSynthesisUtterance(clean.replace(/(?<!\p{L})[ое]гэ(?!\p{L})/giu, word => word[0].toLowerCase() + ' гэ э́'));
   utter.lang = 'ru-RU';
   utter.rate = state.lectureSpeed || 1;
   try {
@@ -1765,8 +1765,7 @@ async function playSegment(idx, resumeSec = 0) {
   state.activeSegmentIdx = clamped;
   _saveLecturePos(state.activeTopic.id, clamped, segs.length);
   state.lectureFinished = false;
-  state.qaOpen = false;
-  state.qaAnswer = null;
+  resetLectureQuestion();
   state.segCheckResult = null;
   state.lecturePausedAt = resumeSec;
   state.lectureAutoplayBlocked = false;
@@ -2524,8 +2523,7 @@ async function openTopicLecture(topicId) {
   state.examResult = null;
   state.activeTest = null;
   state.testResult = null;
-  state.qaOpen = false;
-  state.qaAnswer = null;
+  resetLectureQuestion();
   state.segCheckResult = null;
   try {
     const data = await api(`/api/topics/${encodeURIComponent(topicId)}`);
@@ -3641,6 +3639,96 @@ function checkBeforeAttempt(seg) {
   return seg?.check && !(state.segCheckAttempts[seg.id] > 0) && seg.segment_role !== 'worked_example';
 }
 
+let qaRequestId = 0;
+
+function lectureQuestionHTML() {
+  if (!state.qaOpen || !state.activeTopic) return '';
+  const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+  const mascot = MASCOTS[_segMascot(state.activeTopic)];
+  const altSimpler = seg.alt?.simpler || seg.alt_simpler || 'Объясним проще: разбей шаг на два маленьких действия и проверь знак на каждом.';
+  const altExample = seg.alt?.example || seg.alt_example || 'Пример: подставь конкретное число и проследи результат — так формула запомнится сразу.';
+  const faqs = seg.faq || seg.faqs || [];
+  return `      <section class="qa-drawer" id="qa-drawer">
+        <div class="qa-drawer-head">
+          <h3>Вопрос по этому шагу</h3>
+          <button type="button" class="btn btn-teal btn-sm" data-close-qa>Продолжить ▶</button>
+        </div>
+        <form id="qa-free-form" class="qa-input-row">
+          <input name="question" id="qa-question-input" maxlength="2000" type="text" aria-label="Вопрос по текущему шагу" required placeholder="Свой вопрос по этому блоку лекции…">
+          <button type="button" id="btn-qa-voice" class="btn btn-ghost btn-sm mic-btn ${state.qaListening ? 'recording' : ''}" data-qa-voice title="Задать вопрос голосом (STT)">${state.qaListening ? '🔴 Слушаю…' : '🎙️ Голос'}</button>
+          <button type="submit" ${state.qaLoading ? 'disabled' : ''} class="btn btn-primary btn-sm">${ICONS.send} Спросить</button>
+        </form>
+        <div aria-live="polite">
+        ${state.qaLoading ? `<div class="qa-answer">Думаю над объяснением…</div>` : ''}
+        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${fmtMd(state.qaAnswer)} <div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-speak-qa>🔊 Прослушать ответ</button></div></div>` : ''}
+        </div>
+        <div class="qa-quick">
+          <button type="button" class="btn btn-soft btn-sm" data-qa-alt="simpler">Объяснить проще (0 ₽)</button>
+          <button type="button" class="btn btn-soft btn-sm" data-qa-alt="example">Покажи на примере (0 ₽)</button>
+          <button type="button" class="btn btn-soft btn-sm" data-qa-steps>Разбери по шагам</button>
+          ${faqs.map((f, fi) => `
+            <button type="button" class="qa-faq-btn" data-qa-faq="${fi}">FAQ (0 ₽): ${esc(f.q || f.question)}</button>
+          `).join('')}
+        </div>
+        <input type="hidden" id="qa-alt-simpler-text" value="${esc(altSimpler)}">
+        <input type="hidden" id="qa-alt-example-text" value="${esc(altExample)}">
+      </section>
+`;
+}
+
+function pinLectureStep() {
+  const stage = document.getElementById('lecture-stage');
+  const line = stage?.querySelector('.vb-line.is-focus');
+  if (!line || !state.qaOpen) return;
+  for (const selector of ['.vb-lines', '.cinema-content-col']) {
+    const box = line.closest(selector);
+    if (!box) continue;
+    const rect = line.getBoundingClientRect();
+    const area = box.getBoundingClientRect();
+    if (rect.top < area.top || rect.bottom > area.bottom) {
+      box.scrollTop += rect.top - area.top - Math.max(0, (box.clientHeight - rect.height) / 2);
+    }
+  }
+}
+
+function updateLectureQuestion(focus = false) {
+  const host = document.getElementById('lecture-question');
+  if (!host) return;
+  const draft = host.querySelector('input[name="question"]')?.value || '';
+  const stage = host.closest('#lecture-stage');
+  if (state.qaOpen && !stage.classList.contains('asking')) {
+    const top = Math.max(0, stage.getBoundingClientRect().top);
+    stage.style.setProperty('--qa-offset', (top + 12) + 'px');
+  }
+  stage.classList.toggle('asking', state.qaOpen);
+  host.scrollTop = 0;
+  host.innerHTML = lectureQuestionHTML();
+  const field = host.querySelector('input[name="question"]');
+  if (field) {
+    field.value = draft;
+    if (focus) field.focus({preventScroll:true});
+  }
+  pinLectureStep();
+  updateMascotDOM();
+}
+
+function resetLectureQuestion() {
+  ++qaRequestId;
+  _stopQaAudio();
+  if (state.qaListening) {
+    const rec = window._egeSttRec;
+    if (rec) {
+      rec.onresult = rec.onerror = rec.onend = null;
+      try { rec.abort(); } catch {}
+      window._egeSttRec = null;
+    }
+    state.qaListening = false;
+  }
+  state.qaLoading = false;
+  state.qaAnswer = null;
+  state.qaOpen = false;
+}
+
 function renderLecturePlayerView() {
   const topic = state.activeTopic;
   const inf = isInf(topic.subject);
@@ -3649,9 +3737,6 @@ function renderLecturePlayerView() {
   const segs = getSegments(topic);
   const idx = Math.max(0, Math.min(state.activeSegmentIdx, segs.length - 1));
   const seg = segs[idx];
-  const altSimpler = seg.alt?.simpler || seg.alt_simpler || 'Объясним проще: разбей шаг на два маленьких действия и проверь знак на каждом.';
-  const altExample = seg.alt?.example || seg.alt_example || 'Пример: подставь конкретное число и проследи результат — так формула запомнится сразу.';
-  const faqs = seg.faq || seg.faqs || [];
   const check = seg.check || seg.mini_check || null;
   const widgetKind = inf ? 'python'
     : topic.id === 'math-2' ? 'deriv'
@@ -3746,7 +3831,7 @@ function renderLecturePlayerView() {
       </div>
     ` : ''}
 
-    <section class="stage-card cinema ${inf ? 'inf' : ''}" id="lecture-stage">
+    <section class="stage-card cinema ${state.qaOpen ? 'asking' : ''} ${inf ? 'inf' : ''}" id="lecture-stage">
       <div class="stage-top">
         <div class="stage-top-left">
           <div class="cinema-mascot-pip">
@@ -3776,6 +3861,7 @@ function renderLecturePlayerView() {
             ? `<div class="notice notice-warn" style="margin:24px auto;max-width:560px"><span>⛔ Этот блок временно снят с показа (${esc(seg.withdrawn_reason || 'проверка материалов')}). Переходи к следующему блоку.</span></div>`
             : renderLectureVisualBoard(seg, topic, stepIdx)}
         </div>
+        <div id="lecture-question">${lectureQuestionHTML()}</div>
       </div>
 
       ${state.lectureSubtitles && speechText ? `
@@ -3875,32 +3961,6 @@ function renderLecturePlayerView() {
         <div class="lec-tr-list">
           ${trCues.map((c, ci) => `<button type="button" class="lec-tr-cue ${ci === activeCue.idx ? 'active' : ''}" data-seek-seg-pct="${c.startPct.toFixed(1)}">${esc(c.text)}</button>`).join('')}
         </div>
-      </section>
-    ` : ''}
-
-    ${state.qaOpen ? `
-      <section class="qa-drawer" id="qa-drawer">
-        <div class="qa-drawer-head">
-          <h3>✋ Пауза! Задай вопрос ${inf ? 'Бобру Байту' : 'Коту Пифагору'}</h3>
-          <button type="button" class="btn btn-teal btn-sm" data-close-qa>Понятно, продолжаем ▶</button>
-        </div>
-        <div class="qa-quick">
-          <button type="button" class="btn btn-soft btn-sm" data-qa-alt="simpler">Объяснить проще (0 ₽)</button>
-          <button type="button" class="btn btn-soft btn-sm" data-qa-alt="example">Покажи на примере (0 ₽)</button>
-          <button type="button" class="btn btn-soft btn-sm" data-qa-steps>Разбери по шагам</button>
-          ${faqs.map((f, fi) => `
-            <button type="button" class="qa-faq-btn" data-qa-faq="${fi}">FAQ (0 ₽): ${esc(f.q || f.question)}</button>
-          `).join('')}
-        </div>
-        ${state.qaLoading ? `<div class="qa-answer">Думаю над объяснением…</div>` : ''}
-        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${fmtMd(state.qaAnswer)} <div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-speak-qa>🔊 Прослушать ответ</button></div></div>` : ''}
-        <form id="qa-free-form" class="qa-input-row">
-          <input name="question" id="qa-question-input" type="text" required placeholder="Свой вопрос по этому блоку лекции…">
-          <button type="button" id="btn-qa-voice" class="btn btn-ghost btn-sm mic-btn ${state.qaListening ? 'recording' : ''}" data-qa-voice title="Задать вопрос голосом (STT)">${state.qaListening ? '🔴 Слушаю…' : '🎙️ Голос'}</button>
-          <button type="submit" class="btn btn-primary btn-sm">${ICONS.send} Спросить</button>
-        </form>
-        <input type="hidden" id="qa-alt-simpler-text" value="${esc(altSimpler)}">
-        <input type="hidden" id="qa-alt-example-text" value="${esc(altExample)}">
       </section>
     ` : ''}
 
@@ -6742,6 +6802,19 @@ function render() {
       case 'admin': view = renderAdminTab(); break;
       default: view = renderTodayTab();
     }
+    const stage = document.fullscreenElement;
+    if (stage?.id === 'lecture-stage' && state.tab === 'lectures' && state.activeTopic && !state.activeTest) {
+      const fragment = document.createElement('template');
+      fragment.innerHTML = view;
+      const next = fragment.content.querySelector('#lecture-stage');
+      if (next) {
+        stage.className = next.className;
+        stage.replaceChildren(...next.childNodes);
+        updateBoardTokenDOM(getLectureTimeline().segPct);
+        pinLectureStep();
+        return;
+      }
+    }
     root.innerHTML = renderShell(view) + renderTransitionModal() + renderOnboardingModal();
     syncHashFromState();
     if (state.tab === 'tutor') {
@@ -6861,7 +6934,7 @@ document.addEventListener('click', async (e) => {
           transcript += ev.results[i][0].transcript;
         }
         const inp = document.getElementById('qa-question-input');
-        if (inp) inp.value = transcript.trim();
+        if (inp && window._egeSttRec === rec && state.qaListening) inp.value = transcript.trim();
       };
       rec.onerror = () => {
         state.qaListening = false;
@@ -7700,7 +7773,9 @@ document.addEventListener('click', async (e) => {
 
   // YouTube-style lecture controls
   if (target.closest('[data-lec-toggle-play]')) {
-    if (state.lecturePlaying) {
+    if (state.qaOpen) {
+      document.querySelector('#lecture-stage [data-close-qa]')?.click();
+    } else if (state.lecturePlaying) {
       pauseLecture();
     } else if (state.lectureFinished) {
       await playSegment(0, 0);
@@ -7862,6 +7937,9 @@ document.addEventListener('click', async (e) => {
   if (segSig && state.activeTopic) {
     const sig = segSig.getAttribute('data-seg-signal') || 'steps';
     if (state.lectureLoadingAudio) stopSpeech(); else pauseLecture();
+    ++qaRequestId;
+    state.qaLoading = false;
+    _stopQaAudio();
     const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
     const altSimpler = seg?.alt?.simpler || seg?.alt_simpler || 'Разбей задачу на маленькие шаги и проверь знак на каждом.';
     const altExample = seg?.alt?.example || seg?.alt_example || 'Подставь простой числовой пример и проследи каждое действие.';
@@ -7873,7 +7951,7 @@ document.addEventListener('click', async (e) => {
       state.qaOpen = true;
       state.qaAnswer = `Откуда формула: ${seg?.why_formula || altSimpler}`;
       state.mascotState = 'thinking';
-      render();
+      updateLectureQuestion();
     } else if (sig === 'steps' || sig === 'where_number') {
       const stepsTxt = Array.isArray(seg?.intermediate_steps) && seg.intermediate_steps.length
         ? seg.intermediate_steps.map((s, idx) => `${idx + 1}. ${s}`).join('\n')
@@ -7881,19 +7959,18 @@ document.addEventListener('click', async (e) => {
       state.qaOpen = true;
       state.qaAnswer = checkBeforeAttempt(seg) ? (seg.check.step_hint || seg.check.hint || altSimpler) : `Промежуточные шаги:\n${stepsTxt}`;
       state.mascotState = 'thinking';
-      render();
+      updateLectureQuestion();
     } else if (sig === 'example' || sig === 'show_visual') {
       state.qaOpen = true;
       state.qaAnswer = `Конкретный пример: ${seg?.concrete_example || altExample}`;
       state.mascotState = 'happy';
-      render();
+      updateLectureQuestion();
     } else if (sig === 'simpler') {
       state.qaOpen = true;
       state.qaAnswer = seg?.plain_explanation || altSimpler;
       state.mascotState = 'happy';
-      render();
+      updateLectureQuestion();
     }
-    document.querySelector('#qa-drawer .qa-answer')?.scrollIntoView({block:'nearest'});
     return;
   }
   if (target.closest('[data-seg-replay-step]') && state.activeTopic) {
@@ -7925,40 +8002,33 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Pause Q&A drawer
+  // Keep the board, audio element and fullscreen root mounted.
   if (target.closest('[data-open-qa]')) {
+    if (state.lectureLoadingAudio) stopSpeech();
     pauseLecture();
     state.qaOpen = true;
     state.mascotState = 'thinking';
-    render();
-    requestAnimationFrame(() => {
-      const inp = document.getElementById('qa-question-input');
-      if (inp) {
-        inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        inp.focus();
-      }
-    });
+    updateLectureQuestion(true);
     return;
   }
   if (target.closest('[data-close-qa]')) {
-    _stopQaAudio();
-    state.qaOpen = false;
+    resetLectureQuestion();
+    window.speechSynthesis?.cancel();
     state.mascotState = 'idle';
-    render();
+    updateLectureQuestion();
+    document.querySelector('#lecture-stage [data-open-qa]')?.focus({preventScroll:true});
     await resumeLecture();
-    requestAnimationFrame(() => {
-      const focusEl = document.querySelector('[data-lec-play]') || document.getElementById('lecture-stage');
-      if (focusEl && typeof focusEl.focus === 'function') focusEl.focus();
-    });
     return;
   }
   const qaAlt = target.closest('[data-qa-alt]');
   if (qaAlt) {
+    ++qaRequestId;
+    state.qaLoading = false;
     const mode = qaAlt.getAttribute('data-qa-alt');
     const txt = document.getElementById(mode === 'simpler' ? 'qa-alt-simpler-text' : 'qa-alt-example-text')?.value || '';
     state.qaAnswer = txt;
     state.mascotState = 'happy';
-    render();
+    updateLectureQuestion();
     if (!state.lectureMuted && txt) speakQaText(txt);
     return;
   }
@@ -8013,11 +8083,14 @@ document.addEventListener('click', async (e) => {
   const qaFaq = target.closest('[data-qa-faq]');
   if (qaFaq) {
     const fi = Number(qaFaq.getAttribute('data-qa-faq'));
+    ++qaRequestId;
+    state.qaLoading = false;
+    _stopQaAudio();
     const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
     const f = (seg.faq || seg.faqs || [])[fi];
     state.qaAnswer = f?.a || f?.answer || '';
     state.mascotState = 'happy';
-    render();
+    updateLectureQuestion();
     return;
   }
 
@@ -9073,11 +9146,15 @@ document.addEventListener('submit', async (e) => {
 
   if (form.id === 'qa-free-form') {
     e.preventDefault();
+    if (!state.qaOpen || state.qaLoading) return;
+    const requestId = ++qaRequestId;
+    _stopQaAudio();
+    state.qaAnswer = null;
     const q = new FormData(form).get('question');
     const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
     state.qaLoading = true;
     state.mascotState = 'thinking';
-    render();
+    updateLectureQuestion();
     try {
       const res = await api('/api/tutor/chat', {
         method: 'POST',
@@ -9087,14 +9164,17 @@ document.addEventListener('submit', async (e) => {
           lecture_segment_id: seg.id
         }
       });
+      if (requestId !== qaRequestId) return;
       state.qaAnswer = res.reply || res.message || res.content || '';
       state.mascotState = /без шпор|не выдаю|не дам/i.test(state.qaAnswer) ? 'strict' : 'happy';
     } catch (err) {
+      if (requestId !== qaRequestId) return;
       state.qaAnswer = `Не удалось получить ответ: ${err.message}`;
       state.mascotState = 'strict';
     } finally {
+      if (requestId !== qaRequestId) return;
       state.qaLoading = false;
-      render();
+      updateLectureQuestion();
       if (!state.lectureMuted && state.qaAnswer && state.mascotState === 'happy') speakQaText(state.qaAnswer);
     }
     return;
@@ -9743,6 +9823,7 @@ document.addEventListener('keydown', (e) => {
   if (state.tab === 'lectures' && state.activeTopic) {
     const tag = (e.target && e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (state.qaOpen && e.code !== 'KeyF') return;
     if (e.code === 'Space') {
       e.preventDefault();
       if (state.lecturePlaying) pauseLecture();
@@ -9776,6 +9857,8 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('fullscreenchange', () => {
   const isFs = Boolean(document.fullscreenElement);
+  if (!isFs && state.tab === 'lectures' && state.activeTopic && !state.qaOpen) render();
+  if (state.qaOpen) pinLectureStep();
   const topBtn = document.getElementById('btn-lec-fs');
   if (topBtn) topBtn.textContent = isFs ? '🗗 Выйти' : '⛶ На весь экран';
   const barBtns = document.querySelectorAll('.yt-bar [data-lec-fullscreen]');
