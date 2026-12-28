@@ -203,6 +203,7 @@ jobs:
 
           ssh -i ~/.ssh/id_deploy -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<'EOF'
           set -e
+          trap 'echo "::error::Remote deployment failed at line $LINENO (exit $?)"' ERR
           sudo cp /opt/ege/deploy/nginx/ege.conf /etc/nginx/conf.d/ege.conf
           sudo nginx -t && sudo systemctl reload nginx
           cd /opt/ege && ./scripts/backup_db.sh backup
@@ -238,7 +239,9 @@ jobs:
           docker compose exec -T api python -m app.bank_replay </dev/null
           curl -fsS http://127.0.0.1:8089/api/practice/catalog | python3 -c 'import json,sys; v=json.load(sys.stdin); print("learner_catalog=",v["catalog"]); assert v["publication_mode"]!="development" or v["catalog"]["student_bank_only"]'
           curl -fsS 'http://127.0.0.1:8089/api/tasks?limit=20' | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("public practice smoke",len(rows)); assert all("answer" not in t and "solution_md" not in t for t in rows)'
-          docker compose exec -T api python -m pytest -q </dev/null
+          # Only the isolated pytest process uses the same fixtures as CI.
+          # The live service retains its own publication mode.
+          docker compose exec -T -e PUBLICATION_MODE=development api python -m pytest -q </dev/null
           EOF
 
       - name: External smoke check
@@ -249,6 +252,9 @@ jobs:
           LIVE_VER="$(curl -sf --retry 5 --retry-delay 2 --retry-all-errors "${BASE_URL}/version.txt" | tr -d '[:space:]')"
           echo "version.txt=${LIVE_VER} (expected ${REV})"
           test "$LIVE_VER" = "$REV"
+          curl -fsS "${BASE_URL}/app/app.js?v=${REV}" -o /tmp/ege-player.js
+          grep -Fq 'корню из произведения' /tmp/ege-player.js
+          grep -Fq 'итоговая цена' /tmp/ege-player.js
           curl -sf --retry 5 --retry-delay 2 --retry-all-errors "${BASE_URL}/api/health"
           echo ""
           LAND_STATUS="$(curl -s --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' "${BASE_URL}/")"
