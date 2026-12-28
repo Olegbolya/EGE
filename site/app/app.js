@@ -771,6 +771,12 @@ function _syncText(value) {
 
 function _findNormPhraseMs(phrases, chunks, minMs = 0, maxMs = Infinity) {
   const keys = (Array.isArray(phrases) ? phrases : [phrases]).map(_syncText).filter(Boolean);
+  // Keep the original text for time estimation; number words are longer than digits.
+  const numbers = ['ноль','один','два','три','четыре','пять','шесть','семь','восемь','девять','десять'];
+  for (const key of keys.slice()) {
+    const spoken = key.replace(/\b(10|[0-9])\b/g, n => numbers[Number(n)]);
+    if (spoken !== key) keys.push(spoken);
+  }
   if (!keys.length || !Array.isArray(chunks)) return -1;
   for (let i = 0; i < chunks.length; i++) {
     const [start, end, raw] = chunks[i];
@@ -790,6 +796,32 @@ function _findNormPhraseMs(phrases, chunks, minMs = 0, maxMs = Infinity) {
     if (Number.isFinite(earliest)) return Math.round(earliest);
   }
   return -1;
+}
+
+// A spoken fraction is not a literal reading of its TeX. Match the actual
+// narration, with a separate start for the line and for each highlighted term.
+function _spokenBoardPlan(id) {
+  switch (id) {
+    case 'oge-math-1-s1': return [
+      ['возьмём одну вторую', ['одну вторую', '1/2'], ['плюс одну треть', '+ 1/3']],
+      ['первую дробь домножаем', ['первую дробь', '(1 · 3)/(2 · 3)'], ['а вторую', '(1 · 2)/(3 · 2)']],
+      ['получаем три шестых', ['три шестых', '3/6'], ['плюс два шестых', '+ 2/6']],
+      ['теперь складываем', ['теперь складываем', '(3 + 2)/6'], ['ответ пять шестых', '5/6']],
+    ];
+    case 'oge-math-1-s2': return [
+      ['разберём пример', ['три четвёртых', '3/4'], ['разделить на', 'деление'],
+        ['девять восьмых', '9/8'], ['получаем три четвёртых', '3/4'],
+        ['умножить на восемь', 'умножение'], ['восемь девятых', '8/9']],
+      ['сокращаем три и девять', ['сокращаем три и девять', '(3 · 8)/(4 · 9)']],
+      ['в числителе остаётся', ['в числителе остаётся', '(1 · 2)/(1 · 3)'], ['итого две третьих', '2/3']],
+    ];
+    case 'oge-math-1-s3': return [['корень из а умножить'], ['корень из дроби'], ['а вот корень из суммы']];
+    case 'oge-math-1-s4': return [['при умножении степеней'], ['при возведении степени'], ['любое ненулевое число']];
+    case 'oge-math-1-s5': return [['сначала товар стоил'], ['а потом дали скидку'], ['итоговая цена']];
+    case 'oge-math-1-s6': return [['две третьих плюс'], ['общий знаменатель'], ['получаем четыре шестых'], ['умножаем пять шестых']];
+    case 'oge-math-1-s7': return [['корень из выражения'], ['вместо этого разделим'], ['в числителе считаем'], ['делим семьдесят два']];
+    default: return null;
+  }
 }
 
 function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
@@ -833,7 +865,10 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
   }
 
   // 2. Calibrate line_cues & intro_end_pct from measured MP3 chunks
-  const anchors = Array.isArray(seg.line_anchors) ? seg.line_anchors : [];
+  const plan = _spokenBoardPlan(seg.id);
+  const anchors = plan
+    ? plan.map(([phrase], i) => ({...seg.line_anchors?.[i], phrases: [phrase]}))
+    : seg.line_anchors || [];
   const calLinePcts = [];
   if (anchors.length) {
     let cursorMs = 0;
@@ -894,6 +929,23 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
     const minMs = (lineStartPct / 100) * totalMs;
     const maxMs = Math.max(minMs + 400, (nextLinePct / 100) * totalMs);
 
+    if (plan?.[li]) {
+      // If the renderer changed the term count, highlight just the current row.
+      const terms = plan[li].slice(1);
+      let from = Math.max(0, minMs - totalMs * 0.0006);
+      const positions = terms.map(([phrase]) => {
+        const hit = _findNormPhraseMs([phrase], chunks, from, maxMs);
+        if (hit >= 0) from = hit + 1;
+        return hit;
+      });
+      const aligned = terms.length === toks.length && positions.every(ms => ms >= 0);
+      toks.forEach((tk, i) => {
+        tk.dataset.tokPct = String(aligned ? msToPct(positions[i]) : lineStartPct);
+        tk.toggleAttribute('data-row-only', !aligned);
+        if (aligned) tk.title = tk.dataset.tokLabel = terms[i][1];
+      });
+      return;
+    }
     let cursorMs = minMs;
     let lastPct = lineStartPct;
     toks.forEach((tk, ti) => {
@@ -913,6 +965,7 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       tk.setAttribute('data-tok-pct', String(pct));
     });
   });
+  board.dataset.introUntil = String(plan ? seg._calIntroEndPct : 0);
   board.dataset.hwCal = '1';
 }
 let currentAudio = null;
@@ -1439,7 +1492,46 @@ function _renderTokenizedCodeLine(line, lineIdx, linePlan) {
   }).join('');
 }
 
-function _buildSemanticMathGroups(baseEls) {
+// KaTeX groups signs, powers and fractions differently from the narrated formula.
+// Assign cues only to matching spans. An extra DOM atom must not shift later labels.
+function _mathKey(text) {
+  return String(text).normalize('NFKC').replace(/[\s\u200b,;√]/g, '')
+    .replace(/[−–]/g, '-').replace(/[⋅×]/g, '·').replace(/\ue020=/g, '≠');
+}
+
+function _matchMathSpans(raw, items) {
+  const groups = [];
+  let cursor = 0;
+  for (const item of items) {
+    const key = _mathKey(item.text);
+    if (!key) continue;
+    let found = false;
+    for (let start = cursor; start < raw.length && !found; start++) {
+      let text = '';
+      for (let end = start; end < raw.length; end++) {
+        text += raw[end].txt;
+        const candidate = _mathKey(text);
+        if (!key.startsWith(candidate)) break;
+        if (key !== candidate) continue;
+        // Don't match the first digit of a longer number.
+        if (/\d$/.test(key) && /^\d/.test(raw[end + 1]?.txt || '')) continue;
+        if (start > cursor) groups.push({els: raw.slice(cursor, start).map(x => x.el),
+          text: raw.slice(cursor, start).map(x => x.txt).join('')});
+        if (/^[,;]$/.test(raw[end + 1]?.txt || '')) end++;
+        groups.push({els: raw.slice(start, end + 1).map(x => x.el), text, item});
+        cursor = end + 1;
+        found = true;
+        break;
+      }
+    }
+  }
+  if (!cursor) return null;
+  if (cursor < raw.length) groups.push({els: raw.slice(cursor).map(x => x.el),
+    text: raw.slice(cursor).map(x => x.txt).join('')});
+  return groups;
+}
+
+function _buildSemanticMathGroups(baseEls, items) {
   const raw = [];
   baseEls.forEach((base) => {
     Array.from(base.children).forEach((ch) => {
@@ -1450,6 +1542,8 @@ function _buildSemanticMathGroups(baseEls) {
     });
   });
   if (!raw.length) return [];
+  const aligned = _matchMathSpans(raw, items);
+  if (aligned) return aligned;
 
   const isSign = (t) => /^[+−\-±⇒→⇔]$/.test(t);
   const isRel = (t) => /^[=<>≤≥≠≡]$/.test(t);
@@ -1561,17 +1655,17 @@ function _ensureMathLineTokensDOM(board) {
     const expr = lineEl.querySelector('.vb-expr');
     if (!expr || expr.dataset.mtokReady === '1') return;
     const bases = expr.querySelectorAll('.katex-html > .base');
-    const groups = _buildSemanticMathGroups(bases);
+    const groups = _buildSemanticMathGroups(bases,
+      board.dataset.spokenPlan ? [] : (lp.mathItems || []));
     if (!groups.length) return;
     const startPct = Number(lp.startPct ?? 0);
     const endPct = Number(lp.endPct ?? 98);
     const span = Math.max(2, endPct - startPct);
     const n = groups.length;
-    const mathItems = Array.isArray(lp.mathItems) ? lp.mathItems : [];
     const readingSpan = Math.min(span * 0.85, Math.max(4, n * 2.4));
     let lastP = startPct;
     groups.forEach((g, ai) => {
-      const mi = mathItems.length === n ? mathItems[ai] : (mathItems[ai] || null);
+      const mi = g.item;
       let pct = mi && Number.isFinite(Number(mi.pct))
         ? Math.max(lastP, Math.min(endPct - 0.3, Number(mi.pct)))
         : Math.round((startPct + (ai / Math.max(1, n)) * readingSpan) * 10) / 10;
@@ -1614,14 +1708,18 @@ function updateBoardTokenDOM(segPct) {
   const lineEls = board.querySelectorAll('.vb-line');
   const liveEl = document.getElementById('vb-live-tok');
   let activeLabel = '';
-  let inIntro = false;
+  let inIntro = pct < Number(board.dataset.introUntil || 0);
+  board.classList.toggle('is-narration-intro', inIntro);
+  if (board.dataset.spokenPlan && lineEls.length && state.lectureBoardStep === 0) {
+    lineEls[0].classList.toggle('is-focus', !inIntro);
+  }
 
   lineEls.forEach((lineEl, lineIdx) => {
     const isFocus = lineEl.classList.contains('is-focus');
     const isDone = lineEl.classList.contains('is-done');
     const toks = lineEl.querySelectorAll('[data-vb-tok]');
     if (!toks.length) return;
-    if (!isFocus) {
+    if (!isFocus || toks[0].hasAttribute('data-row-only')) {
       toks.forEach((tk) => {
         tk.classList.remove('is-tok-active');
         tk.classList.toggle('is-tok-done', isDone);
@@ -1630,11 +1728,11 @@ function updateBoardTokenDOM(segPct) {
     }
     const firstTokPct = Number(toks[0].getAttribute('data-tok-pct') || 0);
     // Intro gate: hold spotlight quiet while lecturer speaks verbal introduction before first formula/code token!
-    if (lineIdx === 0 && pct < firstTokPct) {
+    if (pct < firstTokPct) {
       toks.forEach((tk) => {
         tk.classList.remove('is-tok-active', 'is-tok-done');
       });
-      inIntro = true;
+      inIntro = lineIdx === 0;
       return;
     }
     let activeIdx = 0;
@@ -1882,7 +1980,10 @@ async function playSegment(idx, resumeSec = 0) {
   delete seg._calSubtitles;
   delete seg._calLineCues;
   delete seg._calIntroEndPct;
-  const cachedTimings = ttsTimingsCache.get(ttsKey);
+  // Older caches can return audio without the timing header. Use the spoken
+  // phrases on a relative clock instead of falling back to equally spaced rows.
+  const cachedTimings = ttsTimingsCache.get(ttsKey) || (_spokenBoardPlan(seg.id)
+    ? {d: 100000, c: [[0, 100000, clean]]} : null);
   if (cachedTimings) {
     seg._timings = cachedTimings;
     _calibrateBoardAndSubtitlesToTimings(seg, cachedTimings);
@@ -3518,7 +3619,7 @@ function renderLectureVisualBoard(seg, topic, stepIdx) {
     : (inf ? 'Трассировка и код' : 'Пошаговый разбор');
 
   return `
-    <div class="visual-board ${inf ? 'inf' : ''} ${isWorked ? 'is-worked' : ''}" id="lecture-visual-board" data-step="${focusIdx}" data-focus="${focusIdx}" data-cues="${esc(JSON.stringify(cues))}" data-tips="${esc(JSON.stringify(tips))}" data-token-plan="${esc(JSON.stringify(tokenPlan))}">
+    <div class="visual-board ${inf ? 'inf' : ''} ${isWorked ? 'is-worked' : ''}" id="lecture-visual-board" data-spoken-plan="${_spokenBoardPlan(seg.id) ? 1 : ''}" data-step="${focusIdx}" data-focus="${focusIdx}" data-cues="${esc(JSON.stringify(cues))}" data-tips="${esc(JSON.stringify(tips))}" data-token-plan="${esc(JSON.stringify(tokenPlan))}">
       <div class="vb-head">
         <div class="vb-head-left">
           <span class="vb-badge ${isWorked ? 'worked' : ''}">${esc(badgeText)}</span>

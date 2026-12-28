@@ -1060,3 +1060,4 @@ body:has(.cinema-shell) .content{padding-bottom:112px}
 }
 #lecture-stage.asking:not(:fullscreen){max-height:max(255px,calc(100dvh - var(--qa-offset,12px)));overflow-anchor:none}
 #lecture-stage.asking .stage-finish-bar{display:none}
+.visual-board.is-narration-intro .vb-arrow-wrap {visibility:hidden}
