@@ -571,7 +571,7 @@ def synthesize_speech_with_timings(text: str, mascot: str = "pifagor") -> tuple[
     voice = settings.YANDEX_TTS_VOICE_INF if mascot == "bayt" else settings.YANDEX_TTS_VOICE_MATH
     role, speed = VOICE_STYLE_PRESETS.get(voice, (None, 1.05))
     cache_dir = Path(settings.MEDIA_DIR) / "tts"
-    digest = hashlib.sha256(f"v5ru:{voice}:{role}:{speed}:{norm}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"v6ru:{voice}:{role}:{speed}:{norm}".encode("utf-8")).hexdigest()
     cache_path = cache_dir / f"{digest}.mp3"
     meta_path = cache_path.with_suffix(".json")
     parts = _split_text_chunks(norm, max_len=130, per_sentence=True)
@@ -635,10 +635,11 @@ def synthesize_speech_with_timings(text: str, mascot: str = "pifagor") -> tuple[
                 logger.warning("Yandex TTS v3 error HTTP %s (voice=%s, len=%s): %s", resp.status_code, voice, len(chunk_text), body_preview)
                 resp.raise_for_status()
             part_audio = _extract_v3_mp3(resp.text)
-            if part_audio:
-                mp3_parts.append(part_audio)
-                measured = _parse_mp3_duration_ms(part_audio)
-                part_durs_ms.append(measured if measured > 0 else _estimate_chunk_ms(chunk_text))
+            if not part_audio:
+                raise RuntimeError("Missing TTS chunk; refusing to cache incomplete narration")
+            mp3_parts.append(part_audio)
+            measured = _parse_mp3_duration_ms(part_audio)
+            part_durs_ms.append(measured if measured > 0 else _estimate_chunk_ms(chunk_text))
 
     audio = b"".join(mp3_parts)
 

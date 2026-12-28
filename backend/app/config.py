@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,7 +18,7 @@ class Settings(BaseSettings):
     JWT_EXPIRE_HOURS: int = 168
 
     ENABLE_DEMO_LOGIN: bool = True
-    PUBLICATION_MODE: str = "development"  # development | commercial
+    PUBLICATION_MODE: Literal["development", "commercial"] = "development"  # development | commercial
 
     # NPD (Self-employed 422-FZ) & billing feature flags
     ENABLE_AUTO_RENEW: bool = False  # Default one-time period payment; subscription support preserved

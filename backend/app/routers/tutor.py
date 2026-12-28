@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.config import settings
+from app.content_governance import is_commercial_mode, lecture_version, released
 from app.database import get_db
 from app.generators import generate_batch_for_topic, generate_task
 from app.helpers import (
@@ -147,6 +148,7 @@ def tutor_history(
                 "created_at": m.created_at.isoformat(),
             }
             for m in msgs
+            if not is_commercial_mode() or not (m.lecture_segment_id or m.task_id or m.cache_hit)
         ],
     }
 
@@ -157,6 +159,12 @@ def tutor_chat(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if is_commercial_mode() and payload.lecture_segment_id:
+        lecture = get_lecture(payload.topic_id) if payload.topic_id else None
+        segment = next((s for s in (lecture or {}).get("segments", [])
+                        if s.get("id") == payload.lecture_segment_id), None)
+        if not segment or not lecture_version(db, segment, "free_practice"):
+            raise HTTPException(403, "Этот фрагмент лекции пока недоступен.")
     check_rate_limit(f"tutor_chat:{user.id}", 30, 60)
     sub = _get_active_subscription(db, user.id)
     quota = _get_quota(db, user)
@@ -384,6 +392,7 @@ def tts_synthesize(
     # SpeechKit permission NEVER authorizes voicing unverified or unregistered source texts.
     text_rights_basis = "dev-unverified-text"
     commercial_mode = is_commercial_mode()
+    ver = None
 
     # R03/R04: Re-check audio channel rights, dependencies, and expiry right before calling TTS provider
     if payload.content_version_id is not None:
@@ -429,6 +438,23 @@ def tts_synthesize(
             ),
         )
 
+    if commercial_mode:
+        import re
+        # A permitted ID must never authorize an arbitrary client-supplied script.
+        if not ver or not isinstance(ver.payload, dict) or not released(db, ver, "audio"):
+            raise HTTPException(403, "Нет действующего выпуска для озвучки.")
+        if payload.content_version_id is not None and payload.content_version_id != ver.id:
+            raise HTTPException(403, "Не совпадают версии озвучки.")
+        speech = ver.payload.get("speech") or ver.payload.get("text") or ""
+        if payload.lecture_segment_id:
+            from app.lectures import LECTURES
+            segment = next((s for lec in LECTURES.values() for s in lec["segments"]
+                            if s.get("id") == payload.lecture_segment_id), None)
+            if not segment or lecture_version(db, segment, "free_practice") is None:
+                raise HTTPException(403, "Нет действующего выпуска сегмента.")
+        expected = " ".join(re.sub(r"<[^>]+>", " ", str(speech)).split())[:1500]
+        if not expected or payload.text != expected:
+            raise HTTPException(403, "Текст не совпадает с разрешённой версией.")
     try:
         audio, media_type, hit, voice, timings = synthesize_speech_with_timings(payload.text, payload.mascot)
     except (RuntimeError, httpx.HTTPError) as exc:
@@ -446,6 +472,6 @@ def tts_synthesize(
             "X-TTS-Timings": timings_b64,
             "X-TTS-Text-Rights-Basis": text_rights_basis,
             "X-TTS-Provider-Terms": str(SPEECHKIT_PROVIDER_TERMS["terms_id"]),
-            "Cache-Control": "private, max-age=86400",
+            "Cache-Control": "no-store" if commercial_mode else "private, max-age=86400",
         },
     )

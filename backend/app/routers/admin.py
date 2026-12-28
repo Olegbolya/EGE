@@ -385,6 +385,18 @@ def admin_review_task(
     return {"task": _serialize_task_admin(task)}
 
 
+def _record_rights_review(db, task, reviewer_id):
+    # A new decision supersedes old channel grants without erasing their history.
+    for perm in db.scalars(select(ContentPermission).where(
+            ContentPermission.version_id == task.content_version_id, ContentPermission.allowed.is_(True))):
+        perm.allowed = False
+    db.add(ContentReview(
+        version_id=task.content_version_id, reviewer_id=reviewer_id,
+        subject_status=task.subject_review_status, editorial_status=task.editorial_review_status,
+        audio_status=task.audio_review_status, legal_status=task.rights_status,
+    ))
+
+
 @router.post("/api/admin/tasks/{task_id}/rights")
 def admin_rights_task(
     task_id: int,
@@ -474,6 +486,7 @@ def admin_rights_task(
     db.add(basis)
     db.flush()
     task.rights_basis_id = basis.id
+    _record_rights_review(db, task, _admin.id)
     for ch in channels:
         db.add(ContentPermission(
             basis_id=basis.id,
@@ -1072,6 +1085,7 @@ def admin_approve_family(
 
     for task in tasks:
         task.rights_status = "approved"
+        _record_rights_review(db, task, _admin.id)
         task.rights_basis_id = basis.id
         task.license = norm_basis_type
         task.territory = payload.territory

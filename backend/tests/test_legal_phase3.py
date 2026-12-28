@@ -477,3 +477,59 @@ def test_practice_only_ungraded_quiz_mode(client: TestClient):
     assert body["scope"] == "practice_test"
     assert body["is_graded"] is False
     assert body["assessment_id"] is not None
+
+
+def test_commercial_lecture_exact_release_and_audio(client, monkeypatch):
+    from app.lectures import LECTURES
+    from app.models import (ContentItem, ContentVersion, ContentRelease, ContentReview,
+                            ContentPermission, RightsBasis, utcnow)
+
+    admin = _auth(_login_demo(client, "admin"))
+    assert "MTASKS" in client.get("/api/landing/widgets").text
+    assert client.get("/api/landing/demos").status_code == 200
+    monkeypatch.setattr(settings, "PUBLICATION_MODE", "commercial")
+    assert not client.get("/api/landing/widgets").content
+    assert client.get("/api/landing/demos").status_code == 403
+    for tid in LECTURES:
+        response = client.get(f"/api/topics/{tid}", headers=admin)
+        assert response.status_code == 200
+        data = response.json()
+        assert not data["practice_tasks"]
+        assert "intro" not in data["lecture"] and "quick" not in data["lecture"]
+        assert all(s["withdrawn"] and not s["speech"] and "check" not in s
+                   for s in data["lecture"]["segments"])
+
+    seg = LECTURES["math-1"]["segments"][0]
+    with SessionLocal() as db:
+        item = ContentItem(kind="lecture_seg", topic_id="math-1", origin="staff",
+                           ref_key="lecture_seg:" + seg["id"])
+        basis = RightsBasis(type="staff", holder="Test", agreement_ref="TEST-ONLY",
+                            territory="RU", term_type="perpetual", status="approved")
+        db.add_all([item, basis])
+        db.flush()
+        ver = ContentVersion(item_id=item.id, revision=1, payload=seg, raw_hash="r", norm_hash="n")
+        db.add(ver)
+        db.flush()
+        db.add(ContentReview(version_id=ver.id, subject_status="reviewed", legal_status="approved",
+                             editorial_status="reviewed", audio_status="reviewed"))
+        for channel in ("free_practice", "audio"):
+            db.add(ContentPermission(version_id=ver.id, basis_id=basis.id, channel=channel,
+                                     allowed=True, commercial=True))
+            db.add(ContentRelease(version_id=ver.id, channel=channel, status="live", activated_at=utcnow()))
+        db.commit()
+        path = "/api/topics/math-1"
+        assert client.get(path).json()["lecture"]["segments"][0]["speech"] == seg["speech"]
+        body = {"mascot": "pifagor", "lecture_segment_id": seg["id"], "text": "Подмена"}
+        with patch("app.routers.tutor.synthesize_speech_with_timings",
+                   return_value=(b"audio", "audio/mpeg", False, "test", None)) as synth:
+            assert client.post("/api/tts", headers=admin, json=body).status_code == 403
+            synth.assert_not_called()
+            body["text"] = " ".join(seg["speech"].split())
+            assert client.post("/api/tts", headers=admin, json=body).status_code == 200
+        ver.payload = {**seg, "speech": "Другая редакция"}
+        db.commit()
+        assert client.get(path).json()["lecture"]["segments"][0]["withdrawn"]
+        ver.payload = seg
+        db.add(ContentRelease(version_id=ver.id, channel="free_practice", status="withdrawn"))
+        db.commit()
+        assert client.get(path).json()["lecture"]["segments"][0]["withdrawn"]

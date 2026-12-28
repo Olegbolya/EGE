@@ -152,8 +152,8 @@ def main() -> int:
     ])
 
     for name, rel in [
-        ("EXAMQ / DIAGQ", "site/landing.js"),
-        ("MTASKS / CTASKS / SAMPLES", "site/app/app.js"),
+        ("EXAMQ / DIAGQ", "backend/app/landing_demos.json"),
+        ("CHAT / MTASKS / CTASKS / SAMPLES", "backend/app/landing_widgets.js"),
         ("SVG-маскоты (Пифагор, Байт)", "site/app/mascots.js"),
     ]:
         p = REPO / rel

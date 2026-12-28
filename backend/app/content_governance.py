@@ -560,6 +560,8 @@ def is_version_publishable(
             return False, f"Версия #{obj.id} не прошла предметную проверку."
         if latest_rev.editorial_status != "reviewed":
             return False, f"Версия #{obj.id} не прошла редакционную проверку."
+        if commercial and latest_rev.legal_status not in ("approved", "limited"):
+            return False, f"Версия #{obj.id} не прошла правовую проверку."
         if channel == "audio" and latest_rev.audio_status != "reviewed":
             return False, f"Версия #{obj.id} не прошла проверку озвучки."
 
@@ -596,6 +598,33 @@ def is_version_publishable(
     return True, "ok"
 
 
+def released(db: Session, version: ContentVersion | None, channel: str) -> bool:
+    """Check the latest release at delivery time, independently of admin preflight."""
+    if not version:
+        return False
+    release = db.scalar(select(ContentRelease).where(
+        ContentRelease.version_id == version.id, ContentRelease.channel == channel
+    ).order_by(ContentRelease.id.desc()).limit(1))
+    if (not release or release.status != "live" or release.revoked_at is not None
+            or not release.activated_at or release.activated_at > utcnow()):
+        return False
+    return is_version_publishable(db, version, channel=channel, commercial=True,
+                                  attribution_rendered=False)[0]
+
+
+def lecture_version(db: Session, segment: dict, channel: str) -> ContentVersion | None:
+    sid = segment.get("id")
+    if not sid:
+        return None
+    version = db.scalar(select(ContentVersion).join(ContentItem).where(
+        ContentItem.ref_key == f"lecture_seg:{sid}", ContentItem.kind == "lecture_seg"
+    ).order_by(ContentVersion.revision.desc(), ContentVersion.id.desc()).limit(1))
+    # Bind approval to the complete JSON as served, including examples, board and FAQ.
+    if not version or version.payload != json.loads(json.dumps(segment)):
+        return None
+    return version if released(db, version, channel) else None
+
+
 def _is_version_previewable_dev(db: Session, version: ContentVersion | None) -> tuple[bool, str]:
     """Dev-mode preview check: block withdrawn versions or withdrawn dependencies."""
     if version is None:
@@ -625,7 +654,7 @@ def is_task_publishable(
         return False, "Задача не найдена."
     ts = now or utcnow()
     eff_mode = (mode or get_publication_mode()).lower()
-    eff_commercial = bool(commercial if commercial is not None else (eff_mode == "commercial"))
+    eff_commercial = is_commercial_mode() or eff_mode == "commercial" or bool(commercial)
 
     if not student_bank.matches(task, channel):
         return False, "Задача не входит в текущий набор для учеников."
@@ -646,7 +675,7 @@ def is_task_publishable(
             return False, "Передача задачи во внешний ИИ запрещена (external_ai_allowed=false)."
         eff_mode = "commercial"
 
-    strict_required = (eff_mode == "commercial") or (task.publish_status == "live")
+    strict_required = eff_commercial or (eff_mode == "commercial") or (task.publish_status == "live")
 
     if strict_required:
         if task.publish_status != "live":
@@ -674,6 +703,13 @@ def is_task_publishable(
             return False, f"Канал {channel} не разрешён для этой задачи."
         if task.content_version_id is not None:
             ver = db.get(ContentVersion, task.content_version_id)
+            if eff_commercial:
+                item = db.get(ContentItem, ver.item_id) if ver else None
+                if (not item or item.ref_key != f"task:{task.id}" or not isinstance(ver.payload, dict)
+                        or any(ver.payload.get(k) != getattr(task, k)
+                               for k in ("statement_md", "answer", "solution_md", "hints", "answer_type"))
+                        or not released(db, ver, channel)):
+                    return False, "Нет действующего выпуска этой версии задания."
             return is_version_publishable(
                 db,
                 ver,
@@ -906,13 +942,17 @@ def compute_commercial_readiness(db: Session) -> dict[str, Any]:
     live_tasks = [t for t in tasks if t.publish_status == "live" and t.is_active]
     commercial_ok = [
         t for t in live_tasks
-        if t.commercial_publish_allowed
-        and t.rights_status in ("approved", "limited")
-        and t.subject_review_status == "reviewed"
-        and t.editorial_review_status == "reviewed"
+        if t.commercial_publish_allowed and any(
+            is_task_publishable(db, t, mode="commercial", channel=channel)[0]
+            for channel in (t.allowed_channels or [])
+        )
     ]
     unverified_live = [t for t in live_tasks if t not in commercial_ok]
-    ready = bool(total > 0 and len(commercial_ok) > 0 and len(unverified_live) == 0)
+    from app.lectures import LECTURES
+    ready = bool(commercial_ok and not unverified_live and all(
+        lecture_version(db, seg, "free_practice")
+        for lecture in LECTURES.values() for seg in lecture["segments"]
+    ))
     return {
         "publication_mode": get_publication_mode(),
         "commercial_ready": ready,

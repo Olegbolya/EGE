@@ -22,6 +22,8 @@ from app.content_governance import (
     infer_answer_type,
     is_task_publishable,
     is_version_publishable,
+    is_commercial_mode,
+    lecture_version,
 )
 from app.database import get_db
 from app.generators import generate_batch_for_topic, generate_task
@@ -398,7 +400,16 @@ def get_topic_detail(
     # R03: Filter out any lecture segment whose registered ContentVersion or dependency was withdrawn
     raw_lec = get_lecture(topic_id)
     safe_lec = raw_lec
-    if raw_lec and isinstance(raw_lec.get("segments"), list):
+    if is_commercial_mode():
+        # No implicit permission for the intro, short lesson, or an unregistered segment.
+        visible = [s for s in (raw_lec or {}).get("segments", [])
+                   if lecture_version(db, s, "free_practice")]
+        safe_lec = {"topic_id": topic_id, "requires_audio_release": True, "segments": visible or [{
+            "id": f"{topic_id}-unavailable", "withdrawn": True,
+            "title": "Лекция пока недоступна", "speech": "", "formula_or_code": "",
+            "withdrawn_reason": "Материалы проходят проверку.",
+        }]}
+    elif raw_lec and isinstance(raw_lec.get("segments"), list):
         safe_segs: list[dict[str, Any]] = []
         for seg in raw_lec["segments"]:
             sid = seg.get("id")
@@ -458,6 +469,10 @@ def complete_lecture(
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
     _require_topic_tariff_access(db, user, topic)
+    if is_commercial_mode():
+        segments = (get_lecture(topic_id) or {}).get("segments", [])
+        if not segments or not all(lecture_version(db, s, "free_practice") for s in segments):
+            raise HTTPException(403, "Лекция пока не выпущена полностью.")
     existing = db.scalar(
         select(LectureCompletion).where(
             LectureCompletion.user_id == user.id,

@@ -764,26 +764,30 @@ function _vowelWeightRatio(chunkText, matchIdx) {
   return total > 0 ? Math.max(0, Math.min(1, before / total)) : 0;
 }
 
+function _syncText(value) {
+  return String(value || '').toLowerCase().replace(/ё/g, 'е')
+    .replace(/[\u0301+]/g, '').replace(/[^а-яa-z0-9]+/g, ' ').trim();
+}
+
 function _findNormPhraseMs(phrases, chunks, minMs = 0, maxMs = Infinity) {
-  const list = (Array.isArray(phrases) ? phrases : [phrases])
-    .map((p) => String(p || '').toLowerCase().trim())
-    .filter((p) => p.length >= 2);
-  if (!list.length || !Array.isArray(chunks) || !chunks.length) return -1;
-  for (const ch of chunks) {
-    const s = Number(ch[0]) || 0;
-    const e = Number(ch[1]) || s;
-    const t = String(ch[2] || '').toLowerCase();
-    if (e < minMs - 200 || s > maxMs + 400) continue;
-    for (const phrase of list) {
-      const pos = t.indexOf(phrase);
-      if (pos >= 0) {
-        const r = _vowelWeightRatio(t, pos);
-        const trimStart = Math.min(80, Math.max(0, (e - s) * 0.08));
-        const usable = Math.max(100, (e - s) - trimStart * 2);
-        const ms = s + trimStart + r * usable;
-        if (ms >= minMs - 250 && ms <= maxMs + 400) return Math.round(ms);
+  const keys = (Array.isArray(phrases) ? phrases : [phrases]).map(_syncText).filter(Boolean);
+  if (!keys.length || !Array.isArray(chunks)) return -1;
+  for (let i = 0; i < chunks.length; i++) {
+    const [start, end, raw] = chunks[i];
+    if (end < minMs || start > maxMs) continue;
+    const text = _syncText(raw);
+    // A phrase may straddle two MP3 chunks. Only count starts in this chunk.
+    const joined = ' ' + text + ' ' + _syncText(chunks[i + 1]?.[2]) + ' ';
+    let earliest = Infinity;
+    for (const key of keys) {
+      const needle = ' ' + key + ' ';
+      for (let pos = joined.indexOf(needle); pos >= 0 && pos < text.length;
+           pos = joined.indexOf(needle, pos + 1)) {
+        const ms = start + _vowelWeightRatio(text, pos) * (end - start);
+        if (ms >= minMs && ms <= maxMs) earliest = Math.min(earliest, ms);
       }
     }
+    if (Number.isFinite(earliest)) return Math.round(earliest);
   }
   return -1;
 }
@@ -794,6 +798,19 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
   const chunks = timings.c;
   const msToPct = (ms) => Math.round(Math.max(0, Math.min(99.5, (ms / totalMs) * 100)) * 10) / 10;
 
+  // Map estimated speech positions to measured audio even for lines without a verbal anchor.
+  const weights = chunks.map(c => Math.max(1, (_syncText(c[2]).match(/[аеиоуыэюяaeiou]/g) || []).length));
+  const sum = weights.reduce((n, w) => n + w, 0);
+  const measuredPct = pct => {
+    let target = sum * Number(pct || 0) / 100;
+    for (let i = 0; i < chunks.length; i++) {
+      const [start, end] = chunks[i];
+      if (target <= weights[i]) return msToPct(start + (end - start) * target / weights[i]);
+      target -= weights[i];
+    }
+    return 99;
+  };
+
   // 1. Calibrate subtitle_cues to real measured MP3 chunk boundaries
   if (Array.isArray(seg.subtitle_cues) && seg.subtitle_cues.length) {
     let lastStart = 0;
@@ -802,8 +819,8 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       const key = String(c.norm || c.text || '').toLowerCase().slice(0, 26).trim();
       const shortKey = key.split(/\s+/).slice(0, 3).join(' ');
       let hitMs = _findNormPhraseMs([key, shortKey], chunks, cursorMs, totalMs);
-      let sPct = i === 0 ? 0 : (hitMs >= 0 ? msToPct(hitMs) : Number(c.start_pct || 0));
-      if (hitMs >= 0) cursorMs = Math.max(cursorMs, hitMs);
+      let sPct = i === 0 ? 0 : (hitMs >= 0 ? msToPct(hitMs) : measuredPct(c.start_pct));
+      if (hitMs >= 0) cursorMs = Math.max(cursorMs, hitMs + 1);
       sPct = Math.max(lastStart, Math.min(98.5, sPct));
       lastStart = sPct;
       return { text: c.text, start_pct: sPct, end_pct: Number(c.end_pct || 100) };
@@ -824,14 +841,14 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       const phrases = Array.isArray(a.phrases) ? a.phrases : [];
       const hitMs = phrases.length ? _findNormPhraseMs(phrases, chunks, cursorMs, totalMs) : -1;
       if (i === 0) {
-        const introPct = hitMs >= 0 ? msToPct(hitMs) : Number(seg.intro_end_pct || 0);
+        const introPct = hitMs >= 0 ? msToPct(hitMs) : measuredPct(seg.intro_end_pct);
         seg._calIntroEndPct = introPct;
         calLinePcts.push(0);
         if (hitMs >= 0) cursorMs = hitMs + 200;
       } else {
-        const prev = calLinePcts[i - 1] ?? 0;
-        let pct = hitMs >= 0 ? msToPct(hitMs) : Number(a.pct ?? seg.line_cues?.[i] ?? prev + 5);
-        pct = Math.round(Math.max(prev + 1.2, Math.min(97, pct)) * 10) / 10;
+        const prev = i === 1 ? seg._calIntroEndPct : calLinePcts[i - 1];
+        let pct = hitMs >= 0 ? msToPct(hitMs) : measuredPct(a.pct ?? seg.line_cues?.[i] ?? prev + 5);
+        pct = Math.round(Math.min(99 - 0.3 * (anchors.length - i - 1), Math.max(prev + 0.3, pct)) * 10) / 10;
         calLinePcts.push(pct);
         if (hitMs >= 0) cursorMs = hitMs + 200;
       }
@@ -881,7 +898,7 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
     let lastPct = lineStartPct;
     toks.forEach((tk, ti) => {
       const mPhrase = tk.getAttribute('data-tok-match') || '';
-      const hitMs = mPhrase ? _findNormPhraseMs([mPhrase], chunks, Math.max(minMs, cursorMs - 150), maxMs) : -1;
+      const hitMs = mPhrase ? _findNormPhraseMs([mPhrase], chunks, Math.max(minMs - totalMs * 0.0005, ti ? cursorMs : 0), maxMs) : -1;
       let pct;
       if (hitMs >= 0) {
         pct = Math.max(lastPct, Math.min(nextLinePct - 0.3, msToPct(hitMs)));
@@ -889,7 +906,7 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       } else if (ti === 0) {
         pct = lineStartPct;
       } else {
-        pct = Math.min(nextLinePct - 0.4, lastPct + msToPct(stepMs));
+        pct = Math.max(lastPct, Math.min(nextLinePct - 0.4, lastPct + msToPct(stepMs)));
       }
       pct = Math.round(Math.max(0, Math.min(99, pct)) * 10) / 10;
       lastPct = pct;
@@ -899,6 +916,7 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
   board.dataset.hwCal = '1';
 }
 let currentAudio = null;
+let lectureUtterance = null;
 let currentAudioSegKey = null;
 let qaAudio = null;
 let speechAbort = null;
@@ -955,6 +973,7 @@ function stopSpeech() {
   }
   currentAudioSegKey = null;
   try {
+    lectureUtterance = null;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   } catch { /* ignore */ }
   state.speaking = false;
@@ -973,7 +992,7 @@ async function fetchSegmentAudioUrl(text, mascot, signal, lectureSegmentId = nul
   const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500);
   if (!clean) return null;
   const key = lectureAudioKey(mascot, lectureSegmentId, text);
-  if (ttsBlobCache.has(key)) return ttsBlobCache.get(key);
+  if (!state.activeTopic?.requiresAudioRelease && ttsBlobCache.has(key)) return ttsBlobCache.get(key);
   if (!state.token) return null;
   const body = { text: clean, mascot };
   if (lectureSegmentId) body.lecture_segment_id = String(lectureSegmentId);
@@ -1000,13 +1019,13 @@ async function fetchSegmentAudioUrl(text, mascot, signal, lectureSegmentId = nul
   const blob = await resp.blob();
   const url = URL.createObjectURL(blob);
   const timings = _decodeTtsTimingsHeader(resp.headers.get('X-TTS-Timings'));
-  ttsBlobCache.set(key, url);
+  if (!resp.headers.get('Cache-Control')?.includes('no-store')) ttsBlobCache.set(key, url);
   if (timings) ttsTimingsCache.set(key, timings);
   return url;
 }
 
 function prefetchNextSegment(topic, currentIdx) {
-  if (!topic || !state.token) return;
+  if (!topic || !state.token || topic.requiresAudioRelease) return;
   const segs = getSegments(topic);
   const next = segs[currentIdx + 1];
   if (!next) return;
@@ -1016,6 +1035,12 @@ function prefetchNextSegment(topic, currentIdx) {
 }
 
 function _speakBrowserFallback(clean, onDone) {
+  if (state.activeTopic?.requiresAudioRelease) {
+    stopSpeech();
+    updateMascotDOM();
+    toast('Озвучка сейчас недоступна.', 'warning');
+    return;
+  }
   if (!('speechSynthesis' in window)) {
     state.speaking = false;
     state.lecturePlaying = false;
@@ -1033,7 +1058,40 @@ function _speakBrowserFallback(clean, onDone) {
     const ru = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ru'));
     if (ru) utter.voice = ru;
   } catch { /* ignore */ }
+  if (onDone) {
+    // The browser voice has no MP3 clock. Follow actual word boundaries when available.
+    currentAudio = null;
+    lectureUtterance = utter;
+    const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
+    const duration = getLectureTimeline().segDur;
+    const original = utter.text;
+    const from = Math.min(0.99, state.lecturePausedAt / duration);
+    const offset = from ? original.lastIndexOf(' ', Math.floor(original.length * from)) + 1 : 0;
+    utter.text = original.slice(offset);
+    const timings = {d: duration * 1000, c: [[0, duration * 1000, original]]};
+    seg._timings = timings;
+    _calibrateBoardAndSubtitlesToTimings(seg, timings);
+    let gotBoundary = false;
+    utter.onboundary = event => {
+      gotBoundary = true;
+      if (lectureUtterance !== utter || !Number.isFinite(event.charIndex)) return;
+      state.lecturePausedAt = duration * _vowelWeightRatio(original, offset + event.charIndex);
+      updateLectureProgressDOM();
+    };
+    // Not all system voices emit word boundaries. Estimate only until the first event.
+    utter.addEventListener('start', () => {
+      const start = performance.now();
+      const tick = now => {
+        if (lectureUtterance !== utter || gotBoundary) return;
+        state.lecturePausedAt = Math.min(duration, duration * from + (now - start) * utter.rate / 1000);
+        updateLectureProgressDOM();
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
   utter.onstart = () => {
+    if (onDone && lectureUtterance !== utter) return;
     state.speaking = true;
     state.lecturePlaying = true;
     state.lectureLoadingAudio = false;
@@ -1041,12 +1099,16 @@ function _speakBrowserFallback(clean, onDone) {
     updateMascotDOM();
   };
   utter.onend = () => {
+    if (onDone && lectureUtterance !== utter) return;
+    if (onDone) lectureUtterance = null;
     state.speaking = false;
     state.mascotState = 'idle';
     updateMascotDOM();
     if (typeof onDone === 'function') onDone();
   };
   utter.onerror = () => {
+    if (onDone && lectureUtterance !== utter) return;
+    if (onDone) lectureUtterance = null;
     state.speaking = false;
     state.lecturePlaying = false;
     state.lectureLoadingAudio = false;
@@ -1673,7 +1735,7 @@ function updateLectureProgressDOM() {
     }
   });
 
-  if (currentAudio && !currentAudio.paused) {
+  if (currentAudio || lectureUtterance) {
     const board = document.getElementById('lecture-visual-board');
     let cues = [];
     try { cues = board?.dataset?.cues ? JSON.parse(board.dataset.cues) : []; } catch { cues = []; }
@@ -1758,6 +1820,7 @@ async function playSegment(idx, resumeSec = 0) {
     currentAudio = null;
   }
   try {
+    lectureUtterance = null;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   } catch { /* ignore */ }
 
@@ -1776,7 +1839,7 @@ async function playSegment(idx, resumeSec = 0) {
   state.mascotState = 'thinking';
   render();
 
-  if (!clean) {
+  if (!clean || seg.withdrawn) {
     state.lectureLoadingAudio = false;
     state.lecturePlaying = false;
     updateMascotDOM();
@@ -1794,7 +1857,7 @@ async function playSegment(idx, resumeSec = 0) {
     if (err && err.name === 'AbortError') return;
     if (err && err.code === 'TTS_WITHDRAWN') {
       speechAbort = null;
-      stopLectureAudio();
+      stopSpeech();
       state.lecturePlaying = false;
       state.lectureLoadingAudio = false;
       state.speaking = false;
@@ -1815,6 +1878,10 @@ async function playSegment(idx, resumeSec = 0) {
   }
 
   const ttsKey = lectureAudioKey(mascot, seg?.id, clean);
+  delete seg._timings;
+  delete seg._calSubtitles;
+  delete seg._calLineCues;
+  delete seg._calIntroEndPct;
   const cachedTimings = ttsTimingsCache.get(ttsKey);
   if (cachedTimings) {
     seg._timings = cachedTimings;
@@ -1822,6 +1889,11 @@ async function playSegment(idx, resumeSec = 0) {
   }
 
   const audio = new Audio(url);
+  if (state.activeTopic?.requiresAudioRelease) {
+    const release = () => URL.revokeObjectURL(url);
+    audio.addEventListener('loadeddata', release, {once:true});
+    audio.addEventListener('error', release, {once:true});
+  }
   audio.playbackRate = state.lectureSpeed || 1;
   audio.muted = Boolean(state.lectureMuted);
   currentAudio = audio;
@@ -1842,7 +1914,7 @@ async function playSegment(idx, resumeSec = 0) {
     updateLectureProgressDOM();
     updateBoardStepDOM(state.lectureBoardStep);
   };
-  audio.ontimeupdate = () => {
+  audio.onseeked = audio.ontimeupdate = () => {
     if (currentAudio !== audio) return;
     state.lecturePausedAt = audio.currentTime || 0;
     updateLectureProgressDOM();
@@ -1909,6 +1981,7 @@ function pauseLecture() {
     try { currentAudio.pause(); } catch { /* ignore */ }
   }
   try {
+    lectureUtterance = null;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   } catch { /* ignore */ }
   state.lecturePlaying = false;
@@ -2018,6 +2091,7 @@ async function speakQaText(text) {
     _attachLipSync(audio);
   } catch (err) {
     if (err && err.name === 'AbortError') return;
+    if (err?.code === 'TTS_WITHDRAWN') return toast(err.message, 'warning');
     _speakBrowserFallback(clean);
   }
 }
@@ -2392,6 +2466,7 @@ async function openTopicLecture(topicId) {
     const baseTopic = data.topic || data;
     state.activeTopic = Object.assign({}, baseTopic, {
       id: baseTopic.id || baseTopic.topic_id || topicId,
+      requiresAudioRelease: Boolean(data.lecture?.requires_audio_release),
       quick: data.lecture?.quick,
       segments: data.lecture?.segments || baseTopic.segments || [],
       practice_tasks: data.practice_tasks || []
@@ -2994,7 +3069,7 @@ function renderTodayTab() {
     <div class="today-hero-left">
       <div class="today-hero-pills">
         <span class="chip chip-lime">План на сегодня</span>
-        ${route ? `<span class="chip chip-dark" style="max-width:100%;white-space:normal">Маршрут ИИ ${esc(route.source_label || 'по кодификатору ФИПИ')}</span>` : ''}
+        ${route ? `<span class="chip chip-dark" style="max-width:100%;white-space:normal">Маршрут ИИ ${esc(route.source_label || 'по темам курса')}</span>` : ''}
       </div>
       <h2>Привет, ${esc(state.user?.name || 'ученик')}! Вот твой план на сегодня</h2>
       <p class="today-hero-sub">${esc(heroGuide)}</p>
@@ -4883,7 +4958,7 @@ function renderTutorTab() {
 
   <section class="card part2-card" style="margin-top:18px">
     <div class="card-head">
-      <h3 class="card-title">📝 Проверка 2-й части по критериям ФИПИ</h3>
+      <h3 class="card-title">📝 Учебный разбор решения второй части</h3>
       <span class="chip ${isInf(state.tutorSubject) ? 'chip-violet' : 'chip-blue'}">${isInf(state.tutorSubject) ? 'Информатика · 2 балла' : 'Математика · 2–4 балла'}</span>
     </div>
     <p class="small muted" style="margin-bottom:12px">Вставь условие и <b>своё</b> развёрнутое решение (или код) — ИИ-эксперт проверит шаги, ОДЗ/краевые случаи и выставит предварительный балл. Работает без шпор.</p>
@@ -4917,7 +4992,7 @@ function renderTutorTab() {
         ` : `<span class="xs muted">Обрежь снимок до условия. Убери имя, школу и другие личные данные. Снимок передаётся в Yandex Vision OCR для распознавания текста и не сохраняется в общий банк (JPG/PNG/WEBP до 5 МБ).</span>`}
       </div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <button type="submit" class="btn btn-primary btn-sm" ${state.part2Loading ? 'disabled' : ''}>${state.part2Loading ? 'Проверяю по критериям…' : 'Проверить по ФИПИ'}</button>
+        <button type="submit" class="btn btn-primary btn-sm" ${state.part2Loading ? 'disabled' : ''}>${state.part2Loading ? 'Проверяю по критериям…' : 'Получить разбор'}</button>
         <span class="xs muted">Перед отправкой ФИО/email/телефоны обезличиваются (152-ФЗ).</span>
       </div>
     </form>

@@ -116,6 +116,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -166,6 +167,23 @@ def get_legal_operator_config():
         "auto_renew_enabled": bool(settings.ENABLE_AUTO_RENEW),
         "filled": bool(fio and inn and email and addr and docs_date),
     }
+
+
+@router.get("/api/landing/widgets")
+def landing_widgets():
+    source = ""
+    if settings.PUBLICATION_MODE == "development":
+        source = (Path(__file__).parent.parent / "landing_widgets.js").read_text(encoding="utf-8")
+    return Response(source, media_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/landing/demos")
+def landing_demos():
+    from fastapi.responses import JSONResponse
+    if settings.PUBLICATION_MODE != "development":
+        raise HTTPException(403, "Демонстрационные задания пока недоступны.")
+    data = json.loads((Path(__file__).parent.parent / "landing_demos.json").read_text(encoding="utf-8"))
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/health")
