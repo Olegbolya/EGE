@@ -827,11 +827,34 @@ function _spokenBoardPlan(id) {
       ['сокращаем три и девять', ['сокращаем три и девять', '(3 · 8)/(4 · 9)']],
       ['в числителе остаётся', ['в числителе остаётся', '(1 · 2)/(1 · 3)'], ['итого две третьих', '2/3']],
     ];
-    case 'oge-math-1-s3': return [['корень из а умножить'], ['корень из дроби'], ['а вот корень из суммы']];
-    case 'oge-math-1-s4': return [['при умножении степеней'], ['при возведении степени'], ['любое ненулевое число']];
-    case 'oge-math-1-s5': return [['сначала товар стоил'], ['а потом дали скидку'], ['итоговая цена']];
-    case 'oge-math-1-s6': return [['две третьих плюс'], ['общий знаменатель'], ['получаем четыре шестых'], ['умножаем пять шестых']];
-    case 'oge-math-1-s7': return [['корень из выражения'], ['вместо этого разделим'], ['в числителе считаем'], ['делим семьдесят два']];
+    // Entries follow visual order. Null marks a symbol with no spoken cue.
+    case 'oge-math-1-s3': return [
+      ['корень из а умножить', ['корню из произведения','√(ab)'], ['корень из а','√a'], ['на корень из бэ','√b'], null],
+      ['корень из дроби', ['корень из дроби','√(a/b)'], ['дроби из корней','√a / √b'], null],
+      ['а вот корень из суммы', ['корень из девяти','√(9 + 16)'], ['корень из двадцати пяти','√25'], ['то есть пять','5'], ['не три','≠ √9'], ['плюс четыре','+ √16']],
+    ];
+    case 'oge-math-1-s4': return [
+      ['при умножении степеней', ['при умножении','aᵐ · aⁿ'], ['показатели складываются','aᵐ⁺ⁿ'], ['при делении','aᵐ / aⁿ'], ['вычитаются','aᵐ⁻ⁿ']],
+      ['при возведении степени', ['при возведении степени','(aᵐ)ⁿ = aᵐ·ⁿ']],
+      ['любое ненулевое число', ['отрицательный показатель','a⁻ⁿ'], ['в знаменатель дроби','1 / aⁿ'], ['в нулевой степени','a⁰'], ['равно единице','1'], null],
+    ];
+    case 'oge-math-1-s5': return [
+      ['сначала товар стоил', ['сначала товар стоил','100 ₽'], ['затем подорожал','+20 ₽'], ['новая цена','120 ₽'], null],
+      ['а потом дали скидку', ['а потом дали скидку','20% от 120'], ['новой цены сто двадцать','120'], null, null, ['это двадцать четыре','24 ₽'], null],
+      ['итоговая цена', null, null, ['девяносто шесть','96 ₽'], null, ['а не сто','не 100 ₽']],
+    ];
+    case 'oge-math-1-s6': return [
+      ['две третьих плюс', ['две третьих плюс','2/3 + 1/6'], null, null],
+      ['общий знаменатель', ['первую дробь умножаем','(2 · 2)/6 + 1/6'], null, null],
+      ['получаем четыре шестых', ['получаем четыре шестых','(4 + 1)/6'], null, null, ['равно пять шестых','5/6'], null, ['обыкновенную дробь двадцать','24/10']],
+      ['умножаем пять шестых', ['умножаем пять шестых','(5 · 24)/(6 · 10)'], ['четыре разделить','4/2'], ['ровно два','2']],
+    ];
+    case 'oge-math-1-s7': return [
+      ['корень из выражения', ['корень из выражения','√((2⁶ · 3⁴)/5²)'], null],
+      ['вместо этого разделим', ['вместо этого разделим','Делим показатели на два'], ['выйдет два в третьей','(2³ · 3²)/5']],
+      ['в числителе считаем', ['восемь умножить','(8 · 9)/5'], ['равно семьдесят два','72/5']],
+      ['делим семьдесят два', null, ['делим семьдесят два','144/10'], ['получаем четырнадцать','14,4'], null],
+    ];
     default: return null;
   }
 }
@@ -946,24 +969,21 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       : Number(calLinePcts[li] ?? seg.line_cues?.[li] ?? 0);
     const nextLinePct = li + 1 < calLinePcts.length
       ? Number(calLinePcts[li + 1])
-      : (li + 1 < (seg.line_cues || []).length ? Number(seg.line_cues[li + 1]) : 98);
+      : (li + 1 < (seg.line_cues || []).length ? Number(seg.line_cues[li + 1]) : 100);
     const minMs = (lineStartPct / 100) * totalMs;
     const maxMs = (nextLinePct / 100) * totalMs;
 
     if (plan?.[li]) {
       // If the renderer changed the term count, highlight just the current row.
       const terms = plan[li].slice(1);
-      let from = Math.max(0, minMs - totalMs * 0.0006);
-      const positions = terms.map(([phrase]) => {
-        const hit = _findNormPhraseMs([phrase], chunks, from, maxMs);
-        if (hit >= 0) from = hit + 1;
-        return hit;
-      });
+      const from = Math.max(0, minMs - totalMs * 0.0006);
+      const positions = terms.map(term => term
+        ? _findNormPhraseMs([term[0]], chunks, from, maxMs) : Infinity);
       const aligned = terms.length === toks.length && positions.every(ms => ms >= 0);
       toks.forEach((tk, i) => {
-        tk.dataset.tokPct = String(aligned ? msToPct(positions[i]) : lineStartPct);
+        tk.dataset.tokPct = String(aligned ? (terms[i] ? msToPct(positions[i]) : 101) : lineStartPct);
         tk.toggleAttribute('data-row-only', !aligned);
-        if (aligned) tk.title = tk.dataset.tokLabel = terms[i][1];
+        if (aligned && terms[i]) tk.title = tk.dataset.tokLabel = terms[i][1];
       });
       return;
     }
@@ -1743,23 +1763,19 @@ function updateBoardTokenDOM(segPct) {
       });
       return;
     }
-    const firstTokPct = Number(toks[0].getAttribute('data-tok-pct') || 0);
-    // Intro gate: hold spotlight quiet while lecturer speaks verbal introduction before first formula/code token!
-    if (pct < firstTokPct) {
-      toks.forEach((tk) => {
-        tk.classList.remove('is-tok-active', 'is-tok-done');
-      });
-      inIntro = lineIdx === 0;
-      return;
-    }
-    let activeIdx = 0;
+    // The lecturer may read the right side first (e.g. the product of roots).
+    let activeIdx = -1;
+    let latest = -1;
     toks.forEach((tk, i) => {
-      const tPct = Number(tk.getAttribute('data-tok-pct') || 0);
-      if (tPct <= pct) activeIdx = i;
+      const start = Number(tk.dataset.tokPct || 0);
+      if (start <= pct && start >= latest) {
+        latest = start;
+        activeIdx = i;
+      }
     });
     toks.forEach((tk, i) => {
       tk.classList.toggle('is-tok-active', i === activeIdx);
-      tk.classList.toggle('is-tok-done', i < activeIdx);
+      tk.classList.toggle('is-tok-done', i !== activeIdx && Number(tk.dataset.tokPct) <= pct);
     });
     const activeTk = toks[activeIdx];
     activeLabel = activeTk?.getAttribute('data-tok-label') || activeTk?.textContent?.trim() || '';

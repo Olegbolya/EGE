@@ -16,7 +16,7 @@ from app.lectures import LECTURES
 from app.tts_service import normalize_speech_text, _split_text_chunks
 import json
 print(json.dumps([[s, _split_text_chunks(normalize_speech_text(s['speech']), 130, per_sentence=True)]
-                  for s in LECTURES['oge-math-1']['segments'][:2]]))
+                  for s in LECTURES['oge-math-1']['segments']]))
 """], cwd=root / "backend"))
 
 # Recording starts part way through slide 1. Sentence boundaries measured from
@@ -69,7 +69,7 @@ with sync_playwright() as pw:
     page = browser.new_page()
     page.route("http://localhost/**", route)
     page.goto("http://localhost/app/index.html")
-    for (seg, parts), times, samples in zip(rows, boundaries, checks, strict=True):
+    for (seg, parts), times, samples in zip(rows[:2], boundaries, checks, strict=True):
         assert len(parts) == len(times) - 1
         start = times[0]
         chunks = [[times[i]-start, times[i+1]-start, text] for i, text in enumerate(parts)]
@@ -93,4 +93,18 @@ with sync_playwright() as pw:
         page.evaluate("arg => window.checkBoard(arg)", [seg, relative_clock, None])
         assert page.evaluate("window.seekTo(1000)") is None
         assert page.evaluate("window.seekTo(99000)") == max(samples)[1]
+    for seg, parts in rows[2:]:
+        chunks = [[i*5000, (i+1)*5000, part] for i, part in enumerate(parts)]
+        page.evaluate("arg => window.checkBoard(arg)", [seg, {"d": len(parts)*5000, "c": chunks}, None])
+        assert not page.locator("[data-row-only]").count(), seg["id"]
+        cues = page.evaluate("""() => [...document.querySelectorAll('[data-vb-tok]')]
+            .map(t=>[Number(t.dataset.tokPct),t.dataset.tokLabel])
+            .filter(([pct])=>pct<=100).sort((a,b)=>a[0]-b[0])""")
+        assert cues, seg["id"]
+        if seg["id"].endswith("-s3"):
+            assert [label for _,label in cues[:3]] == ["√a", "√b", "√(ab)"]
+        for pct, expected in cues + cues[::-1]:
+            actual = page.evaluate("t=>window.seekTo(t)", (pct+0.01)*len(parts)*50)
+            assert actual == expected, (seg["id"], pct, expected, actual)
+        print(seg["id"], len(cues), "spoken terms checked in both directions")
     browser.close()
