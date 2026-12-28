@@ -1,4 +1,5 @@
 """Read-only inventory. Match content, not ownership. No prompts or personal data in output."""
+import hashlib
 import json
 import random
 from functools import lru_cache
@@ -6,6 +7,7 @@ from collections import Counter
 
 from sqlalchemy import select
 
+from app.bank_history import BEFORE_AUDIT_27
 from app.database import SessionLocal
 from app.generators import generate_task, _dispatch_generate
 from app.generators_subfamilies import SUBFAMILY_GENERATORS, CONTROL_EXTRA_FAMILIES
@@ -48,6 +50,10 @@ def _classify(row):
             candidates.add(_signature(CONTROL_EXTRA_FAMILIES[pair](rng)))
     if target in candidates:
         return "full_content"
+    fingerprint = hashlib.sha256(json.dumps(target, ensure_ascii=False).encode()).hexdigest()
+    historic = BEFORE_AUDIT_27.get(fingerprint)
+    if historic and historic[:2] == (row.topic_id, row.difficulty):
+        return "historic_full_content"
     if any(t[:2] == target[:2] for t in candidates):
         return "prompt_and_key"
     if any(t[0] == target[0] for t in candidates):
@@ -74,7 +80,7 @@ def replay(db):
             except (KeyError, ValueError, TypeError, RuntimeError, ArithmeticError):
                 status = "not_replayable"
             comparison[("missing_" if row.seed_value is None else "saved_") + status] += 1
-            if status not in ("full_content", "prompt_and_key"):
+            if status not in ("full_content", "historic_full_content", "prompt_and_key"):
                 unresolved[row.topic_id] += 1
         if row.seed_value is None:
             bucket["no_seed"] += 1
