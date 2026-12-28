@@ -2610,7 +2610,10 @@ async function openTopicLecture(topicId) {
     state.activeSegmentIdx = 0;
     const savedPos = _getSavedLecturePos(state.activeTopic.id);
     const totalSegs = (state.activeTopic.segments || []).length;
-    state.lectureResumeIdx = savedPos > 0 && savedPos < totalSegs ? savedPos : null;
+    const firstAvailable = state.activeTopic.segments.findIndex(s => !s.withdrawn);
+    state.lectureResumeIdx = savedPos > 0 && savedPos < totalSegs &&
+      !state.activeTopic.segments[savedPos].withdrawn ? savedPos : null;
+    state.activeSegmentIdx = Math.max(0, firstAvailable);
     state.mascotState = 'idle';
     if (isInf(state.activeTopic.subject)) {
       state.pyCode = DEFAULT_PYTHON_SNIPPETS[0].code;
@@ -2625,8 +2628,10 @@ async function openTopicLecture(topicId) {
     state.lectureDurations = (state.activeTopic.segments || []).map((s) =>
       Math.max(6, Math.round(_segSpeechText(s).length / 13.5))
     );
+    state.lecturePlaying = false;
+    state.lectureLoadingAudio = false;
     render();
-    playSegment(0, 0);
+    if (firstAvailable >= 0) playSegment(firstAvailable, 0);
   } catch (err) {
     toast(err.message || 'Не удалось открыть лекцию', 'error');
   }
@@ -3802,6 +3807,13 @@ function resetLectureQuestion() {
 
 function renderLecturePlayerView() {
   const topic = state.activeTopic;
+  if (topic.segments?.every(s => s.withdrawn)) {
+    return `<section class="card" role="status">
+      <h2>${esc(topic.title)}</h2>
+      <p>Лекция пока недоступна. Материалы проходят проверку перед публикацией.</p>
+      <button type="button" class="btn btn-ghost" data-back-topics>${ICONS.arrowL} Ко всем темам</button>
+    </section>`;
+  }
   const inf = isInf(topic.subject);
   const kind = inf ? 'bayt' : 'pifagor';
   const mascot = MASCOTS[kind];
