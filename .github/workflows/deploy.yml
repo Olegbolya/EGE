@@ -255,6 +255,7 @@ jobs:
           curl -fsS "${BASE_URL}/app/app.js?v=${REV}" -o /tmp/ege-player.js
           grep -Fq 'корню из произведения' /tmp/ege-player.js
           grep -Fq 'итоговая цена' /tmp/ege-player.js
+          grep -Fq 'data-guest-player' /tmp/ege-player.js
           curl -sf --retry 5 --retry-delay 2 --retry-all-errors "${BASE_URL}/api/health"
           echo ""
           LAND_STATUS="$(curl -s --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' "${BASE_URL}/")"

@@ -2738,6 +2738,145 @@ async function submitActiveExam(auto = false) {
 // =========================================================================
 // Auth Screen Renderer
 // =========================================================================
+// A guest gets no token or server account. The selected file lives only in this dialog.
+function openGuestPlayer() {
+  if (state.token || document.getElementById('guest-player')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'guest-player';
+  dialog.innerHTML = `
+    <div class="guest-row"><b>Демо ученика</b><button class="btn btn-ghost" data-exit>Выйти</button></div>
+    <p>Примеры без регистрации. Для личной проверки можно открыть файл лекций с устройства. Он не отправляется на сервер.</p>
+    <div class="guest-row"><select aria-label="Тема"></select><select aria-label="Блок"></select>
+      <label class="btn btn-soft">Открыть файл лекций<input type="file" accept=".json" hidden></label></div>
+    <div class="guest-board"></div>
+    <input type="range" min="0" max="100" step="0.1" value="0" aria-label="Позиция в блоке">
+    <div class="guest-row"><button class="btn btn-primary" data-read>Озвучить</button>
+    <button class="btn btn-soft" data-stop>Стоп</button>
+    <button class="btn btn-soft" data-prev>Назад</button><button class="btn btn-soft" data-next>Далее</button></div>
+    <p role="status"></p><p data-text></p>`;
+  document.body.append(dialog);
+  const [course, slide] = dialog.querySelectorAll('select');
+  const get = selector => dialog.querySelector(selector);
+  const seek = get('input[type=range]');
+  const message = get('[role=status]');
+  let library = [{
+    title:'Математика · Вычисления', subject:'math', segments:[
+      {id:'guest-sum', title:'Сложение дробей', formula_or_code:'$1/4 + 1/2$\n$1/4 + 2/4$\n$3/4$',
+       speech:'Сложим одну четвёртую и одну вторую. Заменим одну вторую двумя четвёртыми. Получаем три четвёртых.',
+       line_anchors:['сложим','заменим','получаем'].map(x=>({phrases:[x]}))},
+      {id:'guest-percent', title:'Проценты', formula_or_code:'$15\\% = 15/100$\n$80 \\cdot 15/100 = 12$',
+       speech:'Пятнадцать процентов это пятнадцать сотых. Умножаем восемьдесят на пятнадцать сотых и получаем двенадцать.',
+       line_anchors:[{phrases:['пятнадцать']},{phrases:['умножаем']}]}
+    ]}, {title:'Информатика · Логика', subject:'inf', segments:[
+      {id:'guest-logic', title:'Отрицание', formula_or_code:'a = True\nprint(not a)',
+       speech:'Присвоим переменной а значение истина. Выведем отрицание этой переменной. Получим ложь.',
+       line_anchors:[{phrases:['присвоим']},{phrases:['выведем']}]}
+    ]}];
+  let utter = null;
+  function stop() {
+    if (utter) { utter = null; window.speechSynthesis.cancel(); }
+  }
+  function move(pct) {
+    seek.value = pct;
+    currentAudio.currentTime = pct;
+    updateLectureProgressDOM();
+  }
+  function show() {
+    stop();
+    const topic = library[course.selectedIndex];
+    const idx = slide.selectedIndex;
+    const seg = topic.segments[idx];
+    state.activeTopic = topic;
+    state.activeSegmentIdx = idx;
+    state.lectureBoardStep = 0;
+    state.lectureDurations = topic.segments.map(()=>100);
+    currentAudio = {duration:100, currentTime:0, paused:true, pause:stop};
+    get('.guest-board').innerHTML = renderLectureVisualBoard(seg,topic,0);
+    get('[data-text]').textContent = seg.speech;
+    _ensureMathLineTokensDOM(get('#lecture-visual-board'));
+    _calibrateBoardAndSubtitlesToTimings(seg,{d:100000,c:[[0,100000,seg.speech]]});
+    get('[data-prev]').disabled = idx===0;
+    get('[data-next]').disabled = idx===topic.segments.length-1;
+    message.textContent = 'Для озвучки нужен локальный русский голос устройства.';
+    move(0);
+  }
+  function selectTopic() {
+    slide.replaceChildren(...library[course.selectedIndex].segments.map((s,i)=>new Option((i+1)+'. '+s.title)));
+    show();
+  }
+  function load() {
+    course.replaceChildren(...library.map(t=>new Option(t.title)));
+    selectTopic();
+  }
+  get('input[type=file]').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 8000000) throw Error();
+      const raw = JSON.parse(await file.text());
+      if (!dialog.open) return;
+      if (!Array.isArray(raw) || !raw.length || raw.length>100) throw Error();
+      const str = v => {
+        if (typeof v !== 'string' || !v.trim() || v.length>6000) throw Error();
+        return v;
+      };
+      const topics = raw.map(t=>{
+        if (!Array.isArray(t.segments) || !t.segments.length || t.segments.length>100) throw Error();
+        return {subject:t.subject==='inf'?'inf':'math',title:str(t.title),segments:t.segments.map(s=>({
+          id:str(s.id), title:str(s.title), speech:str(s.speech), formula_or_code:str(s.formula_or_code),
+          line_anchors:s.line_anchors.slice(0,10).map(a=>({phrases:a.phrases.slice(0,8).map(str)}))
+        }))};
+      });
+      library = topics;
+      load();
+    } catch { message.textContent='Не удалось открыть файл. Выберите JSON с лекциями.'; }
+  };
+  dialog.onkeydown = e => e.stopPropagation();
+  dialog.onclick = e => {
+    e.stopPropagation();
+    const item = e.target.closest('[data-vb-step],[data-vb-line]');
+    if (!item) return;
+    stop();
+    const token = Number(e.target.closest('[data-vb-tok]')?.dataset.tokPct);
+    const idx = Number(item.dataset.vbStep ?? item.dataset.vbLine);
+    const cues = JSON.parse(get('#lecture-visual-board').dataset.cues || '[]');
+    move(token >= 0 && token <= 100 ? token : Number(cues[idx] || 0));
+  };
+  course.onchange = selectTopic;
+  slide.onchange = show;
+  get('[data-prev]').onclick = ()=>{slide.selectedIndex--;show()};
+  get('[data-next]').onclick = ()=>{slide.selectedIndex++;show()};
+  seek.oninput = ()=>{stop();move(Number(seek.value))};
+  get('[data-stop]').onclick = stop;
+  window.speechSynthesis?.getVoices();
+  get('[data-read]').onclick = ()=>{
+    stop();
+    const voice = window.speechSynthesis?.getVoices().find(v=>v.localService && /^ru/i.test(v.lang));
+    if (!voice) {message.textContent='Русский голос не найден. Можно перемещаться по тексту ползунком.';return}
+    const text = get('[data-text]').textContent;
+    const u = new SpeechSynthesisUtterance(text);
+    utter = u;
+    u.voice = voice;
+    u.lang = voice.lang;
+    move(0);
+    u.onboundary = e=>{if(utter===u) move(100*_vowelWeightRatio(text,e.charIndex))};
+    u.onend = ()=>{if(utter===u){move(100);utter=null}};
+    u.onerror = ()=>{if(utter===u)message.textContent='Не удалось запустить озвучку.'};
+    window.speechSynthesis.speak(u);
+  };
+  get('[data-exit]').onclick = ()=>dialog.close();
+  dialog.onclose = ()=>{
+    stop();
+    currentAudio = null;
+    state.activeTopic = null;
+    state.activeSegmentIdx = state.lectureBoardStep = 0;
+    state.lectureDurations = [];
+    dialog.remove();
+  };
+  dialog.showModal();
+  load();
+}
+
 function renderAuthView() {
   const refCode = extractRefParam() || sessionStorage.getItem('id_ref') || '';
   const isReg = Boolean(state.idRegistration && !state.token);
@@ -2867,7 +3006,11 @@ function renderAuthView() {
         </form>
         <a class="btn btn-ghost btn-block" href="/app/">Сменить аккаунт</a>
         ` : `
-          <p class="small muted" style="margin:14px 0">Выберите способ входа. Для нового профиля укажите возраст и имя после входа. Самостоятельная регистрация с 14 лет.</p>
+          <button type="button" class="btn btn-primary btn-lg btn-block" data-guest-player>Войти в демо ученика</button>
+          <p class="xs muted" style="margin:8px 0">Плеер лекций без регистрации. Прогресс не сохраняется.</p>
+          <p class="small muted" style="margin:14px 0">${state.idOptions?.providers?.length
+            ? 'Выберите способ входа. Для нового профиля укажите возраст и имя после входа. Самостоятельная регистрация с 14 лет.'
+            : 'Вход в личный кабинет временно недоступен. Демо работает без аккаунта.'}</p>
           ${state.idError ? `<p role="alert">${esc(state.idError)}</p>` : ''}
           ${[['vk','VK ID'],['yandex','Яндекс ID']].map(([key,label]) =>
             state.idOptions?.providers.includes(key)
@@ -7713,6 +7856,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (target.closest('[data-guest-player]')) { openGuestPlayer(); return; }
   // Quick Demo Login
   const demoBtn = target.closest('[data-demo-role]');
   if (demoBtn) {
