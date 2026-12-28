@@ -1144,25 +1144,25 @@ def sprint_start(
     for tid in weak_tids:
         if len(picked) >= 5:
             break
-        task = db.scalar(
-            select(Task)
-            .where(Task.topic_id == tid, Task.is_active.is_(True), Task.id.notin_(picked_ids or {-1}))
+        candidates = db.scalars(
+            apply_task_publishable_sql_filter(select(Task).where(Task.topic_id == tid))
             .order_by(Task.difficulty, Task.id)
         )
+        task = next((t for t in candidates if t.id not in picked_ids
+                     and is_task_publishable(db, t, channel="assessment")[0]), None)
         if task:
             picked.append(task)
             picked_ids.add(task.id)
 
     if len(picked) < 5:
-        extra = list(
-            db.scalars(
-                select(Task)
-                .where(Task.is_active.is_(True), Task.id.notin_(picked_ids or {-1}))
-                .order_by(Task.difficulty, Task.id)
-                .limit(5 - len(picked))
-            )
+        candidates = db.scalars(
+            apply_task_publishable_sql_filter(select(Task)).order_by(Task.difficulty, Task.id)
         )
-        picked.extend(extra)
+        for task in candidates:
+            if task.id not in picked_ids and is_task_publishable(db, task, channel="assessment")[0]:
+                picked.append(task)
+                if len(picked) == 5:
+                    break
 
     return {
         "tasks": [

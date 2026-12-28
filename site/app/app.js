@@ -839,6 +839,20 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
     seg._calLineCues = calLinePcts;
   }
 
+  let words = null;
+  if (seg.id === 'oge-inf-1-ex1') {
+    const starts = ['первое слово', 'затем пробел', 'дальше союз', 'еще один', 'последнее слово',
+      'в словах', 'между словами', 'на каждую', 'всего десять'];
+    const marks = starts.map(prefix => chunks.find(c =>
+      String(c[2]).trim().toLowerCase().replace(/ё/g, 'е').startsWith(prefix))?.[0]);
+    if (marks.every((v, i) => Number.isFinite(v) && (!i || v > marks[i-1]))) {
+      words = marks.map(msToPct);
+      seg._calIntroEndPct = words[0];
+      calLinePcts.splice(0, calLinePcts.length, 0, ...words.slice(5));
+      seg._calLineCues = calLinePcts;
+    }
+  }
+
   // 3. Apply calibrated line cues & token cues directly to live board DOM if mounted
   const board = document.getElementById('lecture-visual-board');
   if (!board) return;
@@ -850,6 +864,10 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
   lineEls.forEach((lineEl, li) => {
     const toks = lineEl.querySelectorAll('[data-vb-tok]');
     if (!toks.length) return;
+    if (seg.id === 'oge-inf-1-ex1' && li === 0) {
+      toks.forEach((tk, i) => tk.setAttribute('data-tok-pct', String(words?.[i] ?? 101)));
+      return;
+    }
     const lineStartPct = li === 0
       ? Math.max(0, Number(seg._calIntroEndPct ?? seg.intro_end_pct ?? 0))
       : Number(calLinePcts[li] ?? seg.line_cues?.[li] ?? 0);
@@ -947,10 +965,14 @@ function stopSpeech() {
   updateMascotDOM();
 }
 
+function lectureAudioKey(mascot, segmentId, text) {
+  return [mascot, segmentId || '', String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500)].join(':');
+}
+
 async function fetchSegmentAudioUrl(text, mascot, signal, lectureSegmentId = null) {
   const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500);
   if (!clean) return null;
-  const key = `${mascot}:${lectureSegmentId || ''}:${clean}`;
+  const key = lectureAudioKey(mascot, lectureSegmentId, text);
   if (ttsBlobCache.has(key)) return ttsBlobCache.get(key);
   if (!state.token) return null;
   const body = { text: clean, mascot };
@@ -1003,7 +1025,7 @@ function _speakBrowserFallback(clean, onDone) {
     toast('Озвучка speechSynthesis не поддерживается вашим браузером', 'warning');
     return;
   }
-  const utter = new SpeechSynthesisUtterance(clean);
+  const utter = new SpeechSynthesisUtterance(clean.replace(/(?<!\p{L})огэ(?!\p{L})/giu, 'о гэ э́'));
   utter.lang = 'ru-RU';
   utter.rate = state.lectureSpeed || 1;
   try {
@@ -1062,9 +1084,8 @@ function getLectureTimeline() {
     ? Math.max(0, Math.min(liveDur, currentAudio.currentTime || 0))
     : Math.max(0, Math.min(liveDur, state.lecturePausedAt || 0));
   const segPct = liveDur ? Math.max(0, Math.min(100, (segTime / liveDur) * 100)) : 0;
-  // Subtle +0.10s visual lead during active playback so highlights land right as the syllable starts
-  const leadSec = (currentAudio && !currentAudio.paused) ? 0.10 * (state.lectureSpeed || 1) : 0;
-  const syncTime = Math.min(liveDur, segTime + leadSec);
+  const syncTime = segTime;
+
   const syncPct = liveDur ? Math.max(0, Math.min(100, (syncTime / liveDur) * 100)) : 0;
   const globalSec = Math.max(0, Math.min(total, (offsets[idx] || 0) + segTime));
   const globalPct = Math.max(0, Math.min(100, (globalSec / total) * 100));
@@ -1547,7 +1568,7 @@ function updateBoardTokenDOM(segPct) {
     }
     const firstTokPct = Number(toks[0].getAttribute('data-tok-pct') || 0);
     // Intro gate: hold spotlight quiet while lecturer speaks verbal introduction before first formula/code token!
-    if (lineIdx === 0 && firstTokPct >= 8 && pct + 0.35 < firstTokPct) {
+    if (lineIdx === 0 && pct < firstTokPct) {
       toks.forEach((tk) => {
         tk.classList.remove('is-tok-active', 'is-tok-done');
       });
@@ -1557,7 +1578,7 @@ function updateBoardTokenDOM(segPct) {
     let activeIdx = 0;
     toks.forEach((tk, i) => {
       const tPct = Number(tk.getAttribute('data-tok-pct') || 0);
-      if (tPct <= pct + 0.35) activeIdx = i;
+      if (tPct <= pct) activeIdx = i;
     });
     toks.forEach((tk, i) => {
       tk.classList.toggle('is-tok-active', i === activeIdx);
@@ -1794,7 +1815,7 @@ async function playSegment(idx, resumeSec = 0) {
     return;
   }
 
-  const ttsKey = `${mascot}:${clean.slice(0, 1500)}`;
+  const ttsKey = lectureAudioKey(mascot, seg?.id, clean);
   const cachedTimings = ttsTimingsCache.get(ttsKey);
   if (cachedTimings) {
     seg._timings = cachedTimings;
@@ -2476,7 +2497,10 @@ async function fetchBankTasks() {
   const qs = new URLSearchParams();
   if (state.bankFilters.exam_type) qs.set('exam_type', state.bankFilters.exam_type);
   if (state.bankFilters.subject) qs.set('subject', state.bankFilters.subject);
-  if (state.bankFilters.topic_id) qs.set('topic_id', state.bankFilters.topic_id);
+  if (state.bankFilters.topic_id) {
+    qs.set('topic_id', state.bankFilters.topic_id);
+    qs.set('limit', '100');
+  }
   if (state.bankFilters.difficulty) qs.set('difficulty', state.bankFilters.difficulty);
   const query = qs.toString() ? `?${qs.toString()}` : '';
   state.lastTotalCount = null;
@@ -3530,6 +3554,12 @@ function _computeBoardLineCues(seg, lines) {
   });
 }
 
+function renderSnowLine() {
+  return '«' + ['Л·Ё·Д', '␣', 'И', '␣', 'С·Н·Е·Г'].map((word,i) =>
+    '<span class="vb-tok" data-vb-tok="0:' + i + '" data-tok-pct="101" data-tok-label="' +
+    (word === '␣' ? 'Пробел' : word.replaceAll('·','')) + '">' + word + '</span>').join('·') + '»';
+}
+
 function renderLectureVisualBoard(seg, topic, stepIdx) {
   const inf = isInf(topic?.subject);
   const raw = String(seg?.formula_or_code || seg?.formula || seg?.code || '').trim();
@@ -3586,7 +3616,7 @@ function renderLectureVisualBoard(seg, topic, stepIdx) {
           <div class="vb-lines ${inf ? 'mono' : ''}">
             ${lines.map((line, i) => `
               <div class="vb-line ${i === focusIdx ? 'is-focus' : i < focusIdx ? 'is-done' : ''}" data-vb-line="${i}">
-                ${inf ? `<span class="vb-ln">${i + 1}</span><code>${_renderTokenizedCodeLine(line, i, tokenPlan[i])}</code>` : `<span class="vb-expr">${typeof window !== 'undefined' && window.katex ? renderMathHTML(line, { auto: true }) : _highlightMathLine(line)}</span>`}
+                ${inf ? `<span class="vb-ln">${i + 1}</span><code>${(seg.id === 'oge-inf-1-ex1' ? (i === 0 ? renderSnowLine() : esc(line)) : _renderTokenizedCodeLine(line, i, tokenPlan[i]))}</code>` : `<span class="vb-expr">${typeof window !== 'undefined' && window.katex ? renderMathHTML(line, { auto: true }) : _highlightMathLine(line)}</span>`}
               </div>
             `).join('')}
           </div>
@@ -4602,11 +4632,11 @@ function renderActiveExamView() {
       <div class="test-item-head">
         <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
           <span class="chip chip-blue">Задание ${idx + 1} из ${total}</span>
-          ${task.kim_number ? `<span class="chip">КИМ №${esc(task.kim_number)}</span>` : ''}
+          ${task.kim_number ? `<span class="chip">Ориентир №${esc(task.kim_number)}</span>` : ''}
           ${task.topic_title ? `<span class="chip chip-violet">${esc(task.topic_title)}</span>` : ''}
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
-        <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `КИМ №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
+        <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `Ориентир №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
       </div>
       <div class="exam-statement">${fmtMd(task.statement_md || '')}</div>
       <div class="exam-answer-row">
@@ -4772,6 +4802,7 @@ function renderBankTab() {
         <button type="button" class="${statusFilter === 'unsolved' ? 'on' : ''}" data-bank-status="unsolved">Нерешённые (${unsolvedCount})</button>
         <button type="button" class="${statusFilter === 'solved' ? 'on' : ''}" data-bank-status="solved">Решённые (${solvedCount})</button>
       </div>
+      <span class="xs muted">Тренировочные материалы. Отдельные упражнения проверяют один навык. Номера указывают ориентир по теме, это не официальные задания ФИПИ.</span>
       <span class="xs muted">Доступно ${state.topics.length} тем · Показано ${baseTasks.length} из ${state.bankTotalCount ?? baseTasks.length}</span>
     </div>
   ` : ''}
@@ -4803,11 +4834,11 @@ function renderBankTab() {
         <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
           <span class="chip ${isInf(task.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(task.subject))}</span>
           ${tExam ? `<span class="chip ${tExam === 'oge' ? 'chip-amber' : 'chip-teal'}">${examTypeLabel(tExam)}</span>` : ''}
-          ${task.kim_number ? `<span class="chip">КИМ №${esc(task.kim_number)}</span>` : ''}
+          ${task.kim_number ? `<span class="chip">Ориентир №${esc(task.kim_number)}</span>` : ''}
           ${task.origin_label || task.source ? `<span class="chip xs">${esc(srcLabel(task))}</span>` : ''}
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
-        <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `КИМ №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
+        <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `Ориентир №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
         <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:.72rem" data-report-task="${esc(task.id)}" data-report-ver="${esc(task.content_version_id || '')}" title="Сообщить об ошибке в задании">🚩 Ошибка?</button>
       </div>
       <p style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.title)}</p>
@@ -7786,6 +7817,7 @@ document.addEventListener('click', async (e) => {
     const parts = String(vbTokEl.getAttribute('data-vb-tok') || '0:0').split(':');
     const lineIdx = Number(parts[0]) || 0;
     const tokPct = Number(vbTokEl.getAttribute('data-tok-pct') || 0);
+    if (tokPct > 100) return;
     state.lectureBoardStep = lineIdx;
     updateBoardStepDOM(lineIdx);
     updateBoardTokenDOM(tokPct);

@@ -116,6 +116,7 @@ from app.security import (
     require_admin,
     verify_password,
 )
+from app.content_governance import is_task_publishable
 from app.tts_service import synthesize_speech
 
 logger = logging.getLogger(__name__)
@@ -866,6 +867,7 @@ def diagnostic_start(
                 .order_by(Task.difficulty, Task.topic_id, Task.id)
             )
         )
+        pool = [t for t in pool if is_task_publishable(db, t, channel="assessment")[0]]
         used_topics: set[str] = set()
         picked: list[Task] = []
         for t in pool:

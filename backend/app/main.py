@@ -18,7 +18,8 @@ from app.content_governance import (
 from app.database import Base, SessionLocal, engine
 from app.models import Task
 from app.routers import admin, auth, social, billing, exams, learning, parent, public, tutor
-from app.seed import seed_database
+from app.seed import TOPICS_SEED, seed_database
+from app.skill_bank import seed_skills
 
 
 def _apply_schema_migrations(target_engine) -> None:
@@ -181,6 +182,12 @@ def _backfill_legacy_tasks() -> None:
         db.commit()
 
 
+def _initialize_bank(db):
+    seed_database(db)
+    seed_skills(db, TOPICS_SEED)
+    db.commit()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if engine.dialect.name == "postgresql":
@@ -192,7 +199,7 @@ async def lifespan(_app: FastAPI):
                 _apply_schema_migrations(engine)
                 _backfill_legacy_tasks()
                 with SessionLocal() as db:
-                    seed_database(db)
+                    _initialize_bank(db)
             finally:
                 lock_conn.execute(text("SELECT pg_advisory_unlock(84729103)"))
                 lock_conn.commit()
@@ -201,7 +208,7 @@ async def lifespan(_app: FastAPI):
         _apply_schema_migrations(engine)
         _backfill_legacy_tasks()
         with SessionLocal() as db:
-            seed_database(db)
+            _initialize_bank(db)
     yield
 
 

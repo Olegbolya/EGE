@@ -625,6 +625,8 @@ def is_task_publishable(
     eff_mode = (mode or get_publication_mode()).lower()
     eff_commercial = bool(commercial if commercial is not None else (eff_mode == "commercial"))
 
+    if (task.family_id or "").startswith("skill:") and channel != "free_practice":
+        return False, "Упражнение предназначено только для самостоятельной практики."
     if not task.is_active:
         return False, "Задача неактивна."
     if task.publish_status == "withdrawn":

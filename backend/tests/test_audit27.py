@@ -360,7 +360,7 @@ def test_g05_incomplete_test_ungraded_no_div_by_9(client: TestClient):
 
     with SessionLocal() as db:
         rows = db.query(Task).filter(Task.topic_id == "inf-14").order_by(Task.difficulty.asc(), Task.id.asc()).all()
-        non_withdrawn = [r for r in rows if r.publish_status != "withdrawn"]
+        non_withdrawn = [r for r in rows if r.publish_status != "withdrawn" and "assessment" in (r.allowed_channels or [])]
         for row in non_withdrawn[:3]:
             row.is_active = True
             row.publish_status = "staged"

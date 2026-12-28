@@ -235,6 +235,7 @@ jobs:
           docker compose exec -T api python -m app.content_migration_p33 --apply </dev/null
           echo "[migration-p33] POST-MIGRATION CHECK:"
           docker compose exec -T api python -m app.content_migration_p33 --dry-run </dev/null | grep -E "legacy_cat_d_active_count|withdrawn_tasks|total_attempts_in_db|planned_withdraw_count"
+          docker compose exec -T api python -m app.bank_replay </dev/null
           docker compose exec -T api python -m pytest -q </dev/null
           EOF
 
