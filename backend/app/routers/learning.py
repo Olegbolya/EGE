@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.config import settings
+from app import student_bank
 from app.quick_lessons import preview as quick_preview
 from app.generators_kim44 import geometry_review
 from app.content_governance import (
     apply_task_publishable_sql_filter,
+    available_practice,
     compute_norm_hash,
     compute_structural_family_id,
     infer_answer_type,
@@ -479,6 +481,27 @@ def complete_lecture(
     }
 
 
+@router.get("/api/practice/catalog")
+def practice_catalog(db: Session = Depends(get_db)):
+    """Count practice on all tariffs separately from administration and tests."""
+    stmt = apply_task_publishable_sql_filter(select(Task))
+    by_track = {}
+    topics = set()
+    for task in available_practice(db, stmt):
+        track = f"{task.exam_type}_{task.subject}"
+        by_track[track] = by_track.get(track, 0) + 1
+        topics.add(task.topic_id)
+    return {
+        "publication_mode": settings.PUBLICATION_MODE,
+        "catalog": {
+            "student_bank_only": student_bank.enabled(),
+            "topics_total": len(topics),
+            "active_tasks_total": sum(by_track.values()),
+            "by_track": by_track,
+        },
+    }
+
+
 @router.get("/api/tasks")
 def list_tasks(
     response: Response,
@@ -487,6 +510,7 @@ def list_tasks(
     topic_id: str | None = None,
     difficulty: int | None = None,
     limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -505,15 +529,20 @@ def list_tasks(
         base_stmt = base_stmt.where(Task.difficulty == difficulty)
 
     # Filter publishable governance rules & tariff access BEFORE LIMIT and COUNT
-    all_candidates = list(db.scalars(base_stmt.order_by(Task.difficulty, Task.id)))
+    all_candidates = available_practice(db, base_stmt.order_by(Task.difficulty, Task.id))
     topic_cache = {tp.id: tp for tp in db.scalars(select(Topic))}
     eligible = [
         t for t in all_candidates
-        if is_task_publishable(db, t, channel="free_practice")[0]
-        and (t.topic_id in topic_cache and _has_topic_tariff_access(db, user, topic_cache[t.topic_id]))
+        if (t.topic_id in topic_cache and _has_topic_tariff_access(db, user, topic_cache[t.topic_id]))
     ]
+    if student_bank.enabled() and not topic_id:
+        eligible.sort(key=lambda t: (t.seed_value, t.id))
     response.headers["X-Total-Count"] = str(len(eligible))
-    return [_serialize_task_public(t) for t in eligible[:limit]]
+    page = eligible[offset:offset+limit]
+    solved = set(db.scalars(select(Attempt.task_id).where(
+        Attempt.user_id == user.id, Attempt.correct.is_(True),
+        Attempt.task_id.in_([t.id for t in page])))) if user and page else set()
+    return [dict(_serialize_task_public(t), solved=t.id in solved, topic_title=topic_cache[t.topic_id].title) for t in page]
 
 
 @router.post("/api/tasks/{task_id}/hint")
@@ -526,6 +555,7 @@ def get_task_hint(
     task = db.get(Task, task_id)
     if not task or not is_task_publishable(db, task, channel="free_practice")[0]:
         raise HTTPException(status_code=404, detail="Задача не найдена.")
+    _require_topic_tariff_access(db, user, db.get(Topic, task.topic_id))
     hints = task.hints or []
     if not hints:
         raise HTTPException(status_code=404, detail="Для этой задачи нет подсказок.")
@@ -564,6 +594,7 @@ def submit_attempt(
     task = db.get(Task, task_id)
     if not task or not is_task_publishable(db, task, channel="free_practice")[0]:
         raise HTTPException(status_code=404, detail="Задача не найдена.")
+    _require_topic_tariff_access(db, user, db.get(Topic, task.topic_id))
 
     used_hints_int = int(payload.used_hints) if not isinstance(payload.used_hints, bool) else (1 if payload.used_hints else 0)
     # R08: Server-side hint audit — cannot bypass hint penalty by reloading or sending used_hints=0
@@ -633,7 +664,9 @@ def submit_attempt(
     db.commit()
     db.refresh(user)
 
-    if task.subject == "math":
+    if student_bank.enabled():
+        comment = "Верно. Сравни свой ход решения с разбором." if is_correct else "Попробуй ещё раз или открой разбор."
+    elif task.subject == "math":
         comment = (
             "Мяу, чистое попадание! Знаки на месте, ОДЗ в порядке — так держать!"
             if is_correct
@@ -809,6 +842,11 @@ def submit_topic_test(
             raise HTTPException(status_code=404, detail="Сессия контрольной не найдена.")
         # G07: Idempotent replay — return saved result with zero duplicate events/bonuses
         if session.state in ("finished", "withdrawn_mid_test") and isinstance(session.result_payload, dict):
+            if student_bank.enabled() and any(
+                not is_task_publishable(db, db.get(Task, tid), channel="assessment")[0]
+                for tid in (session.issued_task_ids or [])
+            ):
+                return {**session.result_payload, "items": [], "bonus_awarded": 0, "idempotent_replay": True}
             return {**session.result_payload, "bonus_awarded": 0, "idempotent_replay": True}
 
     ans_by_id: dict[int, str] = {}
@@ -843,7 +881,9 @@ def submit_topic_test(
                 cv = db.get(ContentVersion, issued_vid)
                 if cv and cv.withdrawn:
                     ver_withdrawn = True
-            if task is None or task.publish_status == "withdrawn" or ver_withdrawn:
+            if task is None or task.publish_status == "withdrawn" or ver_withdrawn or (
+                student_bank.enabled() and not is_task_publishable(db, task, channel="assessment")[0]
+            ):
                 withdrawn_task_ids.append(tid)
 
         if withdrawn_task_ids:
@@ -941,7 +981,7 @@ def submit_topic_test(
             if ans.task_id in seen_ids or len(seen_ids) >= 9:
                 continue
             task = db.get(Task, ans.task_id)
-            if not task or task.topic_id != topic_id:
+            if not task or task.topic_id != topic_id or not is_task_publishable(db, task, channel="assessment")[0]:
                 continue
             seen_ids.add(ans.task_id)
             ok = bool(evaluate_task_answer(ans.answer, task)["ok"]) if ans.answer.strip() else False
@@ -1145,7 +1185,7 @@ def sprint_start(
         if len(picked) >= 5:
             break
         candidates = db.scalars(
-            apply_task_publishable_sql_filter(select(Task).where(Task.topic_id == tid))
+            apply_task_publishable_sql_filter(select(Task).where(Task.topic_id == tid), channel="assessment")
             .order_by(Task.difficulty, Task.id)
         )
         task = next((t for t in candidates if t.id not in picked_ids
@@ -1156,7 +1196,7 @@ def sprint_start(
 
     if len(picked) < 5:
         candidates = db.scalars(
-            apply_task_publishable_sql_filter(select(Task)).order_by(Task.difficulty, Task.id)
+            apply_task_publishable_sql_filter(select(Task), channel="assessment").order_by(Task.difficulty, Task.id)
         )
         for task in candidates:
             if task.id not in picked_ids and is_task_publishable(db, task, channel="assessment")[0]:
@@ -1194,7 +1234,7 @@ def sprint_submit(
     now = utcnow()
     for ans in payload.answers[:5]:
         task = db.get(Task, ans.task_id)
-        if not task:
+        if not task or not is_task_publishable(db, task, channel="assessment")[0]:
             continue
         ok = bool(evaluate_task_answer(ans.answer, task)["ok"]) if ans.answer.strip() else False
         if ok:
@@ -1570,7 +1610,7 @@ def list_mistakes(
     resolved_count = 0
     for tid in mistake_task_ids:
         task = tasks.get(tid)
-        if not task:
+        if not task or not is_task_publishable(db, task, channel="free_practice")[0]:
             continue
         topic = topics.get(task.topic_id)
         st = by_task[tid]
@@ -1590,6 +1630,7 @@ def list_mistakes(
             "kim_number": task.kim_number,
             "difficulty": task.difficulty,
             "statement_md": task.statement_md,
+            "hints_count": len(task.hints or []),
             "last_wrong_answer": st["last_wrong_answer"],
             "wrong_count": st["wrong_count"],
             "last_wrong_at": last_w.isoformat() if last_w else None,
@@ -1642,6 +1683,8 @@ def list_bookmarks(
     items = []
     for b in rows:
         t_obj = tasks.get(int(b.ref_id)) if (b.kind == "task" and b.ref_id.isdigit()) else None
+        if t_obj and not is_task_publishable(db, t_obj, channel="free_practice")[0]:
+            t_obj = None
         tp_id = b.topic_id or (t_obj.topic_id if t_obj else (b.ref_id if b.kind == "lecture" else None))
         tp_obj = topics.get(tp_id) if tp_id else None
         items.append({

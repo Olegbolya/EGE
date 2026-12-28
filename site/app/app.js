@@ -223,6 +223,7 @@ const state = {
   bankFilters: { exam_type: '', subject: '', topic_id: '', difficulty: '', status: 'all' },
   bankTasks: [],
   bankTotalCount: null,
+  bankDrafts: {},
   bankHints: {},
   bankAttempts: {},
   issueDraft: null,
@@ -530,6 +531,10 @@ function saveSession(token, user) {
 }
 
 function clearSession() {
+  state.bankTasks = [];
+  state.bankAttempts = {};
+  state.bankDrafts = {};
+  state.bankHints = {};
   stopSpeech();
   stopExamTimer();
   state.idRegistration = null;
@@ -2345,7 +2350,7 @@ async function loadCurrentTabData() {
   }
 }
 
-async function fetchBankTasks() {
+async function fetchBankTasks(offset = 0) {
   const qs = new URLSearchParams();
   if (state.bankFilters.exam_type) qs.set('exam_type', state.bankFilters.exam_type);
   if (state.bankFilters.subject) qs.set('subject', state.bankFilters.subject);
@@ -2354,11 +2359,15 @@ async function fetchBankTasks() {
     qs.set('limit', '100');
   }
   if (state.bankFilters.difficulty) qs.set('difficulty', state.bankFilters.difficulty);
-  const query = qs.toString() ? `?${qs.toString()}` : '';
+  qs.set('offset', String(offset));
+  const query = '?' + qs.toString();
   state.lastTotalCount = null;
   const res = await api(`/api/tasks${query}`);
   const arr = Array.isArray(res) ? res : (res.items || res.tasks || []);
   state.bankTotalCount = Number.isFinite(state.lastTotalCount) ? state.lastTotalCount : arr.length;
+  for (const task of arr) {
+    if (task.solved) state.bankAttempts[task.id] = {...state.bankAttempts[task.id], solved:true};
+  }
   return arr;
 }
 
@@ -4241,7 +4250,7 @@ function renderLecturePlayerView() {
     ${(() => {
       const pTasks = topic.practice_tasks || [];
       if (!pTasks.length) return '';
-      const solvedCnt = pTasks.filter((pt) => state.bankAttempts[pt.id]?.ok).length;
+      const solvedCnt = pTasks.filter(solvedTask).length;
       return `
       <section class="card lec-practice-box">
         <div class="card-head">
@@ -4255,7 +4264,7 @@ function renderLecturePlayerView() {
           ${pTasks.map((task, idx) => {
             const hints = state.bankHints[task.id] || [];
             const attempt = state.bankAttempts[task.id];
-            const nextStep = hints.length + 1;
+
             return `
             <article class="lec-prac-item">
               <div class="test-item-head" style="margin-bottom:6px">
@@ -4265,15 +4274,13 @@ function renderLecturePlayerView() {
               </div>
               <div style="font-size:.93rem;margin-bottom:10px;white-space:pre-wrap">${fmtMd(task.statement_md || '')}</div>
               <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
-                <input name="answer" type="text" required placeholder="Введи ответ">
+                ${renderTaskAnswerInput(task,{name:'answer',scope:'inline',required:true,value:state.bankDrafts[task.id]})}
                 <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
-                <button type="button" class="btn btn-soft btn-sm" data-task-hint="${esc(task.id)}" data-hint-step="${nextStep}" ${nextStep > 3 ? 'disabled' : ''}>
-                  ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки'}
-                </button>
+                ${practiceHint(task,hints)}
               </form>
               ${renderAnswerQuickPad(isInf(task.subject || topic.subject) ? 'inf' : 'math')}
               ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
-              ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${fmtMd(attempt.msg)}</div>` : ''}
+              ${practiceFeedback(attempt)}
             </article>`;
           }).join('')}
         </div>
@@ -4409,7 +4416,7 @@ function renderExamsTab() {
   const memo = state.examMemo;
   return `
   <div class="notice notice-info" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-    <span>Выбери формат тренировки: <b>${isFull ? 'расширенная тренировка (18 задач · 90 мин)' : 'короткая тренировка (10 задач · 30 мин)'}</b>. Полный вариант КИМ появится после приёмки методистом.</span>
+    <span>Выбери формат тренировки: <b>${isFull ? 'расширенная тренировка (18 задач · 90 мин)' : 'короткая тренировка (10 задач · 30 мин)'}</b>. Это подборка по навыкам, а не официальный КИМ. Результат показывает долю верных ответов в этой тренировке.</span>
     <div class="seg-filter" role="group" aria-label="Режим тренировки">
       <button type="button" class="${!isFull ? 'on' : ''}" data-exam-mode="quick">Короткая (10 · 30м)</button>
       <button type="button" class="${isFull ? 'on' : ''}" data-exam-mode="full">Расширенная (18 · 90м)</button>
@@ -4478,10 +4485,8 @@ function renderExamsTab() {
               const total = Number(h.total ?? 10);
               const correct = Number(h.correct_count ?? 0);
               const pct = total ? Math.round((correct / total) * 100) : 0;
-              const scoreText = isOge
-                ? (h.grade_oge != null ? `Оценка ${esc(h.grade_oge)} (${pct}%)` : `${pct}% верных (тренировка)`)
-                : `${esc(h.scaled_score ?? 0)}/100`;
-              const scoreSub = isOge ? '' : `<div class="xs muted">перв.: ${esc(h.primary_score ?? correct)}</div>`;
+              const scoreText = `${pct}% верных`;
+              const scoreSub = `<div class="xs muted">${correct} из ${total}</div>`;
               const weaks = Array.isArray(h.weak_topics) ? h.weak_topics : [];
               return `
               <tr>
@@ -4591,8 +4596,8 @@ function renderExamResultView() {
 
     <div class="exam-result-hero">
       <div class="exam-score-badge">
-        <div class="exam-score-num">${isOge ? (res.grade_oge != null ? `Оценка ${esc(res.grade_oge)}` : `${pct}%`) : `${esc(res.scaled_score ?? 0)}<small style="font-size:.5em;opacity:.75">/100</small>`}</div>
-        <div class="exam-score-sub">${isOge ? (res.grade_oge != null ? `${pct}% выполнено` : `Тренировка ОГЭ (${correct} из ${total})`) : `Первичный балл: ${esc(res.primary_score ?? correct)}`}</div>
+        <div class="exam-score-num">${pct}%</div>
+        <div class="exam-score-sub">Верно ${correct} из ${total} · тренировка</div>
       </div>
       ${mascotSVG(mascotKind, good ? 'happy' : 'strict', 78)}
       <div style="flex:1;min-width:220px">
@@ -4646,6 +4651,33 @@ function renderExamResultView() {
   </div>`;
 }
 
+function solvedTask(task) {
+  const local = state.bankAttempts[task.id];
+  return Boolean(task.solved || local?.solved || local?.ok);
+}
+
+function practiceFeedback(attempt) {
+  if (!attempt?.msg) return '';
+  const review = attempt.solution || attempt.expected;
+  return `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}" role="status">
+    ${esc(attempt.msg)}
+    ${review ? `<details style="margin-top:8px">
+      <summary style="cursor:pointer;font-weight:700">Показать разбор и ответ</summary>
+      <div style="white-space:pre-wrap;overflow-wrap:anywhere">${fmtMd(attempt.solution || '')}</div>
+      ${attempt.expected && !attempt.solution?.endsWith('Ответ: '+attempt.expected+'.') ? `<b>Ответ: ${esc(attempt.expected)}</b>` : ''}
+    </details>` : ''}
+  </div>`;
+}
+
+function practiceHint(task, hints) {
+  const max = Math.min(3,Number(task.hints_count ?? 3));
+  if (!max) return '';
+  const step = hints.length+1;
+  return `<button type="button" class="btn btn-soft btn-sm" data-task-hint="${esc(task.id)}" data-hint-step="${step}" ${step>max?'disabled':''}>
+    ${step>max?'Подсказки открыты':max===1?'Подсказка':`Подсказка ${step}/${max}`}
+  </button>`;
+}
+
 function renderBankTab() {
   const allTasks = state.bankTasks || [];
   const fExam = state.bankFilters.exam_type;
@@ -4659,12 +4691,12 @@ function renderBankTab() {
   const targetN = series ? Number(series.targetCount || 5) : 0;
   const baseTasks = series && !series.showAll && allTasks.length > targetN ? allTasks.slice(0, targetN) : allTasks;
   const statusFilter = state.bankFilters.status || 'all';
-  const solvedCount = baseTasks.filter((t) => Boolean(state.bankAttempts[t.id]?.ok)).length;
+  const solvedCount = baseTasks.filter((t) => solvedTask(t)).length;
   const unsolvedCount = Math.max(0, baseTasks.length - solvedCount);
   const tasks = statusFilter === 'solved'
-    ? baseTasks.filter((t) => Boolean(state.bankAttempts[t.id]?.ok))
+    ? baseTasks.filter((t) => solvedTask(t))
     : statusFilter === 'unsolved'
-      ? baseTasks.filter((t) => !state.bankAttempts[t.id]?.ok)
+      ? baseTasks.filter((t) => !solvedTask(t))
       : baseTasks;
   const srcLabel = (task) => {
     if (task && typeof task === 'object' && task.origin_label) return task.origin_label;
@@ -4715,8 +4747,8 @@ function renderBankTab() {
         <button type="button" class="${statusFilter === 'unsolved' ? 'on' : ''}" data-bank-status="unsolved">Нерешённые (${unsolvedCount})</button>
         <button type="button" class="${statusFilter === 'solved' ? 'on' : ''}" data-bank-status="solved">Решённые (${solvedCount})</button>
       </div>
-      <span class="xs muted">Тренировочные материалы. Отдельные упражнения проверяют один навык. Номера указывают ориентир по теме, это не официальные задания ФИПИ.</span>
-      <span class="xs muted">Доступно ${state.topics.length} тем · Показано ${baseTasks.length} из ${state.bankTotalCount ?? baseTasks.length}</span>
+      <span class="xs muted">Тренировка отдельных навыков. После попытки можно открыть разбор. Это не официальные задания ФИПИ.</span>
+      <span class="xs muted">Загружено ${baseTasks.length} из ${state.bankTotalCount ?? baseTasks.length}</span>
     </div>
   ` : ''}
 
@@ -4739,28 +4771,28 @@ function renderBankTab() {
   ${tasks.length ? tasks.map((task) => {
     const hints = state.bankHints[task.id] || [];
     const attempt = state.bankAttempts[task.id];
-    const nextStep = hints.length + 1;
+
     const tExam = String(task.exam_type || '').toLowerCase();
     return `
-    <article class="task-card">
+    <article class="task-card" data-bank-item="${esc(task.id)}">
       <div class="test-item-head">
         <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
           <span class="chip ${isInf(task.subject) ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(task.subject))}</span>
           ${tExam ? `<span class="chip ${tExam === 'oge' ? 'chip-amber' : 'chip-teal'}">${examTypeLabel(tExam)}</span>` : ''}
           ${task.kim_number ? `<span class="chip">Ориентир №${esc(task.kim_number)}</span>` : ''}
-          ${task.origin_label || task.source ? `<span class="chip xs">${esc(srcLabel(task))}</span>` : ''}
+          ${task.topic_title ? `<span class="chip">${esc(task.topic_title)}</span>` : ''}
+          ${task.answer_checked ? '<span class="chip xs" title="Ответ сверен контрольным расчётом. Задание создано с помощью ИИ.">Тренировка · ответ проверен расчётом · ИИ</span>' : `<span class="chip xs">${esc(srcLabel(task))}</span>`}
+          ${solvedTask(task) ? '<span class="chip chip-teal">Решено</span>' : ''}
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
         <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `Ориентир №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
         <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:.72rem" data-report-task="${esc(task.id)}" data-report-ver="${esc(task.content_version_id || '')}" title="Сообщить об ошибке в задании">🚩 Ошибка?</button>
       </div>
-      <p style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.title)}</p>
+      <div style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap;overflow-wrap:anywhere">${fmtMd((task.statement_md || task.prompt || task.title || "").replaceAll("=A1*2+$A$1", "`=A1*2+$A$1`"))}</div>
       <form class="qa-input-row" data-task-attempt="${esc(task.id)}">
-        ${renderTaskAnswerInput(task, { scope: 'bank', name: 'answer', required: true }, 'Введи ответ')}
+        ${renderTaskAnswerInput(task, { scope: 'bank', name: 'answer', required: true, value:state.bankDrafts[task.id] }, task.answer_type==='integer'?'Целое число':task.answer_type==='digit_string'?'Цифры подряд':'Введи ответ')}
         <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
-        <button type="button" class="btn btn-soft btn-sm" data-task-hint="${esc(task.id)}" data-hint-step="${nextStep}" ${nextStep > 3 ? 'disabled' : ''}>
-          ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки открыты'}
-        </button>
+        ${practiceHint(task,hints)}
       </form>
       ${String(state.issueDraft?.taskId) === String(task.id) ? `
         <form class="issue-inline-form" data-issue-form style="margin-top:10px;padding:10px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -4780,15 +4812,18 @@ function renderBankTab() {
       ` : ''}
       ${renderAnswerQuickPad(isInf(task.subject) ? 'inf' : 'math')}
       ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
-      ${attempt ? `<div class="attempt-box ${attempt.ok ? 'ok' : 'bad'}">${fmtMd(attempt.msg)}</div>` : ''}
+      ${practiceFeedback(attempt)}
     </article>`;
   }).join('') : `
     <div class="empty-state">
-      <b>Задач по выбранным фильтрам не нашлось</b>
+      <b>${baseTasks.length ? "Среди загруженных задач таких пока нет" : "Задач по выбранным фильтрам не нашлось"}</b>
       <p class="small muted" style="margin:6px 0 12px">Попробуй ослабить фильтр экзамена, предмета или темы.</p>
       <button type="button" class="btn btn-soft btn-sm" data-reset-bank-filters>Сбросить фильтры</button>
     </div>
-  `}`;
+  `}
+  ${(!series || series.showAll) && allTasks.length < state.bankTotalCount ? `
+    <button type="button" class="btn btn-soft btn-block" data-bank-more>Показать ещё · осталось ${state.bankTotalCount-allTasks.length}</button>
+  ` : ''}`;
 }
 
 function renderTutorTab() {
@@ -6455,7 +6490,7 @@ function renderMistakesTab() {
   ${items.length ? items.map((it) => {
     const hints = state.bankHints[it.task_id] || [];
     const att = state.mistakeAttempts[it.task_id];
-    const nextStep = hints.length + 1;
+
     const inf = isInf(it.subject);
     return `
     <article class="card mistake-card ${it.resolved ? 'resolved' : ''}">
@@ -6474,9 +6509,7 @@ function renderMistakesTab() {
       <form class="qa-input-row" data-mistake-attempt="${esc(it.task_id)}">
         <input name="answer" type="text" required placeholder="${it.resolved ? 'Повторить ещё раз…' : 'Введи исправленный ответ'}">
         <button type="submit" class="btn btn-primary btn-sm">Проверить</button>
-        <button type="button" class="btn btn-soft btn-sm" data-task-hint="${esc(it.task_id)}" data-hint-step="${nextStep}" ${nextStep > 3 ? 'disabled' : ''}>
-          ${nextStep <= 3 ? `Подсказка ${nextStep}/3` : 'Все подсказки'}
-        </button>
+        ${practiceHint({id:it.task_id,hints_count:it.hints_count},hints)}
       </form>
       ${hints.map((h, i) => `<div class="hint-box"><b>Подсказка ${i + 1}:</b> ${fmtMd(h)}</div>`).join('')}
       ${att ? `<div class="attempt-box ${att.ok ? 'ok' : 'bad'}">${fmtMd(att.msg)}</div>` : ''}
@@ -8094,6 +8127,23 @@ document.addEventListener('click', async (e) => {
   }
 
   // Task bank filter, series toggle, report issue & hints
+  const moreTasks = target.closest('[data-bank-more]');
+  if (moreTasks) {
+    const current = state.bankTasks;
+    moreTasks.disabled = true;
+    try {
+      const extra = await fetchBankTasks(current.length);
+      if (state.bankTasks !== current || state.tab !== 'bank') return;
+      const seen = new Set(current.map(t => t.id));
+      state.bankTasks = current.concat(extra.filter(t => !seen.has(t.id)));
+      if (state.bankTasks.length === current.length) state.bankTotalCount = current.length;
+      render();
+    } catch (err) {
+      moreTasks.disabled = false;
+      toast(err.message, 'error');
+    }
+    return;
+  }
   if (target.closest('[data-apply-bank-filter]')) {
     const newTopicId = document.getElementById('bank-filter-topic')?.value || '';
     state.bankFilters = {
@@ -8148,14 +8198,17 @@ document.addEventListener('click', async (e) => {
   }
   const hintBtn = target.closest('[data-task-hint]');
   if (hintBtn) {
+    if (hintBtn.disabled) return;
+    hintBtn.disabled=true;
     const tid = hintBtn.getAttribute('data-task-hint');
     const step = Number(hintBtn.getAttribute('data-hint-step')) || 1;
     try {
       const res = await api(`/api/tasks/${encodeURIComponent(tid)}/hint`, { method: 'POST', body: { step } });
       if (!state.bankHints[tid]) state.bankHints[tid] = [];
-      state.bankHints[tid].push(res.hint || res.text || res.message || 'Попробуй разложить задачу на шаги.');
+      state.bankHints[tid][(res.step || step)-1] = res.hint || res.text || res.message;
       render();
     } catch (err) {
+      hintBtn.disabled=false;
       toast(err.message, 'error');
     }
     return;
@@ -8872,6 +8925,15 @@ async function sendTutorMessage(text) {
   }
 }
 
+document.addEventListener('input', (e) => {
+  const form = e.target.closest('form[data-task-attempt]');
+  if (!form) return;
+  const pair = form.querySelector('[data-tuple-wrap]');
+  state.bankDrafts[form.dataset.taskAttempt] = pair
+    ? [pair.querySelector('[data-tuple-x]').value, pair.querySelector('[data-tuple-y]').value].join('; ')
+    : form.elements.answer.value;
+});
+
 document.addEventListener('submit', async (e) => {
   const form = e.target;
 
@@ -9084,15 +9146,20 @@ document.addEventListener('submit', async (e) => {
     e.preventDefault();
     const tid = form.getAttribute('data-task-attempt');
     const ans = String(new FormData(form).get('answer') || '').trim();
+    if (!ans || form.dataset.busy) return;
+    form.dataset.busy='1';
+    state.bankDrafts[tid]=ans;
     try {
       const res = await api(`/api/tasks/${encodeURIComponent(tid)}/attempt`, {
         method: 'POST',
         body: { answer: ans, used_hints: (state.bankHints[tid] || []).length }
       });
       const ok = Boolean(res.is_correct ?? res.correct ?? res.ok);
+      const solved = Boolean(state.bankAttempts[tid]?.solved || state.bankAttempts[tid]?.ok);
       state.bankAttempts[tid] = {
+        solved: solved || ok, solution:res.solution_md, expected:res.expected_answer,
         ok,
-        msg: res.feedback || res.message || (ok ? '✅ Верно! Отличная работа.' : '❌ Пока не сходится — попробуй подсказку.')
+        msg: res.format_hint || res.feedback || res.message || (ok ? 'Верно!' : 'Пока не сходится. Попробуй ещё раз или открой разбор.')
       };
       render();
       if (ok) {
@@ -9109,7 +9176,7 @@ document.addEventListener('submit', async (e) => {
           }
         }
         const tp = topicId ? (state.dashboard?.topics_progress || []).find((x) => x.topic_id === topicId) : null;
-        if (tp) tp.solved_tasks = Number(tp.solved_tasks ?? tp.solved_count ?? 0) + 1;
+        if (tp && !solved) tp.solved_tasks = Number(tp.solved_tasks ?? tp.solved_count ?? 0) + 1;
         const inlineTasks = state.activeTopic?.id === topicId ? (state.activeTopic.practice_tasks || []) : [];
         const allInlineSolved = inlineTasks.length > 0 && inlineTasks.every((pt) => state.bankAttempts[pt.id]?.ok);
         if (topicId && (tp?.lecture_completed || allInlineSolved) && !state.transitionPromptedTopics[topicId]) {
@@ -9118,6 +9185,7 @@ document.addEventListener('submit', async (e) => {
         }
       }
     } catch (err) {
+      delete form.dataset.busy;
       toast(err.message, 'error');
     }
     return;

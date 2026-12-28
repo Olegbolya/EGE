@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
+from app import student_bank
 from app.content_governance import (
     apply_task_publishable_sql_filter,
     compute_norm_hash,
@@ -717,18 +718,21 @@ def _ensure_test_tasks(
         if st
     }
     topic_withdrawn = is_family_withdrawn(db, topic_id)
-    can_gen = bool(allow_generate and not topic_withdrawn)
+    from app.content_governance import is_commercial_mode
+    can_gen = bool(allow_generate and not topic_withdrawn and not student_bank.enabled() and not is_commercial_mode())
 
     for diff in (1, 2, 3):
         stmt = apply_task_publishable_sql_filter(
             select(Task).where(
                 Task.topic_id == topic_id,
                 Task.difficulty == diff,
-            )
+            ), channel="assessment"
         )
         if excl:
             stmt = stmt.where(~Task.id.in_(excl))
         raw_candidates = list(db.scalars(stmt.order_by(Task.id).limit(needed[diff] * 8)))
+        if student_bank.enabled():
+            secrets.SystemRandom().shuffle(raw_candidates)
         existing: list[Task] = []
         for cand in raw_candidates:
             c_nh = cand.norm_hash or compute_norm_hash(cand.statement_md)
@@ -794,6 +798,9 @@ def _serialize_task_public(task: Task) -> dict[str, Any]:
         "source": orig,
         "origin": orig,
         "origin_label": origin_display_label(orig, task.review_status, task.rights_status),
+        "answer_checked": bool((task.family_id or "").startswith(("skill:", "check:"))
+                               and student_bank.matches(
+                                   task, "assessment" if (task.family_id or "").startswith("check:") else "free_practice")),
         "is_preview": task.publish_status == "staged",
         "family_id": task.family_id,
         "content_version_id": task.content_version_id,

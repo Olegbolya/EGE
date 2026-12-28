@@ -62,6 +62,9 @@ def _classify(row):
 
 
 def replay(db):
+    from app.check_bank import VERSION as check_version
+    from app.student_bank import matches
+    checks = Counter()
     skills = {(t["id"], r["seed_value"]): r for t in TOPICS_SEED for r in variants(t)}
     result, old, counts, origins, rights = Counter(), Counter(), Counter(), Counter(), Counter()
     comparison = Counter()
@@ -72,6 +75,9 @@ def replay(db):
             continue
         origins[row.origin] += 1
         rights[row.rights_status] += 1
+        if row.template_version == check_version:
+            checks["match" if matches(row, "assessment") else "mismatch"] += 1
+            continue
         current = row.template_version == VERSION
         bucket = result if current else old
         if not current and row.origin == "internal_template":
@@ -104,7 +110,7 @@ def replay(db):
             bucket["match"] += 1
             if current:
                 counts[row.topic_id] += 1
-    return dict(comparison=dict(comparison), unresolved=dict(unresolved),
+    return dict(checks=dict(checks), comparison=dict(comparison), unresolved=dict(unresolved),
                 excluded=result.pop("excluded", 0), active_origins=dict(origins),
                 active_rights=dict(rights), legacy=dict(old), skills=dict(result),
                 skills_topics=len(counts), skills_min=min((counts[t["id"]] for t in TOPICS_SEED), default=0))

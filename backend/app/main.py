@@ -185,6 +185,10 @@ def _backfill_legacy_tasks() -> None:
 def _initialize_bank(db):
     seed_database(db)
     seed_skills(db, TOPICS_SEED)
+    from app import student_bank
+    if student_bank.enabled():
+        from app.check_bank import seed_checks
+        seed_checks(db, TOPICS_SEED)
     db.commit()
 
 
@@ -235,8 +239,26 @@ app.add_middleware(
     ],
 )
 
+# Keep administrative inventory separate from the learner-facing counter.
+from fastapi import APIRouter, Depends
+from app.database import get_db
+from app import student_bank
+
+public_routes = public.router
+if student_bank.enabled():
+    public_routes = APIRouter(routes=[
+        route for route in public.router.routes if route.endpoint is not public.meta_version
+    ])
+
+    @public_routes.get("/api/meta/version")
+    def student_build_metadata(db=Depends(get_db)):
+        info = public.meta_version(db)
+        info["catalog"] = learning.practice_catalog(db)["catalog"]
+        return info
+
+
 for _r in (
-    public.router,
+    public_routes,
     auth.router,
     social.router,
     learning.router,

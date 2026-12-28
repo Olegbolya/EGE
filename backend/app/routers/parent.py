@@ -361,7 +361,7 @@ def diagnostic_submit(
 
     for ans in payload.answers:
         task = db.get(Task, ans.task_id)
-        if not task:
+        if not task or not is_task_publishable(db, task, channel="assessment")[0]:
             continue
         is_ok = bool(evaluate_task_answer(ans.answer, task)["ok"]) if ans.answer.strip() else False
         if is_ok:

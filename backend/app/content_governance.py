@@ -11,6 +11,7 @@ from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app import student_bank
 from app.models import (
     AuditEvent,
     ContentDependency,
@@ -618,6 +619,7 @@ def is_task_publishable(
     commercial: bool | None = None,
     now: datetime | None = None,
     mode: str | None = None,
+    _clean_roots: frozenset[int] = frozenset(),
 ) -> tuple[bool, str]:
     if task is None:
         return False, "Задача не найдена."
@@ -625,6 +627,10 @@ def is_task_publishable(
     eff_mode = (mode or get_publication_mode()).lower()
     eff_commercial = bool(commercial if commercial is not None else (eff_mode == "commercial"))
 
+    if student_bank.enabled() and not student_bank.matches(task, channel):
+        return False, "Задача не входит в текущий набор для учеников."
+    if (task.family_id or "").startswith("check:") and channel not in ("assessment", "exam"):
+        return False, "Задача доступна только во время проверки знаний."
     if (task.family_id or "").startswith("skill:") and channel != "free_practice":
         return False, "Упражнение предназначено только для самостоятельной практики."
     if not task.is_active:
@@ -687,18 +693,22 @@ def is_task_publishable(
         return False, "Срок действия прав истёк."
     if channel == "audio" and task.audio_review_status == "rejected":
         return False, "Озвучка этой задачи отклонена."
-    if task.content_version_id is not None:
+    if task.content_version_id is not None and task.content_version_id not in _clean_roots:
         ver = db.get(ContentVersion, task.content_version_id)
+        if student_bank.enabled() and not ver:
+            return False, "Версия упражнения не найдена."
         ok_dev, reason_dev = _is_version_previewable_dev(db, ver)
         if not ok_dev:
             return False, reason_dev
     return True, "ok_dev_preview"
 
 
-def apply_task_publishable_sql_filter(stmt: Any, now: datetime | None = None, mode: str | None = None) -> Any:
+def apply_task_publishable_sql_filter(stmt: Any, now: datetime | None = None, mode: str | None = None, *, channel: str = "free_practice") -> Any:
     """SQL-level governance gate applied BEFORE LIMIT and COUNT."""
     ts = now or utcnow()
     eff_mode = (mode or get_publication_mode()).lower()
+    if student_bank.enabled():
+        stmt = student_bank.restrict(stmt, channel)
     if eff_mode == "commercial":
         return stmt.where(
             Task.is_active.is_(True),
@@ -986,3 +996,19 @@ def build_content_inventory(db: Session) -> dict[str, Any]:
         "topics_with_tasks": len(per_topic),
         "static_demo_sets": ["EXAMQ", "DIAGQ", "MTASKS", "CTASKS", "SAMPLES"],
     }
+
+def available_practice(db, stmt):
+    """Batch version lookups for a single list request. Complex items use full closure."""
+    rows = list(db.scalars(stmt))
+    roots = frozenset()
+    if student_bank.enabled() and rows:
+        ids = {t.content_version_id for t in rows if t.content_version_id}
+        leaves = db.execute(
+            select(ContentVersion.id, ContentVersion.declared_dependencies)
+            .where(ContentVersion.id.in_(ids), ContentVersion.withdrawn.is_(False),
+                   ~select(ContentDependency.id).where(
+                       ContentDependency.version_id == ContentVersion.id).exists())
+        )
+        roots = frozenset(vid for vid, declared in leaves if not declared)
+    return [t for t in rows if is_task_publishable(
+        db, t, channel="free_practice", _clean_roots=roots)[0]]

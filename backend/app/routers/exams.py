@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.config import settings
+from app import student_bank
 from app.content_governance import (
     apply_task_publishable_sql_filter,
     is_family_withdrawn,
@@ -130,6 +131,8 @@ EGE_INF_SCALE_10: dict[int, int] = {
 
 
 def _score_mock_exam(subject: str, exam_type: str, correct_count: int, total: int) -> tuple[int, int | None]:
+    if student_bank.enabled():
+        return round(correct_count * 100 / max(total, 1)), None
     if exam_type == "ege":
         scale = EGE_MATH_SCALE_10 if subject == "math" else EGE_INF_SCALE_10
         key = max(0, min(10, round(correct_count * 10 / max(total, 1))))
@@ -172,10 +175,12 @@ def _assemble_mock_exam_tasks(
                         select(Task).where(
                             Task.topic_id == t.id,
                             Task.difficulty == diff,
-                        )
+                        ), channel="exam"
                     ).order_by(Task.id)
                 )
             )
+            if student_bank.enabled():
+                secrets.SystemRandom().shuffle(rows)
             buckets[t.id] = [
                 r for r in rows
                 if r.id not in chosen_ids and is_task_publishable(db, r, channel="exam")[0]
@@ -206,6 +211,8 @@ def _assemble_mock_exam_tasks(
                     picked_this_round = True
                     break
             if not picked_this_round:
+                if student_bank.enabled() or settings.PUBLICATION_MODE == "commercial":
+                    raise HTTPException(status_code=409, detail="Пока недостаточно заданий для выбранного варианта.")
                 topic = topics[global_cursor % len(topics)]
                 global_cursor = (global_cursor + 1) % len(topics)
                 if is_family_withdrawn(db, topic.id):
@@ -238,7 +245,9 @@ def _build_mock_exam_mascot_summary(
         else " Ошибок нет — отличная форма!"
     )
     pct = round(correct_count / max(total, 1) * 100)
-    if exam_type == "ege":
+    if student_bank.enabled():
+        score_text = f"{pct}% верных в этой тренировке"
+    elif exam_type == "ege":
         score_text = f"тренировочный ориентир {scaled_score}/100 ({pct}% верных)"
     else:
         score_text = f"{pct}% верных · тренировка формата КИМ"
@@ -347,8 +356,8 @@ def submit_mock_exam(
 
     for tid in (exam.task_ids or []):
         task = db.get(Task, tid)
-        if not task:
-            continue
+        if not task or not is_task_publishable(db, task, channel="exam")[0]:
+            raise HTTPException(409, "Набор обновился. Начните новый вариант без штрафа.")
         user_ans = answer_map.get(tid, "")
         ok = bool(evaluate_task_answer(user_ans, task)["ok"]) if user_ans else False
         if ok:

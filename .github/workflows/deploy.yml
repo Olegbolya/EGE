@@ -216,7 +216,7 @@ jobs:
           docker exec "$DB_CONT" psql -U ege -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ege_restore_check;"
           cd /opt/ege && docker compose build && docker compose run --rm -T --user root --entrypoint sh api -c "mkdir -p /app/media && chown -R 10001:10001 /app/media" </dev/null && docker compose run --rm -T api python -m alembic upgrade head </dev/null && docker compose up -d
           ok=0
-          for i in $(seq 1 30); do
+          for i in $(seq 1 120); do
             if curl -sf http://127.0.0.1:8089/api/health >/dev/null; then
               ok=1
               break
@@ -236,6 +236,8 @@ jobs:
           echo "[migration-p33] POST-MIGRATION CHECK:"
           docker compose exec -T api python -m app.content_migration_p33 --dry-run </dev/null | grep -E "legacy_cat_d_active_count|withdrawn_tasks|total_attempts_in_db|planned_withdraw_count"
           docker compose exec -T api python -m app.bank_replay </dev/null
+          curl -fsS http://127.0.0.1:8089/api/practice/catalog | python3 -c 'import json,sys; v=json.load(sys.stdin); print("learner_catalog=",v["catalog"]); assert v["publication_mode"]!="development" or v["catalog"]["student_bank_only"]'
+          curl -fsS 'http://127.0.0.1:8089/api/tasks?limit=20' | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("public practice smoke",len(rows)); assert all("answer" not in t and "solution_md" not in t for t in rows)'
           docker compose exec -T api python -m pytest -q </dev/null
           EOF
 
