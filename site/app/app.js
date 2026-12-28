@@ -912,7 +912,6 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
     board.dataset.cues = JSON.stringify(calLinePcts);
   }
   const lineEls = board.querySelectorAll('.vb-line');
-  const stepMs = Math.min(1100, Math.max(400, totalMs * 0.024));
   lineEls.forEach((lineEl, li) => {
     const toks = lineEl.querySelectorAll('[data-vb-tok]');
     if (!toks.length) return;
@@ -927,7 +926,7 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       ? Number(calLinePcts[li + 1])
       : (li + 1 < (seg.line_cues || []).length ? Number(seg.line_cues[li + 1]) : 98);
     const minMs = (lineStartPct / 100) * totalMs;
-    const maxMs = Math.max(minMs + 400, (nextLinePct / 100) * totalMs);
+    const maxMs = (nextLinePct / 100) * totalMs;
 
     if (plan?.[li]) {
       // If the renderer changed the term count, highlight just the current row.
@@ -946,23 +945,19 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       });
       return;
     }
-    let cursorMs = minMs;
-    let lastPct = lineStartPct;
-    toks.forEach((tk, ti) => {
-      const mPhrase = tk.getAttribute('data-tok-match') || '';
-      const hitMs = mPhrase ? _findNormPhraseMs([mPhrase], chunks, Math.max(minMs - totalMs * 0.0005, ti ? cursorMs : 0), maxMs) : -1;
-      let pct;
-      if (hitMs >= 0) {
-        pct = Math.max(lastPct, Math.min(nextLinePct - 0.3, msToPct(hitMs)));
-        cursorMs = hitMs + 80;
-      } else if (ti === 0) {
-        pct = lineStartPct;
-      } else {
-        pct = Math.max(lastPct, Math.min(nextLinePct - 0.4, lastPct + msToPct(stepMs)));
-      }
-      pct = Math.round(Math.max(0, Math.min(99, pct)) * 10) / 10;
-      lastPct = pct;
-      tk.setAttribute('data-tok-pct', String(pct));
+    // A fixed delay between unmatched symbols races ahead of the narration.
+    // Keep the row in focus unless every symbol has an ordered spoken cue.
+    let cursorMs = Math.max(0, minMs - totalMs * 0.0005);
+    const positions = Array.from(toks, tk => {
+      const phrase = tk.getAttribute('data-tok-match');
+      const hit = phrase ? _findNormPhraseMs([phrase], chunks, cursorMs, maxMs) : -1;
+      if (hit >= 0) cursorMs = hit + 80;
+      return hit;
+    });
+    const aligned = positions.every(ms => ms >= 0 && ms < maxMs);
+    toks.forEach((tk, i) => {
+      tk.toggleAttribute('data-row-only', !aligned);
+      tk.dataset.tokPct = String(aligned ? Math.max(lineStartPct, msToPct(positions[i])) : lineStartPct);
     });
   });
   board.dataset.introUntil = String(plan ? seg._calIntroEndPct : 0);

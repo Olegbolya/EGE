@@ -50,5 +50,15 @@ with sync_playwright() as pw:
         window.spoken.onboundary({charIndex: 16});
     }""")
     assert page.locator(".is-tok-active").all_text_contents() == ["2"]
+    page.evaluate("""() => {
+        document.querySelector('.vb-line').insertAdjacentHTML('beforeend',
+            '<span data-vb-tok data-tok-match="ответ">42</span>');
+        _calibrateBoardAndSubtitlesToTimings(seg, {d:10000,c:[
+            [0,6000,'Число один'], [6000,10000,'число два']]});
+        currentAudio = {duration:10, currentTime:4, paused:true};
+        updateLectureProgressDOM();
+    }""")
+    assert page.locator(".vb-line.is-focus [data-row-only]").count() == 2
+    assert page.locator(".is-tok-active").count() == 0
     browser.close()
     print("Audio clock, reverse seek, repeated and split anchors, browser speech passed")
