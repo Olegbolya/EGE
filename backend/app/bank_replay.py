@@ -1,19 +1,65 @@
 """Read-only inventory. Match content, not ownership. No prompts or personal data in output."""
 import json
+import random
+from functools import lru_cache
 from collections import Counter
 
 from sqlalchemy import select
 
 from app.database import SessionLocal
-from app.generators import generate_task
+from app.generators import generate_task, _dispatch_generate
+from app.generators_subfamilies import SUBFAMILY_GENERATORS, CONTROL_EXTRA_FAMILIES
+from app.topic_seeds import TOPIC_SEED_PREFIXES
 from app.models import Task
 from app.seed import TOPICS_SEED
 from app.skill_bank import VERSION, variants
 
 
+def _signature(item):
+    return (item["statement_md"], str(item["answer"]), item["solution_md"], tuple(item["hints"]))
+
+
+@lru_cache(maxsize=180)
+def _candidates(tid, diff):
+    # Earlier versions did not draw the subfamily selector before dispatch.
+    prefixes = {TOPIC_SEED_PREFIXES[tid]}
+    if tid in ("inf-1", "inf-2"):
+        prefixes.add({"inf-1": 103, "inf-2": 104}[tid])
+    found = set()
+    for prefix in prefixes:
+        for i in range(1, 33):
+            seed = prefix * 1000 + diff * 100 + i
+            found.add(_signature(_dispatch_generate(tid, diff, random.Random(seed))))
+            found.add(_signature(generate_task(tid, diff, seed)))
+    return found
+
+
+def _classify(row):
+    target = row.statement_md, row.answer, row.solution_md, tuple(row.hints or [])
+    if row.seed_value is None:
+        candidates = _candidates(row.topic_id, row.difficulty)
+    else:
+        rng = random.Random(row.seed_value)
+        pair = row.topic_id, row.difficulty
+        sub = SUBFAMILY_GENERATORS.get(pair)
+        raw = sub(rng) if sub and rng.randint(0, 1) else _dispatch_generate(*pair, rng)
+        candidates = {_signature(raw)}
+        if pair in CONTROL_EXTRA_FAMILIES:
+            candidates.add(_signature(CONTROL_EXTRA_FAMILIES[pair](rng)))
+    if target in candidates:
+        return "full_content"
+    if any(t[:2] == target[:2] for t in candidates):
+        return "prompt_and_key"
+    if any(t[0] == target[0] for t in candidates):
+        return "key_conflict"
+    return "unmatched"
+
+
 def replay(db):
     skills = {(t["id"], r["seed_value"]): r for t in TOPICS_SEED for r in variants(t)}
     result, old, counts, origins, rights = Counter(), Counter(), Counter(), Counter(), Counter()
+    comparison = Counter()
+    unresolved = Counter()
     for row in db.scalars(select(Task)):
         if not row.is_active or row.publish_status in {"withdrawn", "blocked"}:
             result["excluded"] += 1
@@ -22,6 +68,14 @@ def replay(db):
         rights[row.rights_status] += 1
         current = row.template_version == VERSION
         bucket = result if current else old
+        if not current and row.origin == "internal_template":
+            try:
+                status = _classify(row)
+            except (KeyError, ValueError, TypeError, RuntimeError, ArithmeticError):
+                status = "not_replayable"
+            comparison[("missing_" if row.seed_value is None else "saved_") + status] += 1
+            if status not in ("full_content", "prompt_and_key"):
+                unresolved[row.topic_id] += 1
         if row.seed_value is None:
             bucket["no_seed"] += 1
             continue
@@ -44,7 +98,8 @@ def replay(db):
             bucket["match"] += 1
             if current:
                 counts[row.topic_id] += 1
-    return dict(excluded=result.pop("excluded", 0), active_origins=dict(origins),
+    return dict(comparison=dict(comparison), unresolved=dict(unresolved),
+                excluded=result.pop("excluded", 0), active_origins=dict(origins),
                 active_rights=dict(rights), legacy=dict(old), skills=dict(result),
                 skills_topics=len(counts), skills_min=min((counts[t["id"]] for t in TOPICS_SEED), default=0))
 
