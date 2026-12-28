@@ -25,14 +25,12 @@ from app.models import (
     NpdReceipt,
     Order,
     OrderRefund,
-    ParentConsentRequest,
     PlatformSetting,
     RightsBasis,
     Task,
     TestSubmission,
     User,
 )
-from app.parent_privacy import is_parent_consent_valid
 
 TEST_DB_PATH = Path("./test_legal_phase33.db")
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -297,87 +295,45 @@ def test_p33_scope_01_forbids_blanket_topic_approval_and_isolates_families(clien
 
 
 # =========================================================================
-# 3. Parent Consent Commercial Delivery, OTP Verification & Enforcement
+# 3. Voluntary Parent Cabinet Without Consent Gates in Commercial Mode
 # =========================================================================
 
-def test_p33_consent_01_commercial_blocks_demo_and_unconfigured_smtp_and_enforces_ops(client: TestClient):
-    s_tok, student = _register_user(client, role="student", age_category="under_14", consent_parent=True)
-    p_tok, parent = _register_user(client, role="parent")
+def test_p33_parent_cabinet_voluntary_without_consent_in_commercial(client: TestClient):
+    s_tok, student = _register_user(client, role="student", age_category="under_14", consent_parent=False)
+    p_tok, _ = _register_user(client, role="parent")
 
-    # 1. Commercial mode rejects demo_test request
-    with patch.object(settings, "PUBLICATION_MODE", "commercial"):
-        r_demo = client.post("/api/parent-consent/request", json={"parent_email": "mom@example.ru", "delivery_mode": "demo_test"}, headers=_auth(s_tok))
-        assert r_demo.status_code == 400
-
-        # 2. Without SMTP configured, commercial email request returns 503 (never fakes verification!)
-        with patch.object(settings, "SMTP_HOST", ""), patch.object(settings, "SMTP_FROM", ""):
-            r_nosmtp = client.post("/api/parent-consent/request", json={"parent_email": "mom@example.ru", "delivery_mode": "email"}, headers=_auth(s_tok))
-            assert r_nosmtp.status_code == 503
-
-        # 3. Operational enforcement BEFORE consent verified: parent link, tutor chat, orders blocked!
-        r_link_block = client.post("/api/parent/link", json={"invite_code": student["invite_code"]}, headers=_auth(p_tok))
-        assert r_link_block.status_code == 403
-        r_tutor_block = client.post("/api/tutor/chat", json={"subject": "math", "message": "Привет!"}, headers=_auth(s_tok))
-        assert r_tutor_block.status_code == 403
-
-        # 4. With SMTP configured & mocked delivery, initiator does NOT receive token or confirm_url!
-        captured: dict[str, str] = {}
-
-        def fake_send(**kwargs):
-            captured.update(kwargs)
-            return True
-
-        with patch.object(settings, "SMTP_HOST", "smtp.example.ru"), patch.object(settings, "SMTP_FROM", "no-reply@example.ru"), patch("app.routers.parent.send_parent_consent_email", side_effect=fake_send):
-            r_sent = client.post("/api/parent-consent/request", json={"parent_email": "mom@example.ru", "delivery_mode": "email"}, headers=_auth(s_tok))
-            assert r_sent.status_code == 200, r_sent.text
-            assert "token" not in r_sent.json()["request"]
-            assert "confirm_url" not in r_sent.json()["request"]
-            assert r_sent.json()["delivery_status"] == "sent"
-
-        # Status endpoint also must NOT leak token in commercial mode
-        st = client.get("/api/parent-consent/status", headers=_auth(s_tok)).json()
-        assert all("token" not in x for x in st["requests"])
-
-        tok = captured["confirm_url"].split("token=")[1]
-        otp = captured["verification_code"]
-
-        # Two client booleans alone (without OTP email verification) MUST fail!
-        r_two_bools = client.post(
-            f"/api/parent-consent/{tok}/confirm",
-            json={"email_confirmed": True, "authority_confirmed": True, "parent_name": "Мама Тест"},
+    with patch.object(settings, "PUBLICATION_MODE", "commercial"), patch.object(settings, "SMTP_HOST", ""), patch.object(settings, "SMTP_FROM", ""):
+        # Parent consent endpoints are completely removed
+        assert client.get("/api/parent-consent/status", headers=_auth(s_tok)).status_code == 404
+        assert (
+            client.post(
+                "/api/parent-consent/request",
+                json={"parent_email": "mom@example.ru", "delivery_mode": "email"},
+                headers=_auth(s_tok),
+            ).status_code
+            == 404
         )
-        assert r_two_bools.status_code == 400
 
-        # Verify email OTP separately
-        r_otp = client.post(f"/api/parent-consent/{tok}/verify-email", json={"verification_code": otp})
-        assert r_otp.status_code == 200, r_otp.text
+        # Student can use tutor chat, self-checkout, and voluntarily link parent without SMTP or consent
+        r_tutor = client.post("/api/tutor/chat", json={"subject": "math", "message": "Привет!"}, headers=_auth(s_tok))
+        assert r_tutor.status_code == 200, r_tutor.text
 
-        # Confirm bound to WRONG student_id -> rejected 400
-        r_wrong_st = client.post(
-            f"/api/parent-consent/{tok}/confirm",
-            json={"email_confirmed": True, "authority_confirmed": True, "parent_name": "Мама Тест", "student_id": student["id"] + 999},
+        r_self_ord = client.post(
+            "/api/orders",
+            json={"tariff_code": "bundle_1m", "payment_method": "sbp"},
+            headers=_auth(s_tok),
         )
-        assert r_wrong_st.status_code == 400
+        assert r_self_ord.status_code == 200, r_self_ord.text
 
-        # Confirm bound to exact student & version -> commercial_valid == True!
-        r_ok = client.post(
-            f"/api/parent-consent/{tok}/confirm",
-            json={
-                "email_confirmed": True,
-                "authority_confirmed": True,
-                "authority_basis": "parent",
-                "parent_name": "Мама Тест",
-                "student_id": student["id"],
-                "consent_version": settings.LEGAL_DOCS_VERSION,
-            },
+        r_link = client.post("/api/parent/link", json={"invite_code": student["invite_code"]}, headers=_auth(p_tok))
+        assert r_link.status_code == 200, r_link.text
+
+        r_parent_ord = client.post(
+            "/api/orders",
+            json={"tariff_code": "bundle_1m", "payment_method": "sbp", "beneficiary_id": student["id"]},
+            headers=_auth(p_tok),
         )
-        assert r_ok.status_code == 200, r_ok.text
-        assert r_ok.json()["commercial_valid"] is True
-
-        # Now operational checks succeed!
-        assert client.post("/api/parent/link", json={"invite_code": student["invite_code"]}, headers=_auth(p_tok)).status_code == 200
-        r_ord = client.post("/api/orders", json={"tariff_code": "bundle_1m", "payment_method": "sbp", "beneficiary_id": student["id"]}, headers=_auth(p_tok))
-        assert r_ord.status_code == 200, r_ord.text
+        assert r_parent_ord.status_code == 200, r_parent_ord.text
 
 
 # =========================================================================
@@ -538,8 +494,8 @@ def test_id_without_email(client, monkeypatch, provider):
     assert user["email"] is None and user["login_provider"] == provider
     assert user["parent_consent_status"] == "not_required" and not user["parent_stats_enabled"]
     headers = _auth(r.json()["token"])
-    assert client.post("/api/orders", headers=headers, json={"tariff_code": "bundle_1m", "payment_method": "sbp"}).status_code == 403
-    assert client.post("/api/parent-consent/request", headers=headers, json={"parent_email":"test@example.ru"}).status_code == 403
+    assert client.post("/api/orders", headers=headers, json={"tariff_code": "bundle_1m", "payment_method": "sbp"}).status_code == 200
+    assert client.post("/api/parent-consent/request", headers=headers, json={"parent_email":"test@example.ru"}).status_code == 404
     assert finish().status_code == 401
     begin()
     assert finish().json()["user"]["id"] == user["id"]

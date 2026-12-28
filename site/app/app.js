@@ -267,11 +267,6 @@ const state = {
   adminInventory: null,
   adminNpdFinance: null,
   routeWhyOpen: {},
-  parentConfirmToken: null,
-  parentConfirmData: null,
-  parentConfirmError: null,
-  parentConfirmBusy: false,
-  parentConsentStatus: null,
   adminFamilies: [],
   adminSelectedFamily: null,
   adminFamilyDetail: null,
@@ -2059,7 +2054,6 @@ function updateMascotDOM() {
 const VALID_TABS = new Set(['today', 'lectures', 'bank', 'mistakes', 'bookmarks', 'exams', 'tutor', 'progress', 'achievements', 'billing', 'profile', 'parent', 'admin']);
 
 function syncHashFromState() {
-  if (state.parentConfirmToken) return;
   if (!state.token || !state.user) return;
   let path = `/${state.tab || 'today'}`;
   if (state.tab === 'lectures' && state.activeTopic?.id) {
@@ -2069,141 +2063,6 @@ function syncHashFromState() {
   if (window.location.hash !== desired) {
     window.history.replaceState(null, '', desired);
   }
-}
-
-function _parseParentConfirmTokenFromHash() {
-  const h = String(window.location.hash || '');
-  if (!h.startsWith('#/parent-confirm')) return null;
-  const qIdx = h.indexOf('?');
-  if (qIdx === -1) return '';
-  try {
-    const sp = new URLSearchParams(h.slice(qIdx + 1));
-    return String(sp.get('token') || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-async function loadParentConfirmToken(token) {
-  state.parentConfirmToken = token;
-  state.parentConfirmData = null;
-  state.parentConfirmError = null;
-  state.parentConfirmBusy = true;
-  render();
-  if (!token) {
-    state.parentConfirmError = 'В ссылке отсутствует токен подтверждения.';
-    state.parentConfirmBusy = false;
-    render();
-    return;
-  }
-  try {
-    const res = await api(`/api/parent-consent/${encodeURIComponent(token)}`, { ignoreAuth: true });
-    state.parentConfirmData = res;
-  } catch (err) {
-    state.parentConfirmError = err.message || 'Не удалось загрузить запрос подтверждения.';
-  } finally {
-    state.parentConfirmBusy = false;
-    render();
-  }
-}
-
-async function loadParentConsentStatus() {
-  if (!state.token) return;
-  try {
-    state.parentConsentStatus = await api('/api/parent-consent/status');
-  } catch {
-    state.parentConsentStatus = null;
-  }
-}
-
-function _consentStatusBadge(st) {
-  const map = {
-    not_required: ['Не требуется', 'chip-teal'],
-    pending: ['Ожидает подтверждения', 'chip-amber'],
-    verified: ['Подтверждено', 'chip-lime'],
-    rejected: ['Отклонено', 'chip-coral'],
-    revoked: ['Отозвано', 'chip-coral'],
-    expired: ['Срок истёк', 'chip-amber']
-  };
-  const [label, cls] = map[st] || [st || 'Не указано', 'chip-blue'];
-  return `<span class="chip ${cls}">${esc(label)}</span>`;
-}
-
-function renderParentConfirmPage() {
-  const tok = state.parentConfirmToken || '';
-  const data = state.parentConfirmData;
-  const req = data?.request;
-  const student = data?.student;
-  const busy = state.parentConfirmBusy;
-  const err = state.parentConfirmError;
-  return `
-  <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg)">
-    <div class="card" style="max-width:620px;width:100%;padding:28px" id="parent-confirm-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap">
-        <div>
-          <span class="chip chip-blue">без Шпор · 152-ФЗ</span>
-          <h1 style="font-family:var(--fd);font-size:1.35rem;margin-top:8px">Подтверждение законного представителя</h1>
-        </div>
-        ${req ? _consentStatusBadge(req.status) : ''}
-      </div>
-      ${busy ? `<p class="muted">Загружаем данные запроса…</p>` : err ? `
-        <div class="notice notice-warn" style="margin-bottom:14px">${esc(err)}</div>
-        <a href="/app/" class="btn btn-soft">Вернуться в кабинет</a>
-      ` : req ? `
-        ${data.demo_warning ? `<div class="notice notice-warn" style="margin-bottom:14px">⚠️ ${esc(data.demo_warning)}</div>` : ''}
-        <div style="background:var(--bg);border-radius:12px;padding:14px;margin-bottom:14px;font-size:.92rem;line-height:1.5">
-          <div><b>Ученик:</b> ${esc(student?.name || 'Ученик')} (возрастная категория: <code>${esc(student?.age_category || 'under_14')}</code>)</div>
-          <div><b>Email родителя:</b> <code>${esc(req.parent_email || '—')}</code></div>
-          <div><b>Версия согласия и документов:</b> <code>${esc(req.consent_version || 'draft-2026-03.1')}</code></div>
-          <div><b>Режим доставки:</b> <code>${esc(req.delivery_mode || 'demo_test')}</code>${req.is_demo_verification ? ' · <b>демо-подтверждение (не для коммерции)</b>' : ''}</div>
-          <div><b>Действует до:</b> ${req.expires_at ? esc(new Date(req.expires_at).toLocaleString('ru-RU')) : '—'}</div>
-        </div>
-        <p class="small muted" style="margin-bottom:14px">${esc(data.consent_summary || '')}</p>
-        ${req.status === 'pending' ? `
-          <form id="parent-confirm-form" data-pc-token="${esc(tok)}" style="display:flex;flex-direction:column;gap:12px">
-            <div class="field-row-2">
-              <div class="field">
-                <label>ФИО / имя родителя (по желанию)</label>
-                <input name="parent_name" type="text" value="${esc(req.parent_name || '')}" placeholder="Например, Анна Ивановна">
-              </div>
-              <div class="field">
-                <label>Основание полномочий</label>
-                <select name="authority_basis" class="select">
-                  <option value="parent">Родитель</option>
-                  <option value="guardian">Опекун / попечитель</option>
-                  <option value="adoptive_parent">Усыновитель</option>
-                </select>
-              </div>
-            </div>
-            <label class="check-line">
-              <input type="checkbox" name="email_confirmed" required>
-              <span>Подтверждаю, что адрес <b>${esc(req.parent_email)}</b> принадлежит мне (подтверждение email).</span>
-            </label>
-            <label class="check-line">
-              <input type="checkbox" name="authority_confirmed" required>
-              <span>Подтверждаю полномочия законного представителя и даю согласие на использование сервиса «без Шпор» несовершеннолетним (согласие на рекламу не требуется).</span>
-            </label>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
-              <button type="submit" class="btn btn-primary">Подтвердить согласие</button>
-              <button type="button" class="btn btn-danger" data-pc-reject="${esc(tok)}">Отклонить</button>
-            </div>
-          </form>
-        ` : req.status === 'verified' ? `
-          <div class="notice notice-ok" style="margin-bottom:14px">
-            ✅ Согласие подтверждено ${req.verified_at ? esc(new Date(req.verified_at).toLocaleString('ru-RU')) : ''}.
-            ${req.is_demo_verification ? '<b>Внимание:</b> это тестовое демо-подтверждение — оно НЕ действительно в коммерческом режиме.' : ''}
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button type="button" class="btn btn-danger" data-pc-revoke-token="${esc(tok)}">Отозвать согласие</button>
-            <a href="/app/" class="btn btn-soft">Перейти в кабинет</a>
-          </div>
-        ` : `
-          <div class="notice notice-warn" style="margin-bottom:14px">Текущий статус запроса: <b>${esc(req.status)}</b>. При необходимости ученик может отправить новый запрос.</div>
-          <a href="/app/" class="btn btn-soft">Вернуться в кабинет</a>
-        `}
-      ` : ''}
-    </div>
-  </div>`;
 }
 
 async function applyHashRoute() {
@@ -2256,11 +2115,6 @@ function loadLandingDiagDraft() {
 async function bootstrap() {
   loadLandingDiagDraft();
   loadBankSeriesFromStorage();
-  const pcTok = _parseParentConfirmTokenFromHash();
-  if (pcTok !== null) {
-    await loadParentConfirmToken(pcTok);
-    return;
-  }
   try {
     state.idOptions = await api('/api/auth/id/options', {ignoreAuth:true});
     const ref = extractRefParam();
@@ -2458,7 +2312,6 @@ async function loadCurrentTabData() {
     } else if (t === 'profile') {
       const me = await api('/api/auth/me').catch(() => null);
       if (me) state.user = me.user || me;
-      if (!state.user?.login_provider) await loadParentConsentStatus();
     } else if (t === 'parent') {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
@@ -5391,7 +5244,6 @@ function renderBillingTab() {
       <div><b>Полная цена:</b> ${fmtMoney(calc.subtotal)} · <b>Бонусы:</b> −${calc.bonusUsed} ₽</div>
       <div><b>Продление:</b> ${calc.plan.oneTime ? 'Без автопродления (разовая покупка).' : 'Автопродление можно выключить в 1 клик в истории заказов.'}</div>
       <div class="xs muted"><b>Условия и возврат:</b> версия тарифа <code>2026-03</code>, условий <code>draft-2026-03.1</code> фиксируются при заказе. Отказ от договора и электронное обращение за возвратом доступны без ограничения по объёму использованных лимитов (ст. 32 ЗоЗПП РФ / ст. 782 ГК РФ).</div>
-      ${state.user?.role === 'student' && state.user?.age_category === 'under_14' ? `<div class="hint-box" style="margin-top:8px"><b>Для учеников до 14 лет:</b> заказчиком и плательщиком выступает родитель / законный представитель через родительский кабинет.</div>` : ''}
       <div class="xs muted">Тестовый режим — реального списания нет, квитанция не является фискальным чеком 54-ФЗ.</div>
     </div>
 
@@ -5508,7 +5360,6 @@ function renderProfileTab() {
           Версия документов: <code>${esc(u.docs_accepted_version || u.offer_version || 'draft-2026-03.1')}</code> ·
           Возраст: ${({under_14:'до 14 лет', age_14_17:'14–17 лет', adult_18_plus:'18 лет и старше'})[u.age_category] || 'не указан'}
         </div>
-        ${u.age_category === 'age_14_17' ? '<p class="small">Для бесплатной подготовки подтверждение родителя не требуется. Платный доступ для несовершеннолетних пока закрыт. Доступ к статистике настраивается отдельно.</p>' : ''}
       </div>
     </section>
 
@@ -6778,10 +6629,6 @@ function openParentPrintReport(child) {
 function render() {
   const root = document.getElementById('app');
   if (!root) return;
-  if (state.parentConfirmToken !== null) {
-    root.innerHTML = renderParentConfirmPage();
-    return;
-  }
   if (!state.token || !state.user) {
     root.innerHTML = renderAuthView();
   } else {
@@ -8577,43 +8424,6 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  const pcRejBtn = target.closest('[data-pc-reject]');
-  if (pcRejBtn) {
-    const tok = pcRejBtn.getAttribute('data-pc-reject');
-    try {
-      await api(`/api/parent-consent/${encodeURIComponent(tok)}/reject`, { method: 'POST', body: { reason: 'Отклонено законным представителем' }, ignoreAuth: true });
-      await loadParentConfirmToken(tok);
-      toast('Запрос согласия отклонён', 'info');
-    } catch (err) {
-      toast(err.message || 'Не удалось отклонить запрос', 'error');
-    }
-    return;
-  }
-  const pcRevTokBtn = target.closest('[data-pc-revoke-token]');
-  if (pcRevTokBtn) {
-    const tok = pcRevTokBtn.getAttribute('data-pc-revoke-token');
-    try {
-      await api(`/api/parent-consent/${encodeURIComponent(tok)}/revoke`, { method: 'POST', body: { reason: 'Отозвано на странице подтверждения' }, ignoreAuth: true });
-      await loadParentConfirmToken(tok);
-      toast('Согласие отозвано', 'info');
-    } catch (err) {
-      toast(err.message || 'Не удалось отозвать согласие', 'error');
-    }
-    return;
-  }
-  if (target.closest('[data-pc-revoke-self]')) {
-    try {
-      await api('/api/parent-consent/revoke', { method: 'POST', body: { reason: 'Отзыв согласия из профиля' } });
-      await loadParentConsentStatus();
-      const me = await api('/api/auth/me').catch(() => null);
-      if (me) state.user = me.user || me;
-      toast('Согласие законного представителя отозвано', 'info');
-      render();
-    } catch (err) {
-      toast(err.message || 'Не удалось отозвать согласие', 'error');
-    }
-    return;
-  }
   const routeWhyBtn = target.closest('[data-route-why-toggle]');
   if (routeWhyBtn) {
     const sid = routeWhyBtn.getAttribute('data-route-why-toggle');
@@ -9419,30 +9229,6 @@ document.addEventListener('submit', async (e) => {
     return;
   }
 
-  if (form.id === 'parent-confirm-form') {
-    e.preventDefault();
-    const tok = form.getAttribute('data-pc-token');
-    const fd = new FormData(form);
-    try {
-      const res = await api(`/api/parent-consent/${encodeURIComponent(tok)}/confirm`, {
-        method: 'POST',
-        body: {
-          parent_name: String(fd.get('parent_name') || '').trim() || null,
-          authority_basis: String(fd.get('authority_basis') || 'parent'),
-          email_confirmed: Boolean(fd.get('email_confirmed')),
-          authority_confirmed: Boolean(fd.get('authority_confirmed'))
-        },
-        ignoreAuth: true
-      });
-      await loadParentConfirmToken(tok);
-      toast(res.warning ? 'Демо-подтверждение сохранено (не для коммерции)' : 'Согласие законного представителя подтверждено', 'success');
-    } catch (err) {
-      toast(err.message || 'Не удалось подтвердить согласие', 'error');
-    }
-    return;
-  }
-
-
   if (form.id === 'npd-external-income-form') {
     e.preventDefault();
     const fd = new FormData(form);
@@ -9886,12 +9672,6 @@ document.addEventListener('change', (e) => {
 
 // URL hash navigation support (BS-16)
 window.addEventListener('hashchange', async () => {
-  const pcTok = _parseParentConfirmTokenFromHash();
-  if (pcTok !== null) {
-    await loadParentConfirmToken(pcTok);
-    return;
-  }
-  state.parentConfirmToken = null;
   if (!state.token) return;
   if (applyHashRoute()) {
     render();

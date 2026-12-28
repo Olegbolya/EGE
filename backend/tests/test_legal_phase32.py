@@ -22,8 +22,7 @@ from app.generators import _dispatch_generate
 from app.generators_subfamilies import CONTROL_EXTRA_FAMILIES, SUBFAMILY_GENERATORS
 from app.helpers import _notify_linked_parents
 from app.main import app
-from app.models import Notification, NpdReceipt, Order, OrderRefund, ParentConsentRequest, Task, User, utcnow
-from app.parent_privacy import is_parent_consent_valid
+from app.models import Notification, NpdReceipt, Order, OrderRefund, Task, User, utcnow
 from app.schemas import TARIFFS
 
 TEST_DB_PATH = Path("./test_legal_phase32.db")
@@ -85,85 +84,31 @@ def _create_order(client: TestClient, token: str, tariff_code: str = "bundle_1m"
 
 
 # =========================================================================
-# 1. Parent / Legal Representative Confirmation State Machine
+# 1. Parent Consent Flow Removed (Voluntary Parent Cabinet Preserved)
 # =========================================================================
 
-def test_p32_consent_01_register_never_auto_confirms(client: TestClient):
+def test_p32_consent_removed_and_always_not_required(client: TestClient):
     tok, user = _register_user(client, age_category="under_14", consent_parent=True)
     assert user["parent_confirmed_at"] is None
-    assert user["parent_consent_status"] == "pending"
-    # Updating consent_parent via PATCH /api/profile also must NOT auto-verify
+    assert user["parent_consent_status"] == "not_required"
+    assert user["consent_parent"] is False
+
+    # Updating consent_parent via PATCH /api/profile is ignored
     r = client.patch("/api/profile", json={"consent_parent": True}, headers=_auth(tok))
     assert r.status_code == 200, r.text
     assert r.json()["user"]["parent_confirmed_at"] is None
-    assert r.json()["user"]["parent_consent_status"] == "pending"
+    assert r.json()["user"]["parent_consent_status"] == "not_required"
 
-
-def test_p32_consent_02_adult_not_required(client: TestClient):
-    _, user = _register_user(client, age_category="adult_18_plus")
-    assert user["parent_consent_status"] == "not_required"
-    assert user["parent_confirmed_at"] is None
-
-
-def test_p32_consent_03_confirm_requires_both_flags_and_blocks_demo_in_commercial(client: TestClient):
-    tok, user = _register_user(client, age_category="under_14", consent_parent=True)
-    req_res = client.post(
-        "/api/parent-consent/request",
-        json={"parent_email": "parent-verify@example.ru", "delivery_mode": "demo_test"},
-        headers=_auth(tok),
+    # Removed parent-consent endpoints return 404
+    assert client.get("/api/parent-consent/status", headers=_auth(tok)).status_code == 404
+    assert (
+        client.post(
+            "/api/parent-consent/request",
+            json={"parent_email": "parent@example.ru", "delivery_mode": "demo_test"},
+            headers=_auth(tok),
+        ).status_code
+        == 404
     )
-    assert req_res.status_code == 200, req_res.text
-    pc_tok = req_res.json()["request"]["token"]
-    assert req_res.json()["request"]["status"] == "pending"
-
-    # Public page data works without auth
-    pub = client.get(f"/api/parent-consent/{pc_tok}")
-    assert pub.status_code == 200, pub.text
-    assert pub.json()["demo_warning"] is not None
-
-    # Missing email_confirmed or authority_confirmed must fail
-    bad1 = client.post(f"/api/parent-consent/{pc_tok}/confirm", json={"email_confirmed": False, "authority_confirmed": True})
-    bad2 = client.post(f"/api/parent-consent/{pc_tok}/confirm", json={"email_confirmed": True, "authority_confirmed": False})
-    assert bad1.status_code == 400 and bad2.status_code == 400
-
-    # Confirming both succeeds in demo_test mode, but commercial_valid MUST be False!
-    ok = client.post(
-        f"/api/parent-consent/{pc_tok}/confirm",
-        json={"email_confirmed": True, "authority_confirmed": True, "authority_basis": "parent", "parent_name": "Родитель Тест"},
-    )
-    assert ok.status_code == 200, ok.text
-    assert ok.json()["parent_consent_status"] == "verified"
-    assert ok.json()["commercial_valid"] is False
-
-    with SessionLocal() as db:
-        u_db = db.get(User, user["id"])
-        assert is_parent_consent_valid(db, u_db, commercial_mode=False) is True
-        assert is_parent_consent_valid(db, u_db, commercial_mode=True) is False
-
-    # Revoke clears parent_confirmed_at and sets revoked
-    rev = client.post("/api/parent-consent/revoke", json={"reason": "Тестовый отзыв"}, headers=_auth(tok))
-    assert rev.status_code == 200, rev.text
-    assert rev.json()["parent_consent_status"] == "revoked"
-    assert rev.json()["parent_confirmed_at"] is None
-
-
-def test_p32_consent_04_reject_and_expire_transitions(client: TestClient):
-    tok, _ = _register_user(client, age_category="age_14_17", consent_parent=False)
-    r1 = client.post("/api/parent-consent/request", json={"parent_email": "p-rej@example.ru", "delivery_mode": "demo_test"}, headers=_auth(tok))
-    t1 = r1.json()["request"]["token"]
-    rej = client.post(f"/api/parent-consent/{t1}/reject", json={"reason": "Отказ"})
-    assert rej.status_code == 200 and rej.json()["parent_consent_status"] == "rejected"
-
-    r2 = client.post("/api/parent-consent/request", json={"parent_email": "p-exp@example.ru", "delivery_mode": "demo_test"}, headers=_auth(tok))
-    t2 = r2.json()["request"]["token"]
-    with SessionLocal() as db:
-        row = db.query(ParentConsentRequest).filter(ParentConsentRequest.token == t2).first()
-        row.expires_at = utcnow() - timedelta(hours=2)
-        db.commit()
-    st = client.get(f"/api/parent-consent/{t2}")
-    assert st.status_code == 200 and st.json()["request"]["status"] == "expired"
-    conf = client.post(f"/api/parent-consent/{t2}/confirm", json={"email_confirmed": True, "authority_confirmed": True})
-    assert conf.status_code == 410
 
 
 # =========================================================================

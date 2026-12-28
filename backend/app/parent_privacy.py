@@ -10,7 +10,6 @@ from app.models import (
     Attempt,
     LectureCompletion,
     MockExam,
-    ParentConsentRequest,
     ParentLink,
     TestSubmission,
     Topic,
@@ -18,75 +17,10 @@ from app.models import (
     utcnow,
 )
 
-PARENT_CONSENT_STATES: tuple[str, ...] = (
-    "not_required",
-    "pending",
-    "verified",
-    "rejected",
-    "revoked",
-    "expired",
-)
-
 
 def can_notify_parent_stats(child: User) -> bool:
     """Single guard determining whether progress/stat notifications may be sent to linked parents."""
     return bool(getattr(child, "parent_stats_enabled", True))
-
-
-def is_parent_consent_valid(
-    db: Session,
-    user: User,
-    *,
-    commercial_mode: bool | None = None,
-) -> bool:
-    """Return True iff legal-representative consent is not required or properly verified.
-
-    Demo/test delivery confirmations (``is_demo_verification=True``) are NEVER treated
-    as valid when ``commercial_mode=True`` (or ``PUBLICATION_MODE == "commercial"``).
-    """
-    from app.config import settings
-
-    is_comm = (
-        bool(commercial_mode)
-        if commercial_mode is not None
-        else (getattr(settings, "PUBLICATION_MODE", "development") == "commercial")
-    )
-    status = getattr(user, "parent_consent_status", "not_required") or "not_required"
-    if status == "not_required":
-        # This checks representative approval, not eligibility for free use.
-        return getattr(user, "age_category", None) == "adult_18_plus"
-    if status != "verified" or getattr(user, "parent_confirmed_at", None) is None:
-        return False
-
-    latest_verified = db.scalar(
-        select(ParentConsentRequest)
-        .where(
-            ParentConsentRequest.student_id == user.id,
-            ParentConsentRequest.status == "verified",
-        )
-        .order_by(desc(ParentConsentRequest.verified_at), desc(ParentConsentRequest.id))
-        .limit(1)
-    )
-    if latest_verified is None:
-        # Legacy verified flag without traceable confirmation record cannot pass commercial mode
-        return not is_comm
-    if is_comm:
-        if bool(latest_verified.is_demo_verification):
-            return False
-        if (getattr(latest_verified, "delivery_status", "demo_link") or "demo_link") != "sent":
-            return False
-        if getattr(latest_verified, "email_verified_at", None) is None:
-            return False
-        if getattr(latest_verified, "parent_action_at", None) is None:
-            return False
-        if getattr(latest_verified, "authority_checked_at", None) is None:
-            return False
-        if latest_verified.student_id != user.id:
-            return False
-        user_ver = getattr(user, "parent_consent_version", None)
-        if user_ver and latest_verified.consent_version != user_ver:
-            return False
-    return True
 
 
 def build_parent_child_view(
@@ -117,8 +51,6 @@ def build_parent_child_view(
         "target_score": child.target_score,
         "access_basis": "По коду-приглашению ученика",
         "linked_at": link.created_at.isoformat() if link.created_at else None,
-        "parent_consent_status": getattr(child, "parent_consent_status", "not_required") or "not_required",
-        "parent_consent_version": getattr(child, "parent_consent_version", None),
         "stats_enabled": stats_enabled,
         "stats_hidden_notice": hidden_notice,
     }

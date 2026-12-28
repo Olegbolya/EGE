@@ -285,26 +285,6 @@ def create_order(
         if not link and user.role != "admin":
             raise HTTPException(status_code=403, detail="Можно оплатить только свой аккаунт или привязанного ребёнка.")
         beneficiary_id = payload.beneficiary_id
-    elif user.role == "student" and getattr(user, "age_category", "adult_18_plus") == "under_14":
-        raise HTTPException(
-            status_code=403,
-            detail="Для учеников младше 14 лет заказчиком и плательщиком должен выступать родитель / законный представитель через родительский кабинет.",
-        )
-
-    if settings.PUBLICATION_MODE == "commercial":
-        from app.parent_privacy import is_parent_consent_valid
-
-        beneficiary_obj = db.get(User, beneficiary_id)
-        if (
-            beneficiary_obj
-            and beneficiary_obj.role == "student"
-            and getattr(beneficiary_obj, "age_category", "adult_18_plus") in ("under_14", "age_14_17")
-            and not is_parent_consent_valid(db, beneficiary_obj, commercial_mode=True)
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="В коммерческом режиме для оформления платного доступа несовершеннолетнему требуется подтверждённое согласие законного представителя.",
-            )
 
     base_price = tariff["price_rub"]
     discount_rub = 0

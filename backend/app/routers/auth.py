@@ -140,11 +140,6 @@ def create_user(payload: RegisterIn, db: Session, *, social=False):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Для регистрации необходимо принять условия оферты / пользовательского соглашения.",
         )
-    if payload.role == "student" and payload.age_category == "under_14" and not payload.consent_parent:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Для учеников младше 14 лет обязательно согласие родителя / законного представителя; оплату оформляет родитель.",
-        )
     email_norm = payload.email.strip().lower()
     if not social:
         check_rate_limit(f"auth_reg:{email_norm}", 10, 60)
@@ -162,7 +157,6 @@ def create_user(payload: RegisterIn, db: Session, *, social=False):
             referred_by_id = referrer.id
 
     now = utcnow()
-    needs_representative = payload.role == "student" and payload.age_category == "under_14"
     user = User(
         name=payload.name.strip(),
         email=email_norm,
@@ -174,7 +168,7 @@ def create_user(payload: RegisterIn, db: Session, *, social=False):
         target_score=payload.target_score,
         exam_date=date.today() + timedelta(days=150) if payload.role == "student" else None,
         consent_pdn=True,
-        consent_parent=needs_representative and bool(payload.consent_parent),
+        consent_parent=False,
         age_category=payload.age_category,
         offer_accepted=True if payload.offer_accepted is None else bool(payload.offer_accepted),
         offer_version=payload.offer_version or settings.LEGAL_DOCS_VERSION,
@@ -183,8 +177,8 @@ def create_user(payload: RegisterIn, db: Session, *, social=False):
         consent_recorded_at=now,
         email_verified=False,
         parent_confirmed_at=None,
-        parent_consent_status="pending" if needs_representative else "not_required",
-        parent_consent_version=(payload.offer_version or settings.LEGAL_DOCS_VERSION) if needs_representative else None,
+        parent_consent_status="not_required",
+        parent_consent_version=None,
         parent_stats_enabled=not (commercial or social),
         referral_code=_unique_code(db, User.referral_code, "BS"),
         referred_by_id=referred_by_id,
@@ -286,12 +280,6 @@ def update_profile(
                     detail="Без шпор! Нельзя перенести дату экзамена на ближайшие 3 дня ради досрочного открытия памятки.",
                 )
         user.exam_date = new_date
-    if payload.consent_parent is not None and user.age_category == "under_14":
-        # User's declaration alone NEVER verifies legal-representative consent.
-        user.consent_parent = bool(payload.consent_parent)
-        if payload.consent_parent and getattr(user, "parent_consent_status", "not_required") == "not_required":
-            user.parent_consent_status = "pending"
-            user.parent_consent_version = settings.LEGAL_DOCS_VERSION
     if payload.parent_stats_enabled is not None:
         user.parent_stats_enabled = bool(payload.parent_stats_enabled)
     db.commit()

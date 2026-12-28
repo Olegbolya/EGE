@@ -356,23 +356,7 @@ def test_registration_age_categories_and_under14_parent_payer(client: TestClient
     )
     assert r_no_offer.status_code == 400
 
-    # 2. under_14 without consent_parent rejected
-    r_u14_bad = client.post(
-        "/api/auth/register",
-        json={
-            "name": "Ученик 12",
-            "email": f"u14bad-{suf}@example.ru",
-            "password": "Password123!",
-            "role": "student",
-            "age_category": "under_14",
-            "consent_pdn": True,
-            "consent_parent": False,
-            "offer_accepted": True,
-        },
-    )
-    assert r_u14_bad.status_code == 400
-
-    # 3. under_14 with consent_parent succeeds & marketing consent stays separate (False)
+    # 2. Student registers without parent consent; marketing consent stays separate (False)
     r_u14 = client.post(
         "/api/auth/register",
         json={
@@ -382,24 +366,24 @@ def test_registration_age_categories_and_under14_parent_payer(client: TestClient
             "role": "student",
             "age_category": "under_14",
             "consent_pdn": True,
-            "consent_parent": True,
+            "consent_parent": False,
             "offer_accepted": True,
             "consent_marketing": False,
         },
     )
     assert r_u14.status_code == 200, r_u14.text
     u14_data = r_u14.json()
-    assert u14_data["user"]["age_category"] == "under_14"
     assert u14_data["user"]["offer_accepted"] is True
     assert u14_data["user"]["consent_marketing"] is False
+    assert u14_data["user"]["parent_consent_status"] == "not_required"
 
-    # 4. under_14 student cannot self-checkout (403 — parent must buy)
-    r_order_blocked = client.post(
+    # 3. Student can create an order without parent consent
+    r_order = client.post(
         "/api/orders",
         json={"tariff_code": "math_1m", "payment_method": "sbp"},
         headers=_auth(u14_data["token"]),
     )
-    assert r_order_blocked.status_code == 403
+    assert r_order.status_code == 200, r_order.text
 
 
 def test_frozen_tariff_snapshot_and_no_20pct_refund_cap(client: TestClient):

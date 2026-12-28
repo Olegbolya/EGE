@@ -158,14 +158,6 @@ def tutor_chat(
     db: Session = Depends(get_db),
 ):
     check_rate_limit(f"tutor_chat:{user.id}", 30, 60)
-    if settings.PUBLICATION_MODE == "commercial" and user.role == "student" and getattr(user, "age_category", "adult_18_plus") == "under_14":
-        from app.parent_privacy import is_parent_consent_valid
-
-        if not is_parent_consent_valid(db, user, commercial_mode=True):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Для использования ИИ-помощника ребёнком младше 14 лет в коммерческом режиме требуется подтверждённое согласие законного представителя.",
-            )
     sub = _get_active_subscription(db, user.id)
     quota = _get_quota(db, user)
     lite_mode = quota["messages_used"] >= quota["messages_limit"]
@@ -254,14 +246,6 @@ def tutor_check_part2(
     db: Session = Depends(get_db),
 ):
     check_rate_limit(f"part2:{user.id}", 15, 60)
-    if settings.PUBLICATION_MODE == "commercial" and user.role == "student" and getattr(user, "age_category", "adult_18_plus") == "under_14":
-        from app.parent_privacy import is_parent_consent_valid
-
-        if not is_parent_consent_valid(db, user, commercial_mode=True):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Для проверки решений ребёнком младше 14 лет в коммерческом режиме требуется подтверждённое согласие законного представителя.",
-            )
     sub = _get_active_subscription(db, user.id)
     free_demo = False
     if sub:
