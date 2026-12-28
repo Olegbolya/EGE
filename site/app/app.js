@@ -2904,7 +2904,7 @@ function renderAuthView() {
           </div>
         </div>
 
-        <details class="demo-box" ${state.idOptions?.demo ? "" : "hidden"} style="margin-top:12px">
+        <details class="demo-box" open ${state.idOptions?.demo ? "" : "hidden"} style="margin-top:12px">
           <summary class="demo-box-head" style="cursor:pointer;list-style:none">
             <b>⚡ Демо-режим (тестовые данные)</b>
             <span class="chip chip-lime">в 1 клик</span>
@@ -2912,7 +2912,7 @@ function renderAuthView() {
           <p class="xs" style="color:#A3ACD6;margin:8px 0">Синтетические профили для ознакомления. Реальные данные и права методиста в демо не открываются.</p>
           <div class="demo-box-btns">
             <button type="button" class="demo-btn" data-demo-role="student">
-              <span>🎓 Демо: ученик</span>
+              <span>🎓 Демо: ученик · Артём Соколов</span>
               <span>лекции, тесты, ИИ →</span>
             </button>
             <button type="button" class="demo-btn" data-demo-role="parent">
@@ -3006,7 +3006,7 @@ function renderAuthView() {
         </form>
         <a class="btn btn-ghost btn-block" href="/app/">Сменить аккаунт</a>
         ` : `
-          <button type="button" class="btn btn-primary btn-lg btn-block" data-guest-player>Войти в демо ученика</button>
+          <button type="button" class="btn ${state.idOptions?.demo ? 'btn-soft' : 'btn-primary'} btn-lg btn-block" data-guest-player>${state.idOptions?.demo ? 'Гостевой плеер (без аккаунта)' : 'Войти в демо ученика'}</button>
           <p class="xs muted" style="margin:8px 0">Плеер лекций без регистрации. Прогресс не сохраняется.</p>
           <p class="small muted" style="margin:14px 0">${state.idOptions?.providers?.length
             ? 'Выберите способ входа. Для нового профиля укажите возраст и имя после входа. Самостоятельная регистрация с 14 лет.'

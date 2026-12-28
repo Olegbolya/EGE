@@ -62,6 +62,8 @@ jobs:
       LLM_FALLBACK_MODEL: ${{ vars.LLM_FALLBACK_MODEL }}
       YANDEX_FOLDER_ID: ${{ vars.YANDEX_FOLDER_ID }}
       YANDEX_TTS_API_KEY: ${{ secrets.YANDEX_TTS_API_KEY || secrets.LLM_API_KEY_AI_STUDIO_YANDEX }}
+      PUBLICATION_MODE: ${{ vars.PUBLICATION_MODE || 'development' }}
+      ENABLE_DEMO_LOGIN: ${{ vars.ENABLE_DEMO_LOGIN || 'true' }}
     steps:
       - name: Check deploy SSH key
         id: check
@@ -167,6 +169,8 @@ jobs:
               "LLM_FALLBACK_MODEL": fb_model,
               "YANDEX_TTS_API_KEY": os.environ.get("YANDEX_TTS_API_KEY", "").strip(),
               "YANDEX_FOLDER_ID": folder_id,
+              "PUBLICATION_MODE": os.environ.get("PUBLICATION_MODE", "development").strip() or "development",
+              "ENABLE_DEMO_LOGIN": os.environ.get("ENABLE_DEMO_LOGIN", "true").strip() or "true",
           }))
           PY
 
