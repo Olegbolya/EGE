@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.config import settings
-from app import student_bank
 from app.quick_lessons import preview as quick_preview
 from app.generators_kim44 import geometry_review
 from app.content_governance import (
@@ -494,7 +493,7 @@ def practice_catalog(db: Session = Depends(get_db)):
     return {
         "publication_mode": settings.PUBLICATION_MODE,
         "catalog": {
-            "student_bank_only": student_bank.enabled(),
+            "student_bank_only": True,
             "topics_total": len(topics),
             "active_tasks_total": sum(by_track.values()),
             "by_track": by_track,
@@ -535,7 +534,7 @@ def list_tasks(
         t for t in all_candidates
         if (t.topic_id in topic_cache and _has_topic_tariff_access(db, user, topic_cache[t.topic_id]))
     ]
-    if student_bank.enabled() and not topic_id:
+    if not topic_id:
         eligible.sort(key=lambda t: (t.seed_value, t.id))
     response.headers["X-Total-Count"] = str(len(eligible))
     page = eligible[offset:offset+limit]
@@ -664,20 +663,7 @@ def submit_attempt(
     db.commit()
     db.refresh(user)
 
-    if student_bank.enabled():
-        comment = "Верно. Сравни свой ход решения с разбором." if is_correct else "Попробуй ещё раз или открой разбор."
-    elif task.subject == "math":
-        comment = (
-            "Мяу, чистое попадание! Знаки на месте, ОДЗ в порядке — так держать!"
-            if is_correct
-            else "Почти! Перепроверь знаки и посмотри разбор ниже — в следующий раз заберёшь этот балл."
-        )
-    else:
-        comment = (
-            "Блестяще! Алгоритм крепче плотины — ответ полностью сошёлся."
-            if is_correct
-            else "Спокойно! Проверь границы range() и остатки в разборе — и погнали дальше."
-        )
+    comment = "Верно. Сравни свой ход решения с разбором." if is_correct else "Попробуй ещё раз или открой разбор."
 
     return {
         "correct": is_correct,
@@ -842,7 +828,7 @@ def submit_topic_test(
             raise HTTPException(status_code=404, detail="Сессия контрольной не найдена.")
         # G07: Idempotent replay — return saved result with zero duplicate events/bonuses
         if session.state in ("finished", "withdrawn_mid_test") and isinstance(session.result_payload, dict):
-            if student_bank.enabled() and any(
+            if any(
                 not is_task_publishable(db, db.get(Task, tid), channel="assessment")[0]
                 for tid in (session.issued_task_ids or [])
             ):
@@ -874,6 +860,7 @@ def submit_topic_test(
                 if tid in snap_by_id
                 else (session.issued_version_ids[idx] if idx < len(session.issued_version_ids or []) else None)
             )
+            cv = None
             ver_withdrawn = False
             if issued_vid is not None:
                 from app.models import ContentVersion
@@ -881,8 +868,17 @@ def submit_topic_test(
                 cv = db.get(ContentVersion, issued_vid)
                 if cv and cv.withdrawn:
                     ver_withdrawn = True
+            # A revised key must not invalidate an otherwise valid issued version.
+            issued_task = task
+            snap = snap_by_id.get(tid)
+            if (task and snap and cv and not ver_withdrawn and issued_vid != task.content_version_id
+                    and snap.get("answer") is not None and snap.get("answer_type")):
+                issued_task = Task(**{col.key: getattr(task, col.key) for col in Task.__table__.columns})
+                issued_task.answer = snap["answer"]
+                issued_task.answer_type = snap["answer_type"]
+                issued_task.content_version_id = issued_vid
             if task is None or task.publish_status == "withdrawn" or ver_withdrawn or (
-                student_bank.enabled() and not is_task_publishable(db, task, channel="assessment")[0]
+                not is_task_publishable(db, issued_task, channel="assessment")[0]
             ):
                 withdrawn_task_ids.append(tid)
 

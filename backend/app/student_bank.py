@@ -1,13 +1,5 @@
 """Student server policy. Technical checks never substitute for a licence."""
 from functools import lru_cache
-import os
-
-from app.config import settings
-
-
-def enabled():
-    return (os.getenv("STUDENT_BANK_ONLY") == "1"
-            and settings.PUBLICATION_MODE.strip().lower() == "development")
 
 
 def restrict(stmt, channel):

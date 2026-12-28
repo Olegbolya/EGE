@@ -16,12 +16,9 @@ from app.content_governance import (
     compute_norm_hash,
     compute_structural_family_id,
     infer_answer_type,
-    is_family_withdrawn,
     is_task_publishable,
     origin_display_label,
-    register_task_governance,
 )
-from app.generators import generate_batch_for_topic
 from app.models import (
     Achievement,
     Attempt,
@@ -705,22 +702,12 @@ def _ensure_test_tasks(
     exclude_ids: set[int] | None = None,
     exclude_norm_hashes: set[str] | None = None,
     exclude_family_ids: set[str] | None = None,
-    allow_generate: bool = True,
 ) -> list[Task]:
     needed = {1: 4, 2: 3, 3: 2}
     excl = set(exclude_ids or ())
     excl_hashes = set(exclude_norm_hashes or ())
     excl_fams = set(exclude_family_ids or ())
     chosen: list[Task] = []
-    existing_norm_hashes = {
-        (nh or compute_norm_hash(st))
-        for st, nh in db.execute(select(Task.statement_md, Task.norm_hash).where(Task.topic_id == topic_id)).all()
-        if st
-    }
-    topic_withdrawn = is_family_withdrawn(db, topic_id)
-    from app.content_governance import is_commercial_mode
-    can_gen = bool(allow_generate and not topic_withdrawn and not student_bank.enabled() and not is_commercial_mode())
-
     for diff in (1, 2, 3):
         stmt = apply_task_publishable_sql_filter(
             select(Task).where(
@@ -731,8 +718,7 @@ def _ensure_test_tasks(
         if excl:
             stmt = stmt.where(~Task.id.in_(excl))
         raw_candidates = list(db.scalars(stmt.order_by(Task.id).limit(needed[diff] * 8)))
-        if student_bank.enabled():
-            secrets.SystemRandom().shuffle(raw_candidates)
+        secrets.SystemRandom().shuffle(raw_candidates)
         existing: list[Task] = []
         for cand in raw_candidates:
             c_nh = cand.norm_hash or compute_norm_hash(cand.statement_md)
@@ -748,35 +734,6 @@ def _ensure_test_tasks(
             if len(existing) >= needed[diff]:
                 break
 
-        if len(existing) < needed[diff] and can_gen:
-            missing = needed[diff] - len(existing)
-            batch = generate_batch_for_topic(
-                topic_id,
-                counts={diff: missing + 24},
-                seed_prefix=1700 + len(existing_norm_hashes) + diff * 37,
-                exclude_family_ids=excl_fams,
-            )
-            created_any = False
-            for item in batch:
-                if len(existing) >= needed[diff]:
-                    break
-                st_txt = (item.get("statement_md") or "").strip()
-                nh = compute_norm_hash(st_txt)
-                if nh in existing_norm_hashes or nh in excl_hashes:
-                    continue
-                fid = compute_structural_family_id(topic_id, st_txt)
-                if fid in excl_fams:
-                    continue
-                item["family_id"] = fid
-                new_t = Task(**item)
-                db.add(new_t)
-                db.flush()
-                register_task_governance(db, new_t)
-                existing_norm_hashes.add(nh)
-                existing.append(new_t)
-                created_any = True
-            if created_any:
-                db.commit()
         chosen.extend(existing[: needed[diff]])
     return chosen
 

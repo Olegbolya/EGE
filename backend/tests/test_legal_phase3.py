@@ -125,6 +125,16 @@ def test_no_bulk_auto_approval_and_commercial_ready_false(client: TestClient):
 def test_family_batch_review_and_five_check_gate(client: TestClient):
     admin_tok = _login_demo(client, "admin")
 
+    # Simulate an existing installation with archived generator submissions.
+    from app.generators import generate_task
+    from app.content_governance import register_task_governance
+    with SessionLocal() as db:
+        legacy = Task(**generate_task("math-1", 1, seed=123))
+        db.add(legacy)
+        db.flush()
+        register_task_governance(db, legacy)
+        db.commit()
+
     # 1. List all 52 generator families
     r_list = client.get("/api/admin/families", headers=_auth(admin_tok))
     assert r_list.status_code == 200, r_list.text
@@ -186,7 +196,7 @@ def test_family_batch_review_and_five_check_gate(client: TestClient):
         m1_tasks = db.query(Task).filter(Task.topic_id == "math-1").all()
         originals = [t for t in m1_tasks if t.origin == "internal_template"]
         drafts = [t for t in m1_tasks if t.origin == "ai_draft"]
-        assert originals and len(drafts) == 12
+        assert originals and len(drafts) == 12 + 18
         assert len(originals) + len(drafts) == len(m1_tasks)
         assert all(t.rights_status == "approved" for t in originals)
         assert all(t.rights_status == "unknown" and not t.commercial_publish_allowed for t in drafts)

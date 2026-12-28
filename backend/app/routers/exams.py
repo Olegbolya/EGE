@@ -11,16 +11,11 @@ from sqlalchemy import desc, func, select, text
 from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
-from app.config import settings
-from app import student_bank
 from app.content_governance import (
     apply_task_publishable_sql_filter,
-    is_family_withdrawn,
     is_task_publishable,
-    register_task_governance,
 )
 from app.database import get_db
-from app.generators import generate_batch_for_topic, generate_task
 from app.helpers import (
     _add_bonus,
     _answers_match,
@@ -122,24 +117,9 @@ from app.tts_service import synthesize_speech
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-EGE_MATH_SCALE_10: dict[int, int] = {
-    0: 0, 1: 11, 2: 22, 3: 33, 4: 45, 5: 58, 6: 68, 7: 76, 8: 84, 9: 92, 10: 100,
-}
-EGE_INF_SCALE_10: dict[int, int] = {
-    0: 0, 1: 10, 2: 20, 3: 30, 4: 42, 5: 55, 6: 66, 7: 75, 8: 84, 9: 92, 10: 100,
-}
-
 
 def _score_mock_exam(subject: str, exam_type: str, correct_count: int, total: int) -> tuple[int, int | None]:
-    if student_bank.enabled():
-        return round(correct_count * 100 / max(total, 1)), None
-    if exam_type == "ege":
-        scale = EGE_MATH_SCALE_10 if subject == "math" else EGE_INF_SCALE_10
-        key = max(0, min(10, round(correct_count * 10 / max(total, 1))))
-        return scale[key], None
-    # R04: For short OGE training sessions, do NOT fabricate an official exam grade (2-5) from raw counts.
-    pct = round(correct_count / max(total, 1) * 100)
-    return pct, None
+    return round(correct_count * 100 / max(total, 1)), None
 
 
 def _assemble_mock_exam_tasks(
@@ -179,8 +159,7 @@ def _assemble_mock_exam_tasks(
                     ).order_by(Task.id)
                 )
             )
-            if student_bank.enabled():
-                secrets.SystemRandom().shuffle(rows)
+            secrets.SystemRandom().shuffle(rows)
             buckets[t.id] = [
                 r for r in rows
                 if r.id not in chosen_ids and is_task_publishable(db, r, channel="exam")[0]
@@ -211,21 +190,7 @@ def _assemble_mock_exam_tasks(
                     picked_this_round = True
                     break
             if not picked_this_round:
-                if student_bank.enabled() or settings.PUBLICATION_MODE == "commercial":
-                    raise HTTPException(status_code=409, detail="Пока недостаточно заданий для выбранного варианта.")
-                topic = topics[global_cursor % len(topics)]
-                global_cursor = (global_cursor + 1) % len(topics)
-                if is_family_withdrawn(db, topic.id):
-                    continue
-                new_data = generate_task(topic.id, diff)
-                new_task = Task(**new_data)
-                db.add(new_task)
-                db.flush()
-                register_task_governance(db, new_task)
-                chosen.append(new_task)
-                chosen_ids.add(new_task.id)
-                topic_pick_counts[topic.id] += 1
-                picked_for_diff += 1
+                raise HTTPException(status_code=409, detail="Пока недостаточно заданий для выбранного варианта.")
 
     return chosen, topic_map
 
@@ -245,12 +210,7 @@ def _build_mock_exam_mascot_summary(
         else " Ошибок нет — отличная форма!"
     )
     pct = round(correct_count / max(total, 1) * 100)
-    if student_bank.enabled():
-        score_text = f"{pct}% верных в этой тренировке"
-    elif exam_type == "ege":
-        score_text = f"тренировочный ориентир {scaled_score}/100 ({pct}% верных)"
-    else:
-        score_text = f"{pct}% верных · тренировка формата КИМ"
+    score_text = f"{pct}% верных в этой тренировке"
     if subject == "math":
         return f"Мяу, тренировка сдана: {correct_count} из {total} — {score_text}.{weak_note}"
     return f"Бобёр Байт проверил тренировку: {correct_count} из {total} — {score_text}.{weak_note}"
@@ -319,6 +279,15 @@ def submit_mock_exam(
     topic_map = {t.id: t for t in db.scalars(select(Topic))}
 
     if exam.status == "finished":
+        # Preserve the score even when the archived questions can no longer be shown.
+        visible_items = []
+        for item in exam.details or []:
+            tid = item.get("task_id")
+            task = db.get(Task, tid) if tid else None
+            if (task and is_task_publishable(db, task, channel="exam")[0]
+                    and item.get("statement_md") == task.statement_md
+                    and item.get("solution_md") == task.solution_md):
+                visible_items.append(item)
         weak_topics = [
             {"topic_id": tid, "title": topic_map[tid].title if tid in topic_map else tid}
             for tid in (exam.weak_topic_ids or [])
@@ -344,7 +313,7 @@ def submit_mock_exam(
                 exam.subject, exam.exam_type, exam.correct_count, exam.total,
                 exam.scaled_score, exam.grade_oge, weak_topics,
             ),
-            "items": exam.details or [],
+            "items": visible_items,
         }
 
     answer_map = {a.task_id: (a.answer or "").strip() for a in payload.answers}

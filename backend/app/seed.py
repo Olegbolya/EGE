@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.content_governance import is_family_withdrawn, register_task_governance
-from app.generators import generate_batch_for_topic
+from app import skill_bank, check_bank
 from app.models import (
     Achievement,
     Attempt,
@@ -712,9 +711,6 @@ def _unlock_achievement_if_missing(db: Session, user_id: int, code: str) -> None
         db.add(UserAchievement(user_id=user_id, achievement_id=ach.id))
 
 
-from app.topic_seeds import TOPIC_SEED_PREFIXES
-
-
 def seed_database(db: Session) -> None:
     # 1. Topics
     for idx, tdata in enumerate(TOPICS_SEED):
@@ -730,41 +726,9 @@ def seed_database(db: Session) -> None:
             db.add(Achievement(**adata))
     db.flush()
 
-    # 3. Parametric tasks (12 per topic: 5 lvl1, 4 lvl2, 3 lvl3) using stable prefixes.
-    # R05: Never replenish or re-clone tasks for a topic whose template/record was explicitly withdrawn.
-    for tdata in TOPICS_SEED:
-        tid = tdata["id"]
-        if is_family_withdrawn(db, tid):
-            continue
-        total_records = db.scalar(
-            select(func.count(Task.id)).where(
-                Task.topic_id == tid,
-                Task.is_active.is_(True),
-                Task.publish_status != "withdrawn",
-            )
-        ) or 0
-        if total_records < 12:
-            counts_by_diff = {}
-            for diff, target in ((1, 5), (2, 4), (3, 3)):
-                existing_d = db.scalar(
-                    select(func.count(Task.id)).where(
-                        Task.topic_id == tid,
-                        Task.difficulty == diff,
-                        Task.is_active.is_(True),
-                        Task.publish_status != "withdrawn",
-                    )
-                ) or 0
-                if existing_d < target:
-                    counts_by_diff[diff] = target - existing_d
-            if counts_by_diff:
-                stable_prefix = TOPIC_SEED_PREFIXES.get(tid, 500)
-                batch = generate_batch_for_topic(tid, counts=counts_by_diff, seed_prefix=stable_prefix)
-                for item in batch:
-                    new_t = Task(**item)
-                    db.add(new_t)
-                    db.flush()
-                    register_task_governance(db, new_t)
-    db.flush()
+    # Keep historical rows intact, but never regenerate legacy templates.
+    skill_bank.seed_skills(db, TOPICS_SEED)
+    check_bank.seed_checks(db, TOPICS_SEED)
 
     # 4. Demo accounts (only when ENABLE_DEMO_LOGIN=true)
     if settings.ENABLE_DEMO_LOGIN:
@@ -811,8 +775,8 @@ def seed_database(db: Session) -> None:
             db.add(LectureCompletion(user_id=demo_student.id, topic_id="inf-1"))
 
             # Sample attempts so dashboard accuracy/progress look meaningful
-            m1_tasks = list(db.scalars(select(Task).where(Task.topic_id == "math-1").order_by(Task.difficulty, Task.id).limit(4)))
-            i1_tasks = list(db.scalars(select(Task).where(Task.topic_id == "inf-1").order_by(Task.difficulty, Task.id).limit(3)))
+            m1_tasks = list(db.scalars(select(Task).where(Task.topic_id == "math-1", Task.template_version == skill_bank.VERSION).order_by(Task.difficulty, Task.id).limit(4)))
+            i1_tasks = list(db.scalars(select(Task).where(Task.topic_id == "inf-1", Task.template_version == skill_bank.VERSION).order_by(Task.difficulty, Task.id).limit(3)))
             now = utcnow()
             for idx, t in enumerate(m1_tasks):
                 db.add(Attempt(

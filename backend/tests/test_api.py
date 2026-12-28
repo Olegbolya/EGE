@@ -182,9 +182,7 @@ def test_student_learning_flow(client: TestClient):
 
     detail = client.get("/api/topics/math-2", headers=headers).json()
     assert len(detail["lecture"]["segments"]) >= 12
-    assert detail["task_counts"]["1"] >= 4
-    assert detail["task_counts"]["2"] >= 3
-    assert detail["task_counts"]["3"] >= 2
+    assert detail["task_counts"] == {"1": 12, "2": 0, "3": 0}
 
     # Lecture complete awards +5 once
     lc1 = client.post("/api/topics/math-2/lecture-complete", headers=headers).json()
@@ -203,7 +201,7 @@ def test_student_learning_flow(client: TestClient):
     task_id = tasks[0]["id"]
     h = client.post(f"/api/tasks/{task_id}/hint", json={"step": 1}).json()
     assert h["step"] == 1
-    assert h["total_hints"] == 3
+    assert h["total_hints"] == 1
 
     # Test endpoint returns exactly 9 tasks in 4/3/2 difficulty split
     test_data = client.get("/api/topics/inf-1/test").json()
@@ -440,7 +438,7 @@ def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
     assert mr["correct_count"] == 6
     assert mr["primary_score"] == 6
     assert mr["total"] == 10
-    assert mr["scaled_score"] == 68
+    assert mr["scaled_score"] == 60
     assert mr["grade_oge"] is None
     assert mr["bonus_awarded"] == 15
     assert mr["elapsed_sec"] == 740
@@ -456,6 +454,21 @@ def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
     )
     assert sub_dup.status_code == 200
     assert sub_dup.json()["bonus_awarded"] == 0
+    assert sub_dup.json()["items"] == mr["items"]
+
+    # A historical exam retains its score, but not access to archived questions.
+    from app.models import MockExam
+    with SessionLocal() as db:
+        exam = db.get(MockExam, m_data["exam_id"])
+        exam.details = [{**item, "task_id": -1} for item in exam.details]
+        db.commit()
+    replay = client.post(
+        f"/api/exams/{m_data['exam_id']}/submit", headers=headers,
+        json={"answers": answers_payload, "elapsed_sec": 100},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["items"] == []
+    assert replay.json()["correct_count"] == 6
 
     gam = client.get("/api/gamification", headers=headers).json()
     assert gam["bonus_points"] == start_bonus + 15
@@ -1434,7 +1447,7 @@ def test_re_audit_r01_r07_r08_r11_r13_r16(client: TestClient):
             "exam_type": "oge",
             "target_score": 4,
             "hours_per_week": 5,
-            "answers": [{"task_id": some_tid, "answer": "wrong"}],
+            "answers": [{"task_id": next(iter(test_ids)), "answer": "wrong"}],
         },
     )
     assert d_res.status_code == 200

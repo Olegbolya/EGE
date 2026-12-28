@@ -627,7 +627,7 @@ def is_task_publishable(
     eff_mode = (mode or get_publication_mode()).lower()
     eff_commercial = bool(commercial if commercial is not None else (eff_mode == "commercial"))
 
-    if student_bank.enabled() and not student_bank.matches(task, channel):
+    if not student_bank.matches(task, channel):
         return False, "Задача не входит в текущий набор для учеников."
     if (task.family_id or "").startswith("check:") and channel not in ("assessment", "exam"):
         return False, "Задача доступна только во время проверки знаний."
@@ -695,7 +695,7 @@ def is_task_publishable(
         return False, "Озвучка этой задачи отклонена."
     if task.content_version_id is not None and task.content_version_id not in _clean_roots:
         ver = db.get(ContentVersion, task.content_version_id)
-        if student_bank.enabled() and not ver:
+        if not ver:
             return False, "Версия упражнения не найдена."
         ok_dev, reason_dev = _is_version_previewable_dev(db, ver)
         if not ok_dev:
@@ -707,8 +707,7 @@ def apply_task_publishable_sql_filter(stmt: Any, now: datetime | None = None, mo
     """SQL-level governance gate applied BEFORE LIMIT and COUNT."""
     ts = now or utcnow()
     eff_mode = (mode or get_publication_mode()).lower()
-    if student_bank.enabled():
-        stmt = student_bank.restrict(stmt, channel)
+    stmt = student_bank.restrict(stmt, channel)
     if eff_mode == "commercial":
         return stmt.where(
             Task.is_active.is_(True),
@@ -1001,7 +1000,7 @@ def available_practice(db, stmt):
     """Batch version lookups for a single list request. Complex items use full closure."""
     rows = list(db.scalars(stmt))
     roots = frozenset()
-    if student_bank.enabled() and rows:
+    if rows:
         ids = {t.content_version_id for t in rows if t.content_version_id}
         leaves = db.execute(
             select(ContentVersion.id, ContentVersion.declared_dependencies)

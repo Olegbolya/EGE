@@ -7,7 +7,8 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app import check_bank, skill_bank, student_bank
+from app import check_bank, skill_bank
+from app.config import settings
 from app.content_governance import is_task_publishable
 from app.database import Base
 from app.helpers import _ensure_test_tasks, evaluate_task_answer
@@ -98,8 +99,7 @@ def test_student_policy(monkeypatch):
     from app.routers.exams import _assemble_mock_exam_tasks
     from app.routers.learning import _lecture_statement_norm_hashes, _lecture_structural_family_ids
     from app.generators import generate_task
-    monkeypatch.setenv("STUDENT_BANK_ONLY","1")
-    monkeypatch.setattr(student_bank.settings,"PUBLICATION_MODE","development")
+    monkeypatch.setattr(settings,"PUBLICATION_MODE","development")
     engine=create_engine("sqlite://")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
@@ -127,3 +127,33 @@ def test_student_policy(monkeypatch):
         row.answer="9999999"
         assert not is_task_publishable(db,row)[0]
         assert not is_task_publishable(db,row,mode="commercial")[0]
+
+
+def test_archive_survives_restart_but_never_returns_to_students(monkeypatch):
+    from app.content_governance import apply_task_publishable_sql_filter, register_task_governance
+    from app.generators import generate_task
+    from app.main import _initialize_bank
+
+    monkeypatch.setattr(settings, "ENABLE_DEMO_LOGIN", False)
+    monkeypatch.setattr(settings, "PUBLICATION_MODE", "development")
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        _initialize_bank(db)
+        counts = Counter(db.scalars(select(Task.template_version)))
+        assert counts == {skill_bank.VERSION: 624, check_bank.VERSION: 936}
+        archived = Task(**generate_task("math-1", 1, seed=123))
+        db.add(archived)
+        db.flush()
+        register_task_governance(db, archived)
+        db.commit()
+        archived_id = archived.id
+        _initialize_bank(db)
+        assert Counter(db.scalars(select(Task.template_version))) == counts + Counter([archived.template_version])
+        for mode in ("development", "commercial"):
+            monkeypatch.setattr(settings, "PUBLICATION_MODE", mode)
+            for channel in ("free_practice", "assessment", "exam", "audio", "external_ai"):
+                ok, reason = is_task_publishable(db, db.get(Task, archived_id), channel=channel)
+                assert not ok and "текущий набор" in reason
+                query = select(Task.id).where(Task.id == archived_id)
+                assert db.scalar(apply_task_publishable_sql_filter(query, channel=channel)) is None
