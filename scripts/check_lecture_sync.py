@@ -60,5 +60,13 @@ with sync_playwright() as pw:
     }""")
     assert page.locator(".vb-line.is-focus [data-row-only]").count() == 2
     assert page.locator(".is-tok-active").count() == 0
+    # Missing middle row must not displace a later measured cue.
+    assert page.evaluate("""() => {
+        const slide = {line_anchors:[{phrases:['начало']},{phrases:[],pct:90},
+                                    {phrases:['ответ']}]};
+        _calibrateBoardAndSubtitlesToTimings(slide, {d:10000,c:[
+            [0,3500,'Начало.'],[3500,8000,'Объяснение.'],[8000,10000,'Ответ.']]});
+        return slide._calLineCues;
+    }""") == [0, 35, 80]
     browser.close()
     print("Audio clock, reverse seek, repeated and split anchors, browser speech passed")

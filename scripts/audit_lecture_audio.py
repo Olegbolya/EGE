@@ -84,6 +84,13 @@ if __name__ == "__main__":
     if not dest.exists():
         dest.write_text(json.dumps(list(build_timelines()), ensure_ascii=False))
 
+    # Reuse only audio, never stale board anchors from a previous build.
+    cache = {(tid, seg["id"], seg["speech"]): t for tid, seg, t in json.loads(dest.read_text())}
+    rows = [
+        [tid, seg, cache[tid, seg["id"], seg["speech"]]]
+        for tid, lecture in LECTURES.items()
+        for seg in lecture["segments"]
+    ]
     hook = """
 window.audit = ([id,s,t]) => {
   window.hits=[];
@@ -147,7 +154,7 @@ window.audit = ([id,s,t]) => {
         p.wait_for_function("!!window.audit", timeout=5000)
         results = [
             p.evaluate("r=>window.audit(r)", row)
-            for row in json.loads(dest.read_text())
+            for row in rows
         ]
         browser.close()
     import csv

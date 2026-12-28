@@ -802,6 +802,18 @@ function _findNormPhraseMs(phrases, chunks, minMs = 0, maxMs = Infinity) {
 // narration, with a separate start for the line and for each highlighted term.
 function _spokenBoardPlan(id) {
   switch (id) {
+    case 'math-2-s1': return [['физический смысл'], ['геометрический смысл'], ['если касательная идёт вверх']];
+    case 'math-2-s2': return [['первая производная любой константы'], ['третья производная квадратного'], ['четвёртая производная дроби']];
+    case 'math-2-s3': return [['производная суммы'], ['возьмём пример'], ['вот и весь ответ']];
+    case 'math-2-s4': return [['производная произведения'], ['производная частного'], ['обрати особое внимание на знак']];
+    case 'math-2-s7': return [['но если дан график производной'], ['выше оси икс'], ['ниже оси икс'], ['а точки экстремума']];
+    case 'math-7-s2': return [['по теореме пифагора'], ['по нему зная синус'], ['знак плюс или минус']];
+    case 'math-7-s3': return [['пи радиан'], ['пи на четыре'], ['удобно помнить']];
+    case 'math-7-s5': return [['синус двойного угла'], ['у косинуса двойного угла'], ['два косинус квадрат минус один']];
+    case 'math-7-s6': return [['когда мы решаем уравнение'], ['когда решаем синус икс'], ['и вторая точка'], ['всегда проверяй модуль']];
+    case 'math-7-ex3': return [['выполняем по шагам'], ['при ка равно'], ['итоговый ответ']];
+    case 'inf-7-s2': return [['не менее т камней'], ['больше т камней']];
+    case 'oge-inf-1-s2': return [['первая восьмибитная'], ['вторая шестнадцатибитная'], ['третья тридцатидвухбитная']];
     case 'oge-math-1-s1': return [
       ['возьмём одну вторую', ['одну вторую', '1/2'], ['плюс одну треть', '+ 1/3']],
       ['первую дробь домножаем', ['первую дробь', '(1 · 3)/(2 · 3)'], ['а вторую', '(1 · 2)/(3 · 2)']],
@@ -872,22 +884,32 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
   const calLinePcts = [];
   if (anchors.length) {
     let cursorMs = 0;
-    anchors.forEach((a, i) => {
+    const matches = anchors.map(a => {
       const phrases = Array.isArray(a.phrases) ? a.phrases : [];
       const hitMs = phrases.length ? _findNormPhraseMs(phrases, chunks, cursorMs, totalMs) : -1;
-      if (i === 0) {
-        const introPct = hitMs >= 0 ? msToPct(hitMs) : measuredPct(seg.intro_end_pct);
-        seg._calIntroEndPct = introPct;
-        calLinePcts.push(0);
-        if (hitMs >= 0) cursorMs = hitMs + 200;
-      } else {
-        const prev = i === 1 ? seg._calIntroEndPct : calLinePcts[i - 1];
-        let pct = hitMs >= 0 ? msToPct(hitMs) : measuredPct(a.pct ?? seg.line_cues?.[i] ?? prev + 5);
-        pct = Math.round(Math.min(99 - 0.3 * (anchors.length - i - 1), Math.max(prev + 0.3, pct)) * 10) / 10;
-        calLinePcts.push(pct);
-        if (hitMs >= 0) cursorMs = hitMs + 200;
-      }
+      if (hitMs >= 0) cursorMs = hitMs + 200;
+      return hitMs;
     });
+    seg._calIntroEndPct = matches[0] >= 0 ? msToPct(matches[0]) : measuredPct(seg.intro_end_pct);
+    calLinePcts.push(0);
+    // Keep unspoken rows between the surrounding spoken cues. Prefer a
+    // nearby sentence break to switching halfway through a spoken word.
+    const breaks = chunks.slice(1).flatMap(([start], i) =>
+      /[.!?…]\s*$/.test(chunks[i][2]) ? [msToPct(start)] : []);
+    let prev = seg._calIntroEndPct;
+    for (let i = 1; i < anchors.length; i++) {
+      let pct = msToPct(matches[i]);
+      if (matches[i] < 0) {
+        const next = matches.findIndex((ms, j) => j > i && ms >= 0);
+        const end = next < 0 ? 100 : msToPct(matches[next]);
+        const gap = (end - prev) / ((next < 0 ? anchors.length : next) - i + 1);
+        const target = prev + gap;
+        const nearby = breaks.filter(p => Math.abs(p - target) < gap * 0.4);
+        pct = nearby.sort((a,b) => Math.abs(a-target) - Math.abs(b-target))[0] ?? target;
+      }
+      prev = Math.round(Math.min(99.5 - 0.3 * (anchors.length - i - 1), Math.max(prev + 0.3, pct)) * 10) / 10;
+      calLinePcts.push(prev);
+    }
     seg._calLineCues = calLinePcts;
   }
 
@@ -1799,7 +1821,7 @@ function updateBoardStepDOM(stepIdx) {
     callout.textContent = tips[focusIdx % tips.length];
   }
   const tl = getLectureTimeline();
-  updateBoardTokenDOM(tl.segPct);
+  updateBoardTokenDOM(tl.syncPct ?? tl.segPct);
 }
 
 function updateLectureProgressDOM() {
@@ -1977,7 +1999,7 @@ async function playSegment(idx, resumeSec = 0) {
   delete seg._calIntroEndPct;
   // Older caches can return audio without the timing header. Use the spoken
   // phrases on a relative clock instead of falling back to equally spaced rows.
-  const cachedTimings = ttsTimingsCache.get(ttsKey) || (_spokenBoardPlan(seg.id)
+  const cachedTimings = ttsTimingsCache.get(ttsKey) || (clean && (_spokenBoardPlan(seg.id) || seg.line_anchors?.length)
     ? {d: 100000, c: [[0, 100000, clean]]} : null);
   if (cachedTimings) {
     seg._timings = cachedTimings;
@@ -6874,7 +6896,7 @@ function render() {
     }
     if (document.getElementById('lecture-visual-board')) {
       const tl = getLectureTimeline();
-      updateBoardTokenDOM(tl.segPct);
+      updateBoardTokenDOM(tl.syncPct ?? tl.segPct);
     }
   }
   renderAssistantPanel();

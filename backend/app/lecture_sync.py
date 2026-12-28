@@ -763,6 +763,31 @@ def _compute_math_cues(
     return result
 
 
+def _spoken_line_match(speech: str, pos: int, phrase: str, line: str,
+                       lines: list[str], start: int, end: int) -> tuple[int, str]:
+    # Candidate dictionaries contain stems. Send the actual inflected word
+    # to the player's whole-word matcher, never a substring inside a word.
+    if pos >= 0 and (not pos or not speech[pos - 1].isalnum()):
+        stop = pos + len(phrase)
+        suffix = re.match(r"[а-яё]+", speech[stop:]) if phrase[-1:].isalpha() else None
+        if suffix and len(phrase.split()[-1]) >= 3:
+            stop += len(suffix[0])
+        return pos, speech[pos:stop]
+    # Only use a label if it distinguishes this row from the rest of the board.
+    labels = re.findall(r"[а-яё]{5,}", line.lower())
+    candidates = []
+    for label in labels:
+        if label in {"после", "через", "только", "перед", "когда", "больше", "меньше"}:
+            continue
+        stem = re.sub(r"(ами|ями|ого|ему|ой|ая|ые|ый|ое|ах|ях|[аяуеиыоь])$", "", label)
+        if len(stem) < 4 or sum(stem in row.lower() for row in lines) != 1:
+            continue
+        for match in re.finditer(r"(?<!\w)" + stem + r"[а-яё]{0,3}(?!\w)", speech):
+            if start <= match.start() < end:
+                candidates.append((match.start(), match[0]))
+    return min(candidates, default=(-1, ""))
+
+
 def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
     speech = str(seg.get("speech") or seg.get("text") or "").strip()
     if not speech:
@@ -798,6 +823,8 @@ def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
         l0_phrases = _phrase_candidates_for_math_line(lines[0], is_first_line=True)
         l0_hit, l0_matched = _find_first_hit(speech_lower, l0_phrases, 0, int(n_chars * 0.75))
 
+    l0_hit, l0_matched = _spoken_line_match(
+        speech_lower, l0_hit, l0_matched, lines[0], lines, 0, int(n_chars * 0.55))
     intro_end_pct = 0.0
     if l0_hit > 0:
         cand = _char_to_pct(l0_hit, cum, total)
@@ -834,6 +861,7 @@ def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
             else:
                 ph = _phrase_candidates_for_math_line(lines[li], is_first_line=False)
                 h, mp = _find_first_hit(speech_lower, ph, win_start, n_chars)
+            h, mp = _spoken_line_match(speech_lower, h, mp, lines[li], lines, win_start, n_chars)
             if h >= 0:
                 hits.append(h)
                 matched_list.append(mp)
