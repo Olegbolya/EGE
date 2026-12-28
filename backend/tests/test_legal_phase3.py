@@ -184,7 +184,13 @@ def test_family_batch_review_and_five_check_gate(client: TestClient):
 
     with SessionLocal() as db:
         m1_tasks = db.query(Task).filter(Task.topic_id == "math-1").all()
-        assert all(t.rights_status == "approved" for t in m1_tasks)
+        originals = [t for t in m1_tasks if t.origin == "internal_template"]
+        drafts = [t for t in m1_tasks if t.origin == "ai_draft"]
+        assert originals and len(drafts) == 12
+        assert len(originals) + len(drafts) == len(m1_tasks)
+        assert all(t.rights_status == "approved" for t in originals)
+        assert all(t.rights_status == "unknown" and not t.commercial_publish_allowed for t in drafts)
+        assert r_ok.json()["updated_tasks_count"] == len(originals)
         assert all(t.subject_review_status == "draft" for t in m1_tasks)  # strictly separated!
         m2_tasks = db.query(Task).filter(Task.topic_id == "math-2").all()
         assert all(t.rights_status == "unknown" for t in m2_tasks)
