@@ -31,6 +31,7 @@ if [[ -L "$root/current" ]]; then
 fi
 "${dc[@]}" up -d --build --wait --wait-timeout 240
 "${dc[@]}" exec -T api python -m app.beta_drafts
+"${dc[@]}" exec -T api python - < scripts/beta_check_server.py
 curl -fsS http://127.0.0.1:8092/api/auth/id/options | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["beta"] and not any(v[k] for k in ("providers","demo","registration_open","synthetic_only"))'
 curl -fsS http://127.0.0.1:8092/app/ >/dev/null
 test "$(curl -fsS http://127.0.0.1:8092/version.txt)" = "$(cat backend/version.txt)"

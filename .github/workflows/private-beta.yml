@@ -5,8 +5,12 @@ on:
     paths:
       - .github/workflows/private-beta.yml
       - scripts/beta_private.sh
+      - scripts/beta_check_server.py
+      - scripts/beta_owner.sh
       - deploy/nginx/beta-private.conf
       - docker-compose.beta.yml
+  schedule:
+    - cron: '17 22 * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,12 +27,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build private bundle
+        if: github.event_name != 'schedule'
         run: |
           echo "$GITHUB_SHA" | tee backend/version.txt > site/version.txt
           python3 scripts/build_beta_site.py
           node --input-type=module --check < build/beta-site/app/app.js
           bash -n scripts/beta_private.sh
-          tar -czf "$RUNNER_TEMP/beta.tgz" backend build/beta-site docker-compose.beta.yml .env.beta.example deploy/nginx/beta-private.conf scripts/beta_private.sh scripts/beta_backup.sh
+          tar -czf "$RUNNER_TEMP/beta.tgz" backend build/beta-site docker-compose.beta.yml .env.beta.example deploy/nginx/beta-private.conf scripts/beta_private.sh scripts/beta_backup.sh scripts/beta_check_server.py scripts/beta_owner.sh
       - name: Deploy and verify on loopback
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -43,6 +48,10 @@ jobs:
           unset KEY
           ssh-keyscan -p "$PORT" -H "$HOST" > ~/.ssh/known_hosts 2>/dev/null
           remote=(ssh -o BatchMode=yes -i ~/.ssh/id_deploy -p "$PORT" "$LOGIN@$HOST")
+          if [[ "$GITHUB_EVENT_NAME" = schedule ]]; then
+            "${remote[@]}" 'cd "$HOME/ege-beta/current" && BACKUP_DIR="$HOME/ege-beta/backups" BETA_DB_USER=ege_beta BETA_DB_NAME=ege_beta bash scripts/beta_backup.sh'
+            exit 0
+          fi
           rev="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           dir="ege-beta/releases/$rev"
           "${remote[@]}" "umask 077; mkdir -p ege-beta/releases && mkdir '$dir' && tar xzf - -C '$dir' && chmod -R a+rX '$dir/build/beta-site' && chmod 644 '$dir/deploy/nginx/beta-private.conf'" < "$RUNNER_TEMP/beta.tgz"

@@ -7,6 +7,8 @@ on:
     paths-ignore:
       - .github/workflows/private-beta.yml
       - scripts/beta_private.sh
+      - scripts/beta_check_server.py
+      - scripts/beta_owner.sh
       - deploy/nginx/beta-private.conf
       - docker-compose.beta.yml
       - docs/PRIVATE_BETA.md
