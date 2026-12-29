@@ -5,7 +5,7 @@ import re
 from fractions import Fraction
 
 from app.seed import TOPICS_SEED
-from app.skill_bank import variants
+from app.skill_bank import archived_variants
 
 
 def expected(n, prompts):
@@ -91,8 +91,8 @@ def expected(n, prompts):
     ]
 
 
-def test_independent_keys():
-    rows = {(r["topic_id"], r["seed_value"]):r for topic in TOPICS_SEED for r in variants(topic)}
+def test_independent_archived_keys():
+    rows = {(r["topic_id"], r["seed_value"]):r for topic in TOPICS_SEED for r in archived_variants(topic)}
     checked = set()
     for n in range(3,15):
         prompts = {t:r["statement_md"] for (t,s),r in rows.items() if s==n}

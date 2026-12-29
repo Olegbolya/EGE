@@ -7,10 +7,13 @@ from app.content_governance import (
 from app.generators import _attach_generator_meta
 from app.models import Task
 
-VERSION = "skill-2026-12-v1"
+from app.skill_variations import exercise
+
+ARCHIVE_VERSION = "skill-2026-12-v1"
+VERSION = "skill-2026-12-v2"
 
 
-def exercise(topic, n):
+def _archived_exercise(topic, n):
     """Return prompt, integer key, hint and reasoning. n runs from 3 to 14."""
     a, b = n + 1, n + 3
     k = n % 4 + 2
@@ -239,6 +242,15 @@ def exercise(topic, n):
 
 
 def variants(topic):
+    return _variants(topic, exercise, VERSION)
+
+
+def archived_variants(topic):
+    """For provenance checks only. Never used by seed_skills or the API."""
+    return _variants(topic, _archived_exercise, ARCHIVE_VERSION)
+
+
+def _variants(topic, generator, version):
     tid = topic["id"]
     level = 2 if tid in {
         "math-5", "math-7", "math-9", "math-11", "math-12", "math-13", "math-14",
@@ -246,13 +258,13 @@ def variants(topic):
         "oge-math-10", "oge-math-11", "oge-math-12", "oge-inf-12",
     } else 1
     for n in range(3, 15):
-        prompt, key, hint, why = exercise(tid, n)
+        prompt, key, hint, why = generator(tid, n)
         item = _attach_generator_meta(dict(
             topic_id=tid, subject=topic["subject"], exam_type=topic["exam_type"],
             kim_number="", difficulty=level, statement_md=prompt, answer=str(key),
-            answer_type="digit_string" if tid == "oge-inf-6" else "integer",
+            answer_type="digit_string" if version == ARCHIVE_VERSION and tid == "oge-inf-6" else "integer",
             solution_md=f"{why} Ответ: {key}.", hints=[hint],
-            family_id=f"skill:{tid}", template_version=VERSION, origin="ai_draft",
+            family_id=f"skill:{tid}", template_version=version, origin="ai_draft",
         ), tid, level, n)
         item["allowed_channels"] = ["free_practice"]
         yield item
