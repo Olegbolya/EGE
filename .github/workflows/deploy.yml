@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - .github/workflows/private-beta.yml
+      - scripts/beta_private.sh
+      - deploy/nginx/beta-private.conf
+      - docker-compose.beta.yml
+      - docs/PRIVATE_BETA.md
+      - .github/workflows/deploy.yml
   workflow_dispatch:
 
 concurrency:

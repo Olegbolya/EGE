@@ -1,0 +1,53 @@
+name: Private beta
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/private-beta.yml
+      - scripts/beta_private.sh
+      - deploy/nginx/beta-private.conf
+      - docker-compose.beta.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: ege-private-beta
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build private bundle
+        run: |
+          echo "$GITHUB_SHA" | tee backend/version.txt > site/version.txt
+          python3 scripts/build_beta_site.py
+          node --input-type=module --check < build/beta-site/app/app.js
+          bash -n scripts/beta_private.sh
+          tar -czf "$RUNNER_TEMP/beta.tgz" backend build/beta-site docker-compose.beta.yml .env.beta.example deploy/nginx/beta-private.conf scripts/beta_private.sh scripts/beta_backup.sh
+      - name: Deploy and verify on loopback
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST || vars.DEPLOY_HOST || '95.105.7.135' }}
+          LOGIN: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER || 'deploy' }}
+          PORT: ${{ secrets.DEPLOY_PORT || vars.DEPLOY_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy
+          unset KEY
+          ssh-keyscan -p "$PORT" -H "$HOST" > ~/.ssh/known_hosts 2>/dev/null
+          remote=(ssh -o BatchMode=yes -i ~/.ssh/id_deploy -p "$PORT" "$LOGIN@$HOST")
+          rev="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          dir="ege-beta/releases/$rev"
+          "${remote[@]}" "umask 077; mkdir -p ege-beta/releases && mkdir '$dir' && tar xzf - -C '$dir' && chmod -R a+rX '$dir/build/beta-site' && chmod 644 '$dir/deploy/nginx/beta-private.conf'" < "$RUNNER_TEMP/beta.tgz"
+          "${remote[@]}" "bash '$dir/scripts/beta_private.sh' '$rev'"
+      - name: Verify primary site remains available
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST || vars.DEPLOY_HOST || '95.105.7.135' }}
+        run: curl -fsS --retry 4 "http://$HOST:8088/version.txt" >/dev/null
