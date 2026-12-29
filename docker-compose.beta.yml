@@ -1,0 +1,44 @@
+# Standalone stack. Never combine with docker-compose.yml; use a dedicated project.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a unique password}
+    volumes:
+      - beta_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env.beta
+    environment:
+      BETA_MODE: 'true'
+      BETA_LOCAL_TEST: 'false'
+      PUBLICATION_MODE: commercial
+      ENABLE_DEMO_LOGIN: 'false'
+      BETA_LEGAL_DIR: /app/approved-legal
+      UVICORN_WORKERS: '1'
+      APP_VERSION: closed-beta-c5e1263-1
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - beta_media:/app/media
+      - ./approved-legal:/app/approved-legal:ro
+    ports:
+      - '127.0.0.1:8091:8000'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+volumes:
+  beta_pgdata:
+  beta_media:

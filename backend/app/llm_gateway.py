@@ -163,7 +163,7 @@ def _call_openai_compat(
     system_prompt: str,
     user_prompt: str,
 ) -> str | None:
-    if not (base_url and api_key and model):
+    if settings.BETA_MODE or not (base_url and api_key and model):
         return None
     url = base_url.rstrip("/")
     if not url.endswith("/chat/completions"):
@@ -701,6 +701,8 @@ def extract_text_from_image_b64(image_b64: str) -> tuple[str | None, str]:
     """
     import base64
 
+    if settings.BETA_MODE:
+        return None, "ocr-disabled-beta"
     raw = (image_b64 or "").strip()
     if not raw:
         return None, "ocr-empty"

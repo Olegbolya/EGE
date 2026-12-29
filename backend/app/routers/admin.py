@@ -157,6 +157,17 @@ def admin_overview(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    if settings.BETA_MODE:
+        from app.beta import cohort
+        ids = select(User.id).where(User.beta_cohort == cohort(), User.role != "admin")
+        students = select(User.id).where(User.beta_cohort == cohort(), User.role == "student")
+        count = lambda model, *filters: db.scalar(select(func.count(model.id)).where(*filters)) or 0
+        return {"users_total": count(User, User.id.in_(ids)), "students_total": count(User, User.id.in_(students)),
+                "tasks_total": count(Task), "tasks_active": count(Task, Task.is_active.is_(True)),
+                "attempts_total": count(Attempt, Attempt.user_id.in_(students)),
+                "tests_total": count(TestSubmission, TestSubmission.user_id.in_(students)),
+                "leads_total": count(Lead, Lead.kind == "beta_feedback", Lead.meta["cohort"].as_string() == cohort()),
+                "orders_paid": 0, "revenue_rub": 0, "cohort": cohort()}
     users_total = db.scalar(select(func.count(User.id))) or 0
     students_total = db.scalar(select(func.count(User.id)).where(User.role == "student")) or 0
     tasks_total = db.scalar(select(func.count(Task.id))) or 0
@@ -1201,12 +1212,16 @@ def admin_list_issues(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    rows = list(db.scalars(select(ContentIssueReport).order_by(desc(ContentIssueReport.id)).limit(limit)))
+    stmt = select(ContentIssueReport)
+    if settings.BETA_MODE:
+        from app.beta import cohort
+        stmt = stmt.where(ContentIssueReport.user_id.in_(select(User.id).where(User.beta_cohort == cohort())))
+    rows = list(db.scalars(stmt.order_by(desc(ContentIssueReport.id)).limit(limit)))
     return [
         {
             "id": r.id,
             "ticket_number": r.ticket_number,
-            "user_id": r.user_id,
+            "user_id": None if settings.BETA_MODE else r.user_id,
             "task_id": r.task_id,
             "lecture_segment_id": r.lecture_segment_id,
             "content_version_id": r.content_version_id,
@@ -1250,7 +1265,11 @@ def admin_list_leads(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    leads = list(db.scalars(select(Lead).order_by(desc(Lead.id)).limit(limit)))
+    stmt = select(Lead)
+    if settings.BETA_MODE:
+        from app.beta import cohort
+        stmt = stmt.where(Lead.kind == "beta_feedback", Lead.meta["cohort"].as_string() == cohort())
+    leads = list(db.scalars(stmt.order_by(desc(Lead.id)).limit(limit)))
     return [
         {
             "id": l.id,
@@ -1274,6 +1293,15 @@ def admin_funnel(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    if settings.BETA_MODE:
+        from app.beta import cohort
+        ids = select(User.id).where(User.role == "student", User.beta_cohort == cohort())
+        count = lambda model, *filters: db.scalar(select(func.count(model.id)).where(*filters)) or 0
+        return {"landing_views": 0, "diagnostic_complete": count(AnalyticsEvent, AnalyticsEvent.user_id.in_(ids), AnalyticsEvent.event == "diagnostic_complete"),
+                "students_total": count(User, User.id.in_(ids)), "lectures_completed": count(LectureCompletion, LectureCompletion.user_id.in_(ids)),
+                "tests_passed": count(TestSubmission, TestSubmission.user_id.in_(ids), TestSubmission.passed.is_(True)),
+                "mock_exams_finished": count(MockExam, MockExam.user_id.in_(ids), MockExam.status == "finished"),
+                "orders_paid": 0, "feedback_total": count(Lead, Lead.kind == "beta_feedback", Lead.meta["cohort"].as_string() == cohort()), "cohort": cohort()}
     landing_views = db.scalar(
         select(func.count(AnalyticsEvent.id)).where(AnalyticsEvent.event == "landing_view")
     ) or 0
@@ -1311,14 +1339,51 @@ def submit_beta_feedback(
     db: Session = Depends(get_db),
 ):
     check_rate_limit(f"feedback:{user.id}", 10, 60)
+    from app.security import anonymize_text
+    from app.lectures import get_lecture
+    context = {}
+    topic_id = payload.topic_id
+    if payload.task_id is not None:
+        task = db.get(Task, payload.task_id)
+        if not task or (topic_id and task.topic_id != topic_id):
+            raise HTTPException(400, "Контекст задания не совпадает.")
+        topic_id = task.topic_id
+        context["task_id"] = task.id
+        context["content_version_id"] = payload.content_version_id or task.content_version_id
+        if payload.content_version_id and payload.content_version_id != task.content_version_id:
+            from app.models import ContentVersion, ContentItem
+            v = db.get(ContentVersion, payload.content_version_id)
+            item = db.get(ContentItem, v.item_id) if v else None
+            if not item or item.ref_key != f"task:{task.id}":
+                raise HTTPException(400, "Версия не принадлежит заданию.")
+    if topic_id:
+        if not db.get(Topic, topic_id):
+            raise HTTPException(400, "Тема не найдена.")
+        context["topic_id"] = topic_id
+    if payload.segment_id:
+        lecture = get_lecture(topic_id) if topic_id else None
+        if not any(s.get("id") == payload.segment_id for s in (lecture or {}).get("segments", [])):
+            raise HTTPException(400, "Сегмент не принадлежит теме.")
+        context["segment_id"] = payload.segment_id
+        context["second"] = payload.second
+        if payload.content_version_id:
+            from app.models import ContentVersion, ContentItem
+            version = db.get(ContentVersion, payload.content_version_id)
+            item = db.get(ContentItem, version.item_id) if version else None
+            if not item or item.ref_key != f"lecture_seg:{payload.segment_id}":
+                raise HTTPException(400, "Версия не принадлежит сегменту.")
+            context["content_version_id"] = version.id
+    from app.routers.public import _read_app_version
+    context["app_version"] = _read_app_version()
     lead = Lead(
         ticket_number=_new_ticket_number(),
         kind="beta_feedback",
-        name=user.name,
-        email="" if user.password_hash == "!social" else user.email,
+        name=None if settings.BETA_MODE else user.name,
+        email="" if settings.BETA_MODE or user.password_hash == "!social" else user.email,
         topic=f"Бета-отзыв ({payload.area}) · {payload.rating}/5",
-        message=payload.message.strip(),
-        meta={"rating": payload.rating, "area": payload.area, "role": user.role},
+        message=anonymize_text(payload.message.strip(), extra_names=user.name.split()) if settings.BETA_MODE else payload.message.strip(),
+        meta={"rating": payload.rating, "area": payload.area, "role": user.role, **context,
+              "cohort": user.beta_cohort},
         status="new",
     )
     db.add(lead)

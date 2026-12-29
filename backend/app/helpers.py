@@ -11,6 +11,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app import student_bank
+from app.config import settings
 from app.content_governance import (
     apply_task_publishable_sql_filter,
     compute_norm_hash,
@@ -64,6 +65,9 @@ def _serialize_user(user: User) -> dict[str, Any]:
         "email": None if user.password_hash == "!social" else user.email,
         "login_provider": user.email.split(":")[1] if user.password_hash == "!social" else None,
         "role": user.role,
+        "is_owner": bool(user.is_owner),
+        "session_version": user.session_version,
+        "beta_access_until": user.beta_access_until.isoformat() if user.beta_access_until else None,
         "grade": user.grade,
         "exam_type": user.exam_type,
         "subjects": user.subjects or ["math", "inf"],
@@ -139,6 +143,10 @@ def _get_quota(db: Session, user: User) -> dict[str, int]:
             "voice_minutes_used": sub.voice_minutes_used,
             "voice_minutes_limit": sub.voice_minutes_limit,
         }
+    # Beta uses local-only help; no purchase gate.
+    if settings.BETA_MODE:
+        used = db.scalar(select(func.count(TutorMessage.id)).where(TutorMessage.user_id == user.id, TutorMessage.role == "user")) or 0
+        return {"messages_used": used, "messages_limit": max(100, used + 1), "part2_used": 0, "part2_limit": 100, "voice_minutes_used": 0, "voice_minutes_limit": 0}
     # Free trial quota: 15 tutor messages
     used_msgs = db.scalar(
         select(func.count(TutorMessage.id)).where(
@@ -805,6 +813,7 @@ def _create_notification(
     action_tab: str | None = None,
     action_topic_id: str | None = None,
     dedup_key: str | None = None,
+    child_id: int | None = None,
 ) -> Notification | None:
     if dedup_key:
         exists = db.scalar(
@@ -824,6 +833,7 @@ def _create_notification(
         action_topic_id=action_topic_id,
         dedup_key=dedup_key[:96] if dedup_key else None,
         is_read=False,
+        child_id=child_id,
     )
     db.add(item)
     return item
@@ -844,7 +854,10 @@ def _notify_linked_parents(
     parent_ids = list(
         db.scalars(select(ParentLink.parent_id).where(ParentLink.child_id == child.id))
     )
+    from app.beta import account_allowed
     for pid in parent_ids:
+        if settings.BETA_MODE and not account_allowed(db.get(User, pid)):
+            continue
         dk = f"{dedup_key_prefix}:{pid}" if dedup_key_prefix else None
         _create_notification(
             db,
@@ -854,6 +867,7 @@ def _notify_linked_parents(
             body,
             action_tab="parent",
             dedup_key=dk,
+            child_id=child.id,
         )
 
 
@@ -911,7 +925,9 @@ def _ensure_smart_notifications(db: Session, user: User) -> None:
         week_ago = now - timedelta(days=7)
         for lnk in links:
             child = db.get(User, lnk.child_id)
-            if not child:
+            from app.parent_privacy import can_notify_parent_stats
+            from app.beta import account_allowed
+            if not child or not can_notify_parent_stats(child) or (settings.BETA_MODE and not account_allowed(child)):
                 continue
             dk = f"parent-week:{user.id}:{child.id}:{iso_week}"
             exists = db.scalar(
@@ -955,6 +971,7 @@ def _ensure_smart_notifications(db: Session, user: User) -> None:
                 ),
                 action_tab="parent",
                 dedup_key=dk,
+                child_id=child.id,
             )
             created = True
 

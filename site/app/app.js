@@ -105,7 +105,7 @@ const DEFAULT_PYTHON_SNIPPETS = [
 // State
 // =========================================================================
 const state = {
-  token: localStorage.getItem(TOKEN_KEY) || '',
+  token: sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || '',
   user: null,
   tab: 'today',
   authMode: 'login',
@@ -527,7 +527,8 @@ function renderTaskAnswerInput(task, inputAttrs, placeholderText = 'Введи �
 function saveSession(token, user) {
   state.token = token;
   if (user) state.user = user;
-  localStorage.setItem(TOKEN_KEY, token);
+  if (state.idOptions?.beta) { sessionStorage.setItem(TOKEN_KEY, token); localStorage.removeItem(TOKEN_KEY); }
+  else localStorage.setItem(TOKEN_KEY, token);
 }
 
 function clearSession() {
@@ -553,6 +554,16 @@ function clearSession() {
   state.examResult = null;
   state.examHistory = [];
   localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+  state.children = []; state.familyRequests = []; state.notifications = []; state.unreadNotifs = 0;
+  state.tutorHistory = []; state.bookmarks = []; state.bookmarkKeys = []; state.bankSeries = null;
+  state.testAnswers = {}; state.bonuses = null; state.adminLeads = []; state.adminOverview = null;
+  state.betaAccounts = []; state.betaInvites = []; state.betaSpend = null; state.betaIssuedCode = null;
+  state.onboardingDismissed = false; state.onboardingOpen = false; state.transitionModal = null;
+  state.assistantOpen = false; state.notifOpen = false;
+  document.getElementById('context-feedback')?.remove();
+  document.getElementById('guest-player')?.remove();
+  if (state.idOptions?.beta) history.replaceState(null, '', location.pathname);
 }
 
 // =========================================================================
@@ -665,10 +676,11 @@ function _getActiveSubtitleCue(seg, segPct) {
 }
 
 const LEC_POS_KEY = 'bezshpor_lec_pos_v1';
+function userStorageKey(key) { return state.idOptions?.beta ? `${key}:beta:${state.user?.id || 'guest'}:${state.user?.session_version || 0}` : key; }
 function _getSavedLecturePos(topicId) {
   if (!topicId) return 0;
   try {
-    const map = JSON.parse(localStorage.getItem(LEC_POS_KEY) || '{}');
+    const map = JSON.parse(localStorage.getItem(userStorageKey(LEC_POS_KEY)) || '{}');
     const v = Number(map[String(topicId)] || 0);
     return Number.isInteger(v) && v > 0 ? v : 0;
   } catch { return 0; }
@@ -676,24 +688,24 @@ function _getSavedLecturePos(topicId) {
 function _saveLecturePos(topicId, segIdx, totalSegs) {
   if (!topicId) return;
   try {
-    const map = JSON.parse(localStorage.getItem(LEC_POS_KEY) || '{}');
+    const map = JSON.parse(localStorage.getItem(userStorageKey(LEC_POS_KEY)) || '{}');
     if (segIdx > 0 && segIdx < totalSegs) map[String(topicId)] = segIdx;
     else delete map[String(topicId)];
-    localStorage.setItem(LEC_POS_KEY, JSON.stringify(map));
+    localStorage.setItem(userStorageKey(LEC_POS_KEY), JSON.stringify(map));
   } catch { /* ignore */ }
 }
 
 function _saveDraftMap(key, obj) {
-  try { sessionStorage.setItem(key, JSON.stringify(obj || {})); } catch { /* ignore */ }
+  try { sessionStorage.setItem(userStorageKey(key), JSON.stringify(obj || {})); } catch { /* ignore */ }
 }
 function _loadDraftMap(key) {
   try {
-    const raw = sessionStorage.getItem(key);
+    const raw = sessionStorage.getItem(userStorageKey(key));
     return raw ? (JSON.parse(raw) || {}) : {};
   } catch { return {}; }
 }
 function _clearDraftMap(key) {
-  try { sessionStorage.removeItem(key); } catch { /* ignore */ }
+  try { sessionStorage.removeItem(userStorageKey(key)); } catch { /* ignore */ }
 }
 
 function renderAnswerQuickPad(kind = 'math') {
@@ -1188,8 +1200,9 @@ function _speakBrowserFallback(clean, onDone) {
   utter.rate = state.lectureSpeed || 1;
   try {
     const voices = window.speechSynthesis.getVoices() || [];
-    const ru = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ru'));
+    const ru = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ru') && (!state.idOptions?.beta || v.localService));
     if (ru) utter.voice = ru;
+    else if (state.idOptions?.beta) { stopSpeech(); updateMascotDOM(); toast('Локальный русский голос недоступен. Читайте текст лекции.', 'warning'); return; }
   } catch { /* ignore */ }
   if (onDone) {
     // The browser voice has no MP3 clock. Follow actual word boundaries when available.
@@ -2320,7 +2333,7 @@ function updateMascotDOM() {
 // =========================================================================
 // Data Loading
 // =========================================================================
-const VALID_TABS = new Set(['today', 'lectures', 'bank', 'mistakes', 'bookmarks', 'exams', 'tutor', 'progress', 'achievements', 'billing', 'profile', 'parent', 'admin']);
+const VALID_TABS = new Set(['today', 'lectures', 'bank', 'mistakes', 'bookmarks', 'exams', 'tutor', 'progress', 'achievements', 'billing', 'profile', 'parent', 'admin', 'beta-admin']);
 
 function syncHashFromState() {
   if (!state.token || !state.user) return;
@@ -2341,7 +2354,7 @@ async function applyHashRoute() {
   const parts = raw.split('/').filter(Boolean);
   if (!parts.length) return false;
   const tab = parts[0];
-  if (!VALID_TABS.has(tab)) return false;
+  if (!VALID_TABS.has(tab) || (state.idOptions?.beta && !getNavItems().some(item => item.id === tab))) return false;
   const role = String(state.user?.role || 'student').toLowerCase();
   if (tab === 'admin' && role !== 'admin' && role !== 'methodist') return false;
   if (tab === 'parent' && role !== 'parent' && role !== 'admin') return false;
@@ -2355,15 +2368,15 @@ async function applyHashRoute() {
 
 function loadBankSeriesFromStorage() {
   try {
-    const raw = sessionStorage.getItem('bsp_bank_series');
+    const raw = sessionStorage.getItem(userStorageKey('bsp_bank_series'));
     if (raw) state.bankSeries = JSON.parse(raw);
   } catch { /* ignore */ }
 }
 
 function saveBankSeries() {
   try {
-    if (state.bankSeries) sessionStorage.setItem('bsp_bank_series', JSON.stringify(state.bankSeries));
-    else sessionStorage.removeItem('bsp_bank_series');
+    if (state.bankSeries) sessionStorage.setItem(userStorageKey('bsp_bank_series'), JSON.stringify(state.bankSeries));
+    else sessionStorage.removeItem(userStorageKey('bsp_bank_series'));
   } catch { /* ignore */ }
 }
 
@@ -2383,7 +2396,6 @@ function loadLandingDiagDraft() {
 
 async function bootstrap() {
   loadLandingDiagDraft();
-  loadBankSeriesFromStorage();
   try {
     state.idOptions = await api('/api/auth/id/options', {ignoreAuth:true});
     const ref = extractRefParam();
@@ -2410,6 +2422,7 @@ async function bootstrap() {
   try {
     const me = await api('/api/auth/me');
     state.user = me.user || me;
+    loadBankSeriesFromStorage();
     const role = String(state.user?.role || 'student').toLowerCase();
     if (role === 'parent') state.tab = 'parent';
     else if (role === 'admin' || role === 'methodist') state.tab = 'admin';
@@ -2581,9 +2594,14 @@ async function loadCurrentTabData() {
     } else if (t === 'profile') {
       const me = await api('/api/auth/me').catch(() => null);
       if (me) state.user = me.user || me;
+      if (state.idOptions?.beta && ['student','parent'].includes(state.user?.role)) state.familyRequests = (await api('/api/beta/family')).items;
+    } else if (t === 'beta-admin') {
+      const [a,i,b] = await Promise.all([api('/api/beta/accounts'),api('/api/beta/invitations'),api('/api/beta/spend')]);
+      state.betaAccounts=a.items; state.betaInvites=i.items; state.betaSpend=b;
     } else if (t === 'parent') {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
+      if (state.idOptions?.beta) state.familyRequests = (await api('/api/beta/family')).items;
     } else if (t === 'admin') {
       const [ov, ts, ls, topicsRes, fnRes, invRes, issRes, famRes, npdRes] = await Promise.all([
         api('/api/admin/overview').catch(() => null),
@@ -2796,6 +2814,7 @@ async function submitActiveExam(auto = false) {
 // =========================================================================
 // A guest gets no token or server account. The selected file lives only in this dialog.
 function openGuestPlayer() {
+  if (!state.idOptions || state.idOptions.beta) return;
   if (state.token || document.getElementById('guest-player')) return;
   const dialog = document.createElement('dialog');
   dialog.id = 'guest-player';
@@ -2936,7 +2955,37 @@ function openGuestPlayer() {
   load();
 }
 
+function renderBetaAuthView() {
+  const reg = state.authMode === 'register' && state.idOptions?.registration_open;
+  const opts = state.idOptions || {};
+  return `<div class="auth-shell"><div class="auth-layout"><section class="auth-hero">
+    <div><span class="logo logo-dark"><span class="logo-mark">${ICONS.zap}</span><span class="logo-txt">без <s>Шпор</s></span></span>
+      <h1>Закрытая бета</h1><p>Индивидуальные кабинеты учеников и родителей. Учебный доступ без заказов и оплаты.</p>
+      ${opts.synthetic_only ? '<div class="notice notice-info">Только вымышленные данные. Внешний ИИ и серверная озвучка отключены.</div>' : ''}</div>
+      <div class="auth-mascots">${mascotSVG('pifagor','idle',70)}${mascotSVG('bayt','happy',70)}</div></section>
+    <section class="auth-card"><h2>${reg ? 'Регистрация по приглашению' : 'Вход в кабинет'}</h2>
+      ${state.idError ? `<p role="alert">${esc(state.idError)}</p>` : ''}
+      ${!opts.registration_open ? '<p class="small muted">Новые приглашения пока закрыты.</p>' : ''}
+      <form id="beta-auth-form" data-mode="${reg ? 'register' : 'login'}">
+        ${reg ? `<div class="field"><label for="beta-code">Код приглашения от владельца</label><input id="beta-code" name="beta_invitation" required autocomplete="off" maxlength="128"></div>
+          <div class="field"><label for="beta-name">Имя или псевдоним</label><input id="beta-name" name="name" required maxlength="120" autocomplete="nickname"></div>
+          <div class="field"><label for="beta-role">Роль из приглашения</label><select id="beta-role" name="role"><option value="student">Ученик</option><option value="parent">Родитель</option><option value="admin">Администратор</option></select></div>
+          <div class="field"><label for="beta-age">Возраст</label><select id="beta-age" name="age_category" required><option value="">Выберите</option><option value="age_14_17">14–17 лет (с подтверждённым согласием представителя)</option><option value="adult_18_plus">18 лет и старше</option></select></div>
+          <div class="field-row"><div class="field"><label for="beta-grade">Класс (для ученика)</label><select id="beta-grade" name="grade">${[8,9,10,11,12].map(g=>`<option value="${g}" ${g===11?'selected':''}>${g}</option>`).join('')}</select></div><div class="field"><label for="beta-exam">Экзамен</label><select id="beta-exam" name="exam_type"><option value="ege">ЕГЭ</option><option value="oge">ОГЭ</option></select></div></div>` : ''}
+        <div class="field"><label for="beta-email">Email</label><input id="beta-email" name="email" type="email" required maxlength="255" autocomplete="username"></div>
+        <div class="field"><label for="beta-password">Пароль${reg?' (не менее 12 символов)':''}</label><input id="beta-password" name="password" type="password" required ${reg?'minlength="12" autocomplete="new-password"':'autocomplete="current-password"'} maxlength="128"></div>
+        ${reg ? `<label class="check-line"><input type="checkbox" name="offer_accepted" required><span>Принимаю <a href="./beta-legal.html?doc=terms" target="_blank" rel="noopener">условия беты</a> (${esc(opts.version)}).</span></label>
+          <label class="check-line"><input type="checkbox" name="consent_pdn" required><span>Даю отдельное <a href="./beta-legal.html?doc=consent" target="_blank" rel="noopener">согласие на обработку данных</a>. <a href="./beta-legal.html?doc=privacy" target="_blank" rel="noopener">Политика приватности</a>.</span></label>` : ''}
+        <button type="submit" class="btn btn-primary btn-lg btn-block">${reg?'Создать аккаунт':'Войти'}</button>
+      </form>
+      ${opts.registration_open ? `<button type="button" class="btn btn-ghost btn-block" data-auth-mode="${reg?'login':'register'}">${reg?'Уже есть аккаунт':'У меня есть приглашение'}</button>` : ''}
+      <p class="xs muted">Для восстановления доступа обратитесь к владельцу беты. Демо-вход и внешние провайдеры отключены.</p>
+    </section></div></div>`;
+}
+
 function renderAuthView() {
+  if (!state.idOptions) return `<div class="auth-shell"><section class="card"><h2>Сервис входа временно недоступен</h2><p>Проверьте соединение и обновите страницу.</p><button class="btn btn-primary" data-beta-retry>Повторить</button></section></div>`;
+  if (state.idOptions?.beta) return renderBetaAuthView();
   const refCode = extractRefParam() || sessionStorage.getItem('id_ref') || '';
   const isReg = Boolean(state.idRegistration && !state.token);
   return `
@@ -3093,16 +3142,17 @@ function getNavItems() {
   if (role === 'parent') {
     return [
       { id: 'parent', label: 'Дети и отчёты', icon: ICONS.users },
-      { id: 'billing', label: 'Оплата подписки', icon: ICONS.wallet },
+      ...(!state.idOptions?.beta ? [{ id: 'billing', label: 'Оплата подписки', icon: ICONS.wallet }] : []),
       { id: 'profile', label: 'Профиль', icon: ICONS.user }
     ];
   }
   if (role === 'admin' || role === 'methodist') {
     return [
       { id: 'admin', label: 'Админка методиста', icon: ICONS.shield },
+      ...(state.idOptions?.beta && state.user?.is_owner ? [{id:'beta-admin',label:'Управление бетой',icon:ICONS.users}] : []),
       { id: 'lectures', label: 'Лекции (предпросмотр)', icon: ICONS.play },
       { id: 'bank', label: 'Банк заданий', icon: ICONS.book },
-      { id: 'tutor', label: 'ИИ-репетитор', icon: ICONS.bot },
+      ...(!state.idOptions?.beta ? [{ id: 'tutor', label: 'ИИ-репетитор', icon: ICONS.bot }] : []),
       { id: 'profile', label: 'Профиль', icon: ICONS.user }
     ];
   }
@@ -3117,7 +3167,7 @@ function getNavItems() {
     { id: 'tutor', label: 'ИИ-репетитор', icon: ICONS.bot },
     { id: 'progress', label: 'Успеваемость', icon: ICONS.chart },
     { id: 'achievements', label: 'Достижения и бонусы', icon: ICONS.award },
-    { id: 'billing', label: 'Подписка и заказы', icon: ICONS.wallet },
+    ...(!state.idOptions?.beta ? [{ id: 'billing', label: 'Подписка и заказы', icon: ICONS.wallet }] : []),
     { id: 'profile', label: 'Профиль', icon: ICONS.user }
   ];
 }
@@ -3163,7 +3213,7 @@ function renderShell(contentHtml) {
         `).join('')}
       </nav>
       <div class="sb-foot">
-        <a href="../" class="sb-link">${ICONS.arrowL} На лендинг</a>
+        ${state.idOptions?.beta ? `<span class="xs muted">${state.idOptions.synthetic_only ? "Тестовые данные" : "Закрытая бета"}${state.user?.beta_access_until ? ` · до ${esc(fmtDate(state.user.beta_access_until))}` : ""}</span>` : `<a href="../" class="sb-link">${ICONS.arrowL} На лендинг</a>`}
         <button type="button" class="sb-link" data-logout>${ICONS.logout} Выйти</button>
       </div>
     </aside>
@@ -3482,7 +3532,7 @@ function renderTodayTab() {
           <b class="teal">${bonus}</b>
         </div>
       </div>
-      <p class="xs muted" style="margin-top:4px">${(showMath && mathUntested) || (showInf && infUntested) ? 'Прогноз появится после первых решённых задач или диагностики.' : '1 бонус = 1 ₽ скидки на подписку (до 15%).'}</p>
+      <p class="xs muted" style="margin-top:4px">${(showMath && mathUntested) || (showInf && infUntested) ? 'Прогноз появится после первых решённых задач или диагностики.' : state.idOptions?.beta ? 'Бонусы отмечают учебные достижения.' : '1 бонус = 1 ₽ скидки на подписку (до 15%).'}</p>
       <button type="button" class="btn btn-soft btn-sm today-ov-btn" data-tab="progress">Вся успеваемость →</button>
     </section>
 
@@ -4079,6 +4129,7 @@ function renderLecturePlayerView() {
       <button type="button" class="btn btn-ghost btn-sm" data-back-topics>${ICONS.arrowL} Ко всем темам</button>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <span class="chip ${inf ? 'chip-violet' : 'chip-blue'}">${esc(subjLabel(topic.subject))} · ${esc(examTypeLabel(topic.exam_type))}</span>
+        ${state.idOptions?.beta ? `<button type="button" class="btn btn-ghost btn-sm" data-beta-feedback="lecture">Сообщить о проблеме</button>` : ""}
         <button type="button" class="btn btn-lime btn-sm" data-complete-lecture="${esc(topic.id)}">Отметить (+5)</button>
         <button type="button" class="btn btn-primary btn-sm" data-start-test="${esc(topic.id)}">Проверить знания</button>
       </div>
@@ -4693,6 +4744,7 @@ function renderLecturePlayerView() {
             <article class="lec-prac-item">
               <div class="test-item-head" style="margin-bottom:6px">
                 <span class="chip chip-blue">Задача ${idx + 1}</span>
+                ${feedbackTaskButton(task, topic.id)}
                 <span class="stars-diff">${diffStars(task.difficulty)}</span>
                 <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(topic.id)}" data-bm-title="${esc(topic.title)}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
               </div>
@@ -4777,7 +4829,7 @@ function renderControlTestView() {
           <h2 style="font-family:var(--fd);font-size:1.5rem;margin:8px 0">${Math.round(score)}% (${correctN}/${res.total ?? test.tasks.length})</h2>
           <p style="font-weight:600">${esc(recText)}</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
-            <span class="chip chip-blue">Доступ ко всем темам тарифа открыт</span>
+            <span class="chip chip-blue">${state.idOptions?.beta ? "Учебный доступ беты" : "Доступ ко всем темам тарифа открыт"}</span>
             ${res.next_review_days ? `<span class="chip chip-teal">Рекомендуем повторить через ${res.next_review_days} дн.</span>` : ''}
             ${res.bonus_awarded ? `<span class="chip chip-lime">+${res.bonus_awarded} бонусных баллов</span>` : ''}
           </div>
@@ -4824,6 +4876,7 @@ function renderControlTestView() {
           <p style="font-size:.95rem;margin-bottom:10px;white-space:pre-wrap">${fmtMd(task.statement_md || task.prompt || task.question)}</p>
           ${renderTaskAnswerInput(task, { scope: 'test', name: `test_${task.id}`, extraAttr: `data-test-task="${esc(task.id)}"`, cls: 'field-input', value: state.testAnswers[task.id] || '', style: 'width:100%;max-width:340px;background:var(--bg);border:1.5px solid var(--line2);border-radius:11px;padding:10px 13px' }, 'Введи ответ')}
           ${renderAnswerQuickPad(inf ? 'inf' : 'math')}
+          ${feedbackTaskButton(task, task.topic_id || test.topicId)}
         </div>
       `).join('')}
       <button type="submit" class="btn btn-lime btn-lg">${test.isGraded === false ? 'Завершить тренировку →' : 'Сдать контрольную на проверку →'}</button>
@@ -4986,6 +5039,7 @@ function renderActiveExamView() {
         <input id="exam-answer-input" type="text" data-exam-answer="${esc(task.id)}" value="${esc(state.examAnswers[task.id] || '')}" placeholder="Введи ответ" autocomplete="off">
       </div>
       ${renderAnswerQuickPad(isInf(exam.subject) ? 'inf' : 'math')}
+      ${feedbackTaskButton(task, task.topic_id)}
     </article>
     ` : `<div class="empty-state"><b>Задания не загружены</b></div>`}
 
@@ -5210,6 +5264,7 @@ function renderBankTab() {
         </div>
         <span class="stars-diff">${diffStars(task.difficulty)}</span>
         <button type="button" class="bm-btn ${state.bookmarkKeys.includes(`task:${task.id}`) ? 'saved' : ''}" data-bookmark-toggle data-bm-kind="task" data-bm-ref="${esc(task.id)}" data-bm-topic="${esc(task.topic_id || '')}" data-bm-title="${esc(task.kim_number ? `Ориентир №${task.kim_number}` : 'Задача')}" title="Сохранить задачу в конспект">${state.bookmarkKeys.includes(`task:${task.id}`) ? '🔖 В конспекте' : '🔖 Сохранить'}</button>
+        ${feedbackTaskButton(task, task.topic_id)}
         <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:.72rem" data-report-task="${esc(task.id)}" data-report-ver="${esc(task.content_version_id || '')}" title="Сообщить об ошибке в задании">🚩 Ошибка?</button>
       </div>
       <div style="font-size:.95rem;margin-bottom:12px;white-space:pre-wrap;overflow-wrap:anywhere">${fmtMd((task.statement_md || task.prompt || task.title || "").replaceAll("=A1*2+$A$1", "`=A1*2+$A$1`"))}</div>
@@ -5533,11 +5588,11 @@ function renderAchievementsTab() {
     <section class="card-dark">
       <span class="chip chip-lime">Бонусный счёт</span>
       <div style="font-family:var(--fd);font-size:2.2rem;color:var(--lime);margin:10px 0">${balance} баллов</div>
-      <p class="small" style="color:#A3ACD6">1 балл = 1 ₽ скидки. Можно списать до <b>15%</b> от чека подписки. Оплата по СБП даёт ещё <b>+15 бонусов</b>.</p>
-      <button type="button" class="btn btn-lime btn-sm" style="margin-top:14px" data-tab="billing">Использовать при оплате →</button>
+      ${state.idOptions?.beta ? `<p class="small" style="color:#A3ACD6">Учебные бонусы, без денежного эквивалента в бете.</p>` : `<p class="small" style="color:#A3ACD6">1 балл = 1 ₽ скидки. Можно списать до <b>15%</b> от чека подписки. Оплата по СБП даёт ещё <b>+15 бонусов</b>.</p>
+      <button type="button" class="btn btn-lime btn-sm" style="margin-top:14px" data-tab="billing">Использовать при оплате →</button>`}
     </section>
 
-    <section class="card-dark" style="background:linear-gradient(155deg,#25195E,#121B3F)">
+    ${state.idOptions?.beta ? "" : `<section class="card-dark" style="background:linear-gradient(155deg,#25195E,#121B3F)">
       <span class="chip chip-violet">🎁 Подари +80 бонусов другу</span>
       <h3 style="font-family:var(--fd);font-size:1.05rem;margin:10px 0">Зови друзей — +80 бонусов обоим</h3>
       <div class="ref-box">
@@ -5549,7 +5604,7 @@ function renderAchievementsTab() {
         <span>Приглашено: <b>${ref.invited_count ?? 0}</b></span>
         <span>Начислено: <b>${ref.earned_points ?? 0} баллов</b></span>
       </div>
-    </section>
+    </section>`}
   </div>
 
   ${renderWeeklyChallengesSection(state.bonuses?.weekly_challenges || state.dashboard?.weekly_challenges)}
@@ -5753,6 +5808,37 @@ function renderBillingTab() {
   </section>`;
 }
 
+function renderFamilyRequests(student) {
+  const items=state.familyRequests||[];
+  const labels={pending:'Ожидает подтверждения',approved:'Связь подтверждена',rejected:'Отклонён',revoked:'Отозван'};
+  return `<div style="margin:12px 0;display:grid;gap:8px">${items.map(r=>`<div class="hint-box"><b>${esc(r.name||'Запрос на связь')}</b>${student&&r.email?` · ${esc(r.email)}`:''}<p>${esc(labels[r.status]||r.status)}</p><div style="display:flex;gap:8px;flex-wrap:wrap">${student&&r.status==='pending'?`<button class="btn btn-primary btn-sm" data-family-decision="approve" data-id="${r.id}">Разрешить статистику</button><button class="btn btn-ghost btn-sm" data-family-decision="reject" data-id="${r.id}">Отклонить</button>`:''}${student&&r.status==='approved'?`<button class="btn btn-ghost btn-sm" data-family-revoke="${r.other_id}">Отозвать связь</button>`:''}</div></div>`).join('') || '<p class="small muted">Запросов пока нет.</p>'}</div>`;
+}
+function feedbackTaskButton(task,topicId) {
+  return state.idOptions?.beta ? `<button type="button" class="btn btn-ghost btn-sm" data-beta-feedback="task" data-task="${esc(task.id)}" data-topic="${esc(topicId||task.topic_id||'')}" data-version="${esc(task.content_version_id||'')}">Сообщить о проблеме</button>` : '';
+}
+function openContextFeedback(btn) {
+  if(document.getElementById('context-feedback'))return;
+  const lecture=btn.dataset.betaFeedback==='lecture';
+  const topic=state.activeTopic;
+  const seg=lecture&&topic?getSegments(topic)[state.activeSegmentIdx]:null;
+  const context=lecture?{area:'lectures',topic_id:topic?.id,segment_id:seg?.id,second:Math.round(getLectureTimeline().segTime*10)/10,content_version_id:seg?.content_version_id||null}:{area:'tasks',topic_id:btn.dataset.topic||null,task_id:Number(btn.dataset.task),content_version_id:Number(btn.dataset.version)||null};
+  state.feedbackContext=context;
+  const dialog=document.createElement('dialog');dialog.id='context-feedback';dialog.className='beta-dialog';
+  dialog.innerHTML=`<form id="context-feedback-form"><h3>Сообщить о проблеме</h3><p class="small muted">Будут переданы только технические данные: ${esc(context.topic_id||'')}${lecture?` · ${esc(context.segment_id||'')} · ${context.second} сек`:` · задача №${context.task_id}${context.content_version_id?` · версия ${context.content_version_id}`:''}`}, версия приложения. Переписка и ответы автоматически не отправляются.</p><div class="field"><label>Оценка<select name="rating">${[1,2,3,4,5].map(n=>`<option ${n===3?'selected':''}>${n}</option>`).join('')}</select></label></div><div class="field"><label>Комментарий<textarea name="message" required minlength="3" maxlength="2000" rows="4" placeholder="Не указывайте имя, контакты, школу или другие личные данные"></textarea></label></div><button type="submit" class="btn btn-primary">Отправить</button> <button type="button" class="btn btn-ghost" data-close-feedback>Отмена</button></form>`;
+  document.body.append(dialog);dialog.querySelector('[data-close-feedback]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.remove();state.feedbackContext=null;},{once:true});dialog.showModal();
+}
+function renderBetaAdminTab(){
+  if(!state.user?.is_owner)return '<p>Требуются права владельца.</p>';
+  const spend=state.betaSpend||{}, ready=state.betaReadiness;
+  return `<section class="card"><h3>Индивидуальное приглашение</h3><p class="small muted">Код показывается один раз. Для несовершеннолетних владелец заранее проверяет полномочия представителя и хранит подтверждение отдельно; укажите только идентификатор документа.</p>
+    <form id="beta-invite-form"><div class="field"><label>Email участника<input name="email" type="email" required></label></div><div class="field-row"><div class="field"><label>Роль<select name="role"><option value="student">Ученик</option><option value="parent">Родитель</option><option value="admin">Администратор</option></select></label></div><div class="field"><label>Возраст<select name="age_category"><option value="adult_18_plus">18+</option><option value="age_14_17">14–17</option></select></label></div></div>
+    <div class="field"><label>Email подтверждённого представителя (14–17 лет)<input name="guardian_email" type="email"></label></div><div class="field"><label>Ссылка/ID подтверждённого согласия (14–17 лет)<input name="consent_ref" maxlength="120"></label></div><div class="field-row"><div class="field"><label>Срок доступа, дней<input type="number" name="access_days" min="1" max="180" value="30" required></label></div><div class="field"><label>Срок кода, дней<input type="number" name="invitation_days" min="1" max="30" value="7" required></label></div></div><button class="btn btn-primary" type="submit">Создать приглашение</button></form>
+    ${state.betaIssuedCode?`<div class="notice notice-ok" style="overflow-wrap:anywhere"><b>Код:</b> <code>${esc(state.betaIssuedCode.code)}</code> <button class="btn btn-soft btn-sm" data-copy="${esc(state.betaIssuedCode.code)}">Копировать</button></div>`:''}</section>
+    <section class="card"><h3>Приглашения</h3>${(state.betaInvites||[]).map(r=>`<div class="beta-admin-row"><span>${esc(r.email)} · ${esc(r.role)} · ${esc(r.status)} · до ${esc(fmtDate(r.expires_at))}</span>${r.status==='pending'?`<button class="btn btn-ghost btn-sm" data-beta-action="invite-revoke" data-id="${r.id}">Отозвать</button>`:''}</div>`).join('')||'<p class="muted">Нет приглашений.</p>'}</section>
+    <section class="card"><h3>Аккаунты</h3>${(state.betaAccounts||[]).map(u=>`<div class="beta-admin-row"><span>${esc(u.email)} · ${u.is_owner?'владелец':esc(u.role)} · ${u.access_allowed?'доступен':'нет доступа'}</span>${u.is_owner?'':`<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-soft btn-sm" data-beta-action="access" data-id="${u.id}" data-active="${!u.is_active}">${u.is_active?'Отключить':'Включить'}</button><button class="btn btn-ghost btn-sm" data-beta-action="sessions" data-id="${u.id}">Отозвать сессии</button>${u.role==='student'&&!u.is_active?`<button class="btn btn-ghost btn-sm" data-beta-action="reset" data-id="${u.id}">Сбросить прогресс</button>`:''}</div>`}</div>`).join('')}</section>
+    <section class="card"><h3>Лимиты расходов (UTC)</h3><p>Внешние LLM/OCR отключены. Озвучка: ${spend.tts_enabled?'включена':'выключена'}. Лимит: ${(spend.daily_limit_kopeks||0)/100} ₽ в день; на участника ${(spend.user_daily_limit_kopeks||0)/100} ₽.</p>${(spend.items||[]).map(r=>`<p>${r.user_id===0?'Всего':`Участник #${r.user_id}`}: резерв ${(r.reserved_kopeks/100).toFixed(2)} ₽ · ${r.calls} вызовов</p>`).join('')}</section>
+    <section class="card"><h3>Проверка готовности материалов</h3><button class="btn btn-soft" data-beta-action="readiness">Проверить выпуск</button>${ready?`<p>${ready.content.ready?'Набор прошёл автоматическую проверку':'Выпуск заблокирован: тем с недостающими материалами '+ready.content.blocked_topics.length}. ${ready.synthetic_only?'Синтетический стенд.':''}</p><details><summary>Подробности</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(ready.content,null,2))}</pre></details>`:''}</section>`;
+}
 function renderProfileTab() {
   const u = state.user || {};
   const subj = Array.isArray(u.subjects) ? u.subjects : String(u.subjects || 'math,inf').split(',');
@@ -5800,9 +5886,9 @@ function renderProfileTab() {
       </form>
     </section>
 
-    <section class="card">
+    ${!state.idOptions?.beta || u.role === "student" ? `    <section class="card">
       <h3 class="card-title" style="margin-bottom:10px">Привязка родителя</h3>
-      <p class="small muted" style="margin-bottom:14px">Передай этот код родителю, чтобы он видел твой прогресс, прогноз баллов и еженедельные отчёты. Переписка с ИИ-помощником остаётся приватной.</p>
+      <p class="small muted" style="margin-bottom:14px">${state.idOptions?.beta ? "Передай код родителю. После запроса отдельно подтверди конкретную связь и показ статистики." : "Передай этот код родителю, чтобы он видел твой прогресс, прогноз баллов и еженедельные отчёты."} Переписка с ИИ-помощником остаётся приватной.</p>
       ${inviteCode ? `
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border:1.5px dashed var(--blue);border-radius:13px;padding:12px 14px">
           <code style="font-size:1.1rem;font-weight:800;color:var(--blue)">${esc(inviteCode)}</code>
@@ -5820,7 +5906,8 @@ function renderProfileTab() {
           Возраст: ${({under_14:'до 14 лет', age_14_17:'14–17 лет', adult_18_plus:'18 лет и старше'})[u.age_category] || 'не указан'}
         </div>
       </div>
-    </section>
+      ${state.idOptions?.beta ? `<button type="button" class="btn btn-soft btn-sm" data-family-rotate>Обновить код</button>${renderFamilyRequests(true)}` : ""}
+    </section>` : ""}
 
     <section class="card" style="grid-column:1/-1">
       <h3 class="card-title" style="margin-bottom:8px">💬 Оставить отзыв бета-теста</h3>
@@ -5859,8 +5946,9 @@ function renderParentTab() {
     <h3 class="card-title" style="margin-bottom:10px">Привязать ребёнка по коду</h3>
     <form id="parent-link-form" class="qa-input-row">
       <input name="code" type="text" required placeholder="Введи код приглашения из профиля ученика">
-      <button type="submit" class="btn btn-primary">Привязать</button>
+      <button type="submit" class="btn btn-primary">${state.idOptions?.beta ? "Запросить связь" : "Привязать"}</button>
     </form>
+    ${state.idOptions?.beta ? `<p class="small muted">Отчёт появится только после подтверждения учеником и разрешения передачи статистики.</p>${renderFamilyRequests(false)}` : ""}
   </section>
 
   <div class="notice notice-info">
@@ -5873,7 +5961,7 @@ function renderParentTab() {
       const wr = c.weekly_report && typeof c.weekly_report === 'object' ? c.weekly_report : null;
       const wrText = typeof c.weekly_report === 'string' ? c.weekly_report : (wr?.summary_text || '');
       const sub = c.subscription;
-      const subLabel = sub ? (sub.tariff_code === 'pro_both' || (Array.isArray(sub.subjects) && sub.subjects.length >= 2) ? 'PRO · 2 предмета' : 'PRO · 1 предмет') : 'Бесплатный тариф';
+      const subLabel = state.idOptions?.beta ? 'Учебный доступ беты' : sub ? (sub.tariff_code === 'pro_both' || (Array.isArray(sub.subjects) && sub.subjects.length >= 2) ? 'PRO · 2 предмета' : 'PRO · 1 предмет') : 'Бесплатный тариф';
       const tpList = Array.isArray(c.topics_progress) ? c.topics_progress : [];
       const doneTopics = tpList.filter((t) => t.progress_pct > 0 || t.attempts_total > 0 || t.lecture_completed);
       return `
@@ -5992,7 +6080,7 @@ function renderParentTab() {
           `).join('') : `<p class="xs muted">Пробники пока не сдавались.</p>`}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn btn-lime" style="flex:1" data-pay-for-child="${esc(c.id)}">Оплатить подписку за ребёнка</button>
+          ${state.idOptions?.beta ? "" : `<button type="button" class="btn btn-lime" style="flex:1" data-pay-for-child="${esc(c.id)}">Оплатить подписку за ребёнка</button>`}
           <button type="button" class="btn btn-ghost btn-sm" data-unlink-child="${esc(c.id)}">Отвязать</button>
         </div>
       </article>`;
@@ -6280,12 +6368,12 @@ function renderAdminTab() {
   <div class="kpi-grid">
     <div class="kpi"><span class="kpi-label">Пользователей</span><span class="kpi-val blue">${ov.users_total ?? 0}</span></div>
     <div class="kpi"><span class="kpi-label">Задач в банке</span><span class="kpi-val violet">${ov.tasks_total ?? tasks.length}</span></div>
-    <div class="kpi"><span class="kpi-label">Оплаченных заказов</span><span class="kpi-val teal">${ov.orders_paid ?? 0}</span></div>
-    <div class="kpi"><span class="kpi-label">Заявок с лендинга</span><span class="kpi-val">${ov.leads_total ?? leads.length}</span></div>
+    ${state.idOptions?.beta ? `<div class="kpi"><span class="kpi-label">Попыток участников</span><span class="kpi-val teal">${ov.attempts_total ?? 0}</span></div>` : `<div class="kpi"><span class="kpi-label">Оплаченных заказов</span><span class="kpi-val teal">${ov.orders_paid ?? 0}</span></div>`}
+    <div class="kpi"><span class="kpi-label">${state.idOptions?.beta ? "Отзывы беты" : "Заявки с лендинга"}</span><span class="kpi-val">${ov.leads_total ?? leads.length}</span></div>
   </div>
   ${state.adminFunnel ? `
     <section class="card" style="margin-bottom:16px">
-      <h3 class="card-title" style="margin-bottom:10px">📊 Воронка и активность (Этап 7)</h3>
+      <h3 class="card-title" style="margin-bottom:10px">📊 ${state.idOptions?.beta ? `Когорта: ${esc(state.adminFunnel.cohort || "beta")}` : "Воронка и активность (Этап 7)"}</h3>
       <div class="kpi-grid" style="margin-bottom:0">
         <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Визитов лендинга</span><b class="kpi-val">${state.adminFunnel.landing_views ?? 0}</b></div>
         <div class="kpi" style="box-shadow:none;background:var(--bg)"><span class="kpi-label">Диагностик</span><b class="kpi-val blue">${state.adminFunnel.diagnostic_complete ?? 0}</b></div>
@@ -7100,7 +7188,8 @@ function render() {
       case 'tutor': view = renderTutorTab(); break;
       case 'progress': view = renderProgressTab(); break;
       case 'achievements': view = renderAchievementsTab(); break;
-      case 'billing': view = renderBillingTab(); break;
+      case 'billing': view = state.idOptions?.beta ? '<p>Учебный доступ уже включён в бету.</p>' : renderBillingTab(); break;
+      case 'beta-admin': view = renderBetaAdminTab(); break;
       case 'profile': view = renderProfileTab(); break;
       case 'parent': view = renderParentTab(); break;
       case 'admin': view = renderAdminTab(); break;
@@ -7139,6 +7228,9 @@ function render() {
 function renderAssistantPanel() {
   const panel = document.getElementById('assistant-panel');
   if (!panel) return;
+  const fab = document.getElementById('assistant-fab');
+  if (fab) fab.style.display = state.idOptions?.beta ? 'none' : '';
+  if (state.idOptions?.beta) { panel.hidden = true; return; }
   panel.hidden = !state.assistantOpen;
   if (!state.assistantOpen) return;
 
@@ -7902,6 +7994,34 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  const fb = target.closest('[data-beta-feedback]');
+  if (fb) { openContextFeedback(fb); return; }
+  const betaAction=target.closest('[data-beta-action]');
+  if(betaAction){
+    const id=betaAction.dataset.id, action=betaAction.dataset.betaAction;
+    try {
+      if(action==='access') { if(!confirm('Изменить доступ участника? Все его текущие сессии будут отозваны.'))return; await api(`/api/beta/accounts/${id}`,{method:'PATCH',body:{active:betaAction.dataset.active==='true'}}); }
+      if(action==='sessions') { await api(`/api/beta/accounts/${id}/revoke-sessions`,{method:'POST'}); }
+      if(action==='reset') { if(!confirm('Сбросить учебный прогресс только этого ученика? Отменить нельзя.'))return; await api(`/api/beta/accounts/${id}/reset-progress`,{method:'POST',body:{confirm:true}}); }
+      if(action==='invite-revoke') await api(`/api/beta/invitations/${id}`,{method:'DELETE'});
+      if(action==='readiness'){ state.betaReadiness=await api('/api/beta/readiness'); render(); return; }
+      await loadCurrentTabData(); toast('Изменение сохранено','success');
+    } catch(err){toast(err.message,'error');} return;
+  }
+  const familyAction=target.closest('[data-family-decision],[data-family-revoke],[data-family-rotate]');
+  if(familyAction){
+    try {
+      if(familyAction.hasAttribute('data-family-decision')) {
+        const approve=familyAction.dataset.familyDecision==='approve';
+        if(approve && !confirm('Разрешить указанному родителю видеть прогресс и получать уведомления? Переписка останется приватной.'))return;
+        await api(`/api/beta/family/${familyAction.dataset.id}/decision`,{method:'POST',body:{approve,share_statistics:approve}});
+      } else if(familyAction.hasAttribute('data-family-revoke')) {
+        if(!confirm('Отозвать связь и доступ к отчётам?'))return;
+        await api(`/api/parent/children/${familyAction.dataset.familyRevoke}`,{method:'DELETE'});
+      } else await api('/api/beta/family/rotate-code',{method:'POST'});
+      await loadCurrentTabData(); await loadNotifications();
+    } catch(err){toast(err.message,'error');} return;
+  }
   // Auth mode toggle & password reset toggle
   const authMode = target.closest('[data-auth-mode]');
   if (authMode) {
@@ -7916,6 +8036,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (target.closest('[data-beta-retry]')) { location.reload(); return; }
   if (target.closest('[data-guest-player]')) { openGuestPlayer(); return; }
   // Quick Demo Login
   const demoBtn = target.closest('[data-demo-role]');
@@ -7952,6 +8073,7 @@ document.addEventListener('click', async (e) => {
   // Logout
   if (target.closest('[data-logout]')) {
     clearSession();
+    if (state.idOptions?.beta) { location.reload(); return; }
     toast('Вы вышли из аккаунта', 'info');
     render();
     return;
@@ -7963,7 +8085,9 @@ document.addEventListener('click', async (e) => {
     stopSpeech();
     stopExamTimer();
     state.menuOpen = false;
-    state.tab = tabBtn.getAttribute('data-tab');
+    const nextTab = tabBtn.getAttribute('data-tab');
+    if (state.idOptions?.beta && !getNavItems().some(n => n.id === nextTab)) return;
+    state.tab = nextTab;
     state.activeTopic = null;
     state.activeTest = null;
     state.testResult = null;
@@ -9364,6 +9488,40 @@ document.addEventListener('submit', async (e) => {
   const form = e.target;
 
 
+  if (form.id === 'beta-auth-form') {
+    e.preventDefault();
+    const fd = new FormData(form), reg = form.dataset.mode === 'register';
+    const body = {email: String(fd.get('email')||'').trim(), password: String(fd.get('password')||'')};
+    if (reg) Object.assign(body, {beta_invitation: String(fd.get('beta_invitation')||'').trim(), name: String(fd.get('name')||'').trim(), role: fd.get('role'), age_category: fd.get('age_category'), grade: Number(fd.get('grade')), exam_type: fd.get('exam_type'), subjects:['math','inf'], target_score:fd.get('exam_type')==='oge'?4:80, offer_accepted:fd.has('offer_accepted'), consent_pdn:fd.has('consent_pdn'), offer_version:state.idOptions.version});
+    const btn=form.querySelector('button[type=submit]'); btn.disabled=true;
+    try {
+      const res = await api(`/api/auth/${reg?'register':'login'}`, {method:'POST',body,ignoreAuth:true});
+      saveSession(res.token,res.user);
+      state.authMode='login'; state.authDiagDraft=null; state.bankSeries=null;
+      history.replaceState(null,'',location.pathname);
+      state.tab=res.user.role==='parent'?'parent':res.user.role==='admin'?(res.user.is_owner?'beta-admin':'admin'):'today';
+      await loadCurrentTabData(); loadNotifications();
+    } catch(err) { toast(err.message,'error'); }
+    finally { btn.disabled=false; }
+    return;
+  }
+  if (form.id === 'beta-invite-form') {
+    e.preventDefault();
+    const fd=new FormData(form), body=Object.fromEntries(fd.entries());
+    body.access_days=Number(body.access_days); body.invitation_days=Number(body.invitation_days);
+    body.guardian_email=body.guardian_email.trim()||null; body.consent_ref=body.consent_ref.trim()||null;
+    const btn=form.querySelector('button[type=submit]'); btn.disabled=true;
+    try { state.betaIssuedCode=await api('/api/beta/invitations',{method:'POST',body}); await loadCurrentTabData(); }
+    catch(err){toast(err.message,'error');} finally {btn.disabled=false;}
+    return;
+  }
+  if (form.id === 'context-feedback-form') {
+    e.preventDefault(); const fd=new FormData(form);
+    try { const r=await api('/api/feedback',{method:'POST',body:{...state.feedbackContext,rating:Number(fd.get('rating')),message:String(fd.get('message')).trim()}});
+      form.closest('dialog').close(); toast(`Отзыв отправлен: ${r.ticket_number}`,'success');
+    } catch(err){toast(err.message,'error');}
+    return;
+  }
   if (form.id === 'auth-form') {
     e.preventDefault();
     const fd = new FormData(form);
@@ -9690,7 +9848,7 @@ document.addEventListener('submit', async (e) => {
     const code = String(new FormData(form).get('code') || '').trim();
     try {
       await api('/api/parent/link', { method: 'POST', body: { invite_code: code } });
-      toast('Ребёнок успешно привязан!', 'success');
+      toast(state.idOptions?.beta ? 'Запрос отправлен. Ученик должен подтвердить связь.' : 'Ребёнок успешно привязан!', 'success');
       await loadCurrentTabData();
     } catch (err) {
       toast(err.message || 'Не удалось привязать код', 'error');

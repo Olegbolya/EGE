@@ -63,11 +63,13 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(actual_hex, expected_hex)
 
 
-def create_access_token(user_id: int, role: str) -> str:
+def create_access_token(user_id: int, role: str, session_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "role": role,
+        "sv": session_version,
+        "beta": settings.BETA_MODE,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=settings.JWT_EXPIRE_HOURS)).timestamp()),
     }
@@ -100,7 +102,15 @@ def get_optional_user(
         user_id = int(payload["sub"])
     except (HTTPException, KeyError, ValueError):
         return None
-    return db.get(User, user_id)
+    user = db.get(User, user_id)
+    return user if user and valid_session(user, payload) else None
+
+
+def valid_session(user: User, payload: dict) -> bool:
+    from app.beta import account_allowed
+    return (account_allowed(user) and payload.get("role") == user.role
+            and payload.get("sv", 0) == user.session_version
+            and bool(payload.get("beta", False)) == settings.BETA_MODE)
 
 
 def get_current_user(
@@ -121,10 +131,10 @@ def get_current_user(
             detail="Некорректный токен.",
         ) from exc
     user = db.get(User, user_id)
-    if not user:
+    if not user or not valid_session(user, payload):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Пользователь не найден.",
+            detail="Сессия недействительна или доступ отозван.",
         )
     return user
 
@@ -216,7 +226,7 @@ _RL_CLEANUP_TICKS = 0
 
 def check_rate_limit(bucket: str, max_calls: int, window_sec: int = 60) -> None:
     """Enforce sliding-window rate limit stored in DB; raises HTTP 429 on overflow."""
-    if os.getenv("DISABLE_RATE_LIMIT") == "1":
+    if not settings.BETA_MODE and os.getenv("DISABLE_RATE_LIMIT") == "1":
         return
 
     global _RL_CLEANUP_TICKS

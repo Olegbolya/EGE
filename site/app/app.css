@@ -1073,3 +1073,9 @@ body:has(.cinema-shell) .content{padding-bottom:112px}
 .visual-board .vb-line.is-related{opacity:1;background:rgba(197,244,103,.12);border-color:rgba(197,244,103,.7)}
 .visual-board .vb-line.is-related .vb-ln{background:var(--lime);color:#142202}
 .visual-board .vb-line.is-related .katex{color:#fff}
+
+/* Closed beta controls: accessible on narrow screens. */
+.beta-dialog{width:min(480px,calc(100vw - 28px));max-height:85vh;overflow:auto;padding:20px;border:1px solid var(--line2);border-radius:16px;background:var(--sur);color:var(--txt)}
+.beta-dialog::backdrop{background:rgba(14,22,44,.65)}
+.beta-dialog textarea,.beta-dialog select,.beta-admin-row{width:100%;overflow-wrap:anywhere}
+.beta-admin-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line2)}

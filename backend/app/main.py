@@ -17,7 +17,7 @@ from app.content_governance import (
 )
 from app.database import Base, SessionLocal, engine
 from app.models import Task
-from app.routers import admin, auth, social, billing, exams, learning, parent, public, tutor
+from app.routers import admin, auth, social, beta, billing, exams, learning, parent, public, tutor
 from app.seed import seed_database
 
 
@@ -58,7 +58,14 @@ def _apply_schema_migrations(target_engine) -> None:
             ("responsible_id", "INTEGER"),
             ("content_version_id", "INTEGER"),
         ],
+        "notifications": [("child_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE")],
         "users": [
+            ("is_active", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
+            ("session_version", "INTEGER NOT NULL DEFAULT 0"),
+            ("is_owner", f"BOOLEAN NOT NULL DEFAULT {bool_false}"),
+            ("beta_cohort", "VARCHAR(12)"),
+            ("beta_access_until", ts_type),
+            ("beta_guardian_email", "VARCHAR(255)"),
             ("age_category", "VARCHAR(20) DEFAULT 'adult_18_plus'"),
             ("offer_accepted", f"BOOLEAN DEFAULT {bool_false}"),
             ("offer_version", "VARCHAR(40)"),
@@ -188,6 +195,8 @@ def _initialize_bank(db):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    from app.beta import validate_beta_settings
+    validate_beta_settings()
     if engine.dialect.name == "postgresql":
         with engine.connect() as lock_conn:
             lock_conn.execute(text("SELECT pg_advisory_lock(84729103)"))
@@ -216,6 +225,55 @@ app = FastAPI(
     description="Бэкенд ИИ-школы подготовки к ЕГЭ и ОГЭ по математике и информатике",
     lifespan=lifespan,
 )
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials
+from app.security import get_optional_user
+
+
+@app.middleware("http")
+async def closed_beta_gate(request: Request, call_next):
+    if not settings.BETA_MODE or request.method == "OPTIONS":
+        return await call_next(request)
+    path = request.url.path.rstrip("/")
+    def deny(code=403, message="Недоступно в закрытой бете."):
+        return JSONResponse({"detail": message}, status_code=code, headers={"Cache-Control": "no-store"})
+    if path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+        return deny(404)
+    if not path.startswith("/api/"):
+        return await call_next(request)
+    # No public content, public telemetry, OAuth, payment operations or privileged demo entry.
+    if (path == "/api/auth/demo-login" or path.startswith(("/api/orders", "/api/billing", "/api/admin/finance", "/api/landing"))
+            or path in ("/api/tariffs", "/api/leads", "/api/site-assistant")
+            or (path.startswith("/api/auth/id/") and path != "/api/auth/id/options")):
+        return deny()
+    public = {"/api/health", "/api/auth/id/options", "/api/auth/login", "/api/auth/register", "/api/legal/operator"}
+    if path not in public and path not in {"/api/beta/legal/terms", "/api/beta/legal/privacy", "/api/beta/legal/consent"}:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            return deny(401, "Требуется индивидуальный аккаунт закрытой беты.")
+        # Synchronous DB work off the event loop.
+        from starlette.concurrency import run_in_threadpool
+        def resolve():
+            with SessionLocal() as db:
+                return get_optional_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), db)
+        user = await run_in_threadpool(resolve)
+        if user is None:
+            return deny(401, "Сессия недействительна или доступ отозван.")
+        common = path in ("/api/auth/me", "/api/profile", "/api/notifications", "/api/notifications/read", "/api/feedback", "/api/meta/version", "/api/events")
+        if user.role == "parent" and not (common or path.startswith(("/api/parent/", "/api/beta/family"))):
+            return deny()
+        if user.role == "student" and (path.startswith("/api/admin/") or
+                (path.startswith("/api/parent/") and not (request.method == "DELETE" and path.startswith("/api/parent/children/")))):
+            return deny()
+        if user.role == "admin" and not (common or path.startswith(("/api/admin/", "/api/beta/", "/api/content/issues")) or
+                (request.method == "GET" and path.startswith(("/api/topics", "/api/tasks", "/api/practice/catalog")))):
+            return deny()
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -250,6 +308,7 @@ def student_build_metadata(db=Depends(get_db)):
 
 for _r in (
     public_routes,
+    beta.router,
     auth.router,
     social.router,
     learning.router,

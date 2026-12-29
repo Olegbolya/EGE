@@ -29,6 +29,8 @@ def digest(value: str) -> str:
 
 
 def configured():
+    if settings.BETA_MODE:
+        return {}
     origin = settings.PUBLIC_BASE_URL.rstrip("/")
     parts = urlsplit(origin)
     if (parts.scheme != "https" or not parts.hostname or parts.username is not None
@@ -41,7 +43,9 @@ def configured():
 @router.get("/options")
 def options():
     return {"providers": list(configured()), "version": settings.LEGAL_DOCS_VERSION,
-            "demo": settings.PUBLICATION_MODE == "development" and settings.ENABLE_DEMO_LOGIN}
+            "demo": not settings.BETA_MODE and settings.PUBLICATION_MODE == "development" and settings.ENABLE_DEMO_LOGIN,
+            "beta": settings.BETA_MODE, "synthetic_only": settings.BETA_LOCAL_TEST,
+            "registration_open": settings.BETA_MODE and (settings.BETA_LOCAL_TEST or settings.BETA_RELEASE_READY)}
 
 
 def callback(provider):
@@ -143,11 +147,14 @@ def finish(request: Request, response: Response, payload: dict | None = None, db
         raise HTTPException(409, "Запрос уже обработан.")
     response.delete_cookie(COOKIE, path="/", secure=True, httponly=True)
     if user:
+        from app.beta import account_allowed
+        if not account_allowed(user):
+            raise HTTPException(401, "Доступ отозван.")
         if user.password_hash != "!social":
             raise HTTPException(409, "Автоматическое объединение запрещено.")
         _touch_streak(user)
         db.commit()
-        return {"token": create_access_token(user.id, user.role), "user": _serialize_user(user)}
+        return {"token": create_access_token(user.id, user.role, user.session_version), "user": _serialize_user(user)}
     from pydantic import ValidationError
     try:
         form = RegisterIn.model_validate({**payload, "email": key, "password": secrets.token_hex(24),

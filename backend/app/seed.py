@@ -731,7 +731,7 @@ def seed_database(db: Session) -> None:
     check_bank.seed_checks(db, TOPICS_SEED)
 
     # 4. Demo accounts (only when ENABLE_DEMO_LOGIN=true)
-    if settings.ENABLE_DEMO_LOGIN:
+    if settings.ENABLE_DEMO_LOGIN and not settings.BETA_MODE:
         demo_student = db.scalar(select(User).where(User.email == "student@demo.bezshpor.ru"))
         if not demo_student:
             demo_student = User(

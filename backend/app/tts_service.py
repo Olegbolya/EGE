@@ -566,7 +566,7 @@ def _build_timings_payload(parts: list[str], durations_ms: list[int]) -> dict[st
     return {"d": cur_ms, "c": entries}
 
 
-def synthesize_speech_with_timings(text: str, mascot: str = "pifagor") -> tuple[bytes, str, bool, str, dict[str, object]]:
+def synthesize_speech_with_timings(text: str, mascot: str = "pifagor", *, before_provider_calls=None) -> tuple[bytes, str, bool, str, dict[str, object]]:
     norm = normalize_speech_text(text, mascot=mascot)
     if not norm:
         raise RuntimeError("Empty speech text")
@@ -617,6 +617,10 @@ def synthesize_speech_with_timings(text: str, mascot: str = "pifagor") -> tuple[
         hints.append({"role": role})
     hints.append({"speed": speed})
 
+    if settings.BETA_MODE:
+        if before_provider_calls is None or not settings.BETA_TTS_ENABLED or settings.BETA_LOCAL_TEST:
+            raise RuntimeError("External TTS is not enabled for this beta call")
+        before_provider_calls(len(parts))
     mp3_parts: list[bytes] = []
     part_durs_ms: list[int] = []
     with httpx.Client(timeout=30.0) as client:
@@ -652,11 +656,12 @@ def synthesize_speech_with_timings(text: str, mascot: str = "pifagor") -> tuple[
     timings = _build_timings_payload(parts, part_durs_ms)
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    tmp_path = cache_path.with_suffix(".mp3.tmp")
+    import secrets
+    tmp_path = cache_path.with_suffix(f".{secrets.token_hex(8)}.mp3.tmp")
     tmp_path.write_bytes(audio)
     tmp_path.replace(cache_path)
     try:
-        meta_tmp = meta_path.with_suffix(".json.tmp")
+        meta_tmp = meta_path.with_suffix(f".{secrets.token_hex(8)}.json.tmp")
         meta_tmp.write_text(json.dumps(timings, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         meta_tmp.replace(meta_path)
     except Exception:

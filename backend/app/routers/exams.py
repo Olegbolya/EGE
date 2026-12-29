@@ -244,6 +244,7 @@ def start_mock_exam(
         "subject": exam.subject,
         "exam_type": exam.exam_type,
         "skill_matrix_version": "2026-v2",
+        "score_kind": "training_percent",
         "covered_topics_count": len({t.topic_id for t in tasks}),
         "time_limit_sec": exam.time_limit_sec,
         "started_at": exam.started_at.isoformat(),
@@ -305,6 +306,7 @@ def submit_mock_exam(
             "total": exam.total,
             "primary_score": exam.primary_score,
             "scaled_score": exam.scaled_score,
+            "score_kind": "training_percent",
             "grade_oge": exam.grade_oge,
             "elapsed_sec": max(0, elapsed),
             "weak_topics": weak_topics,
@@ -464,6 +466,7 @@ def submit_mock_exam(
         "total": total,
         "primary_score": primary_score,
         "scaled_score": scaled_score,
+        "score_kind": "training_percent",
         "grade_oge": grade_oge,
         "elapsed_sec": elapsed_sec,
         "weak_topics": weak_topics,
@@ -497,6 +500,7 @@ def list_mock_exam_history(
             "total": e.total,
             "primary_score": e.primary_score,
             "scaled_score": e.scaled_score,
+            "score_kind": "training_percent",
             "grade_oge": e.grade_oge,
             "weak_topics": [
                 {"topic_id": w_tid, "title": topic_map[w_tid].title if w_tid in topic_map else w_tid}

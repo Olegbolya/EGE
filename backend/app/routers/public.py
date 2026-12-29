@@ -268,6 +268,15 @@ def track_event(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_user),
 ):
+    if settings.BETA_MODE:
+        if not user:
+            raise HTTPException(401, "Требуется аккаунт.")
+        if payload.event not in {"lecture_open", "lecture_complete", "task_attempt", "diagnostic_open", "exam_open", "feedback_open", "session_start"}:
+            return {"ok": True}
+        check_rate_limit(f"beta_events:{user.id}", 60, 60)
+        db.add(AnalyticsEvent(user_id=user.id, event=payload.event, meta={"cohort": user.beta_cohort}))
+        db.commit()
+        return {"ok": True}
     ev = AnalyticsEvent(
         user_id=user.id if user else None,
         event=payload.event,
@@ -311,6 +320,11 @@ def create_content_issue(
 ):
     """Report a content/key/formatting issue WITHOUT attaching chat history (Section 9)."""
     cv_id = payload.content_version_id
+    comment = (payload.comment or "").strip() or None
+    if settings.BETA_MODE and user:
+        from app.security import anonymize_text
+        check_rate_limit(f"content_issue:{user.id}", 10, 60)
+        comment = anonymize_text(comment or "", extra_names=user.name.split()) or None
     if cv_id is None and payload.task_id is not None:
         task = db.get(Task, payload.task_id)
         if task:
@@ -322,7 +336,7 @@ def create_content_issue(
         lecture_segment_id=payload.lecture_segment_id,
         content_version_id=cv_id,
         reason=payload.reason,
-        comment=(payload.comment or "").strip() or None,
+        comment=comment,
         status="new",
     )
     db.add(issue)

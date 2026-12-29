@@ -989,7 +989,7 @@ def test_alembic_upgrade_head_on_fresh_sqlite(tmp_path):
         assert "route_prefs" in user_cols
         with engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert ver == "0004_bookmarks"
+        assert ver == "0005_closed_beta"
     finally:
         engine.dispose()
 

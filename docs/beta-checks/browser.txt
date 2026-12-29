@@ -1,0 +1,1 @@
+Chromium: net::ERR_BLOCKED_BY_ADMINISTRATOR for both direct loopback and intercepted localhost requests. Browser test not passed in this environment. No real Safari/WebKit or audio verification.

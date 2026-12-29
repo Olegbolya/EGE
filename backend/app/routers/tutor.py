@@ -159,6 +159,10 @@ def tutor_chat(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if settings.BETA_MODE and payload.task_id:
+        from app.content_governance import is_task_publishable
+        if not is_task_publishable(db, db.get(Task, payload.task_id), channel="free_practice")[0]:
+            raise HTTPException(403, "Материал недоступен.")
     if is_commercial_mode() and payload.lecture_segment_id:
         lecture = get_lecture(payload.topic_id) if payload.topic_id else None
         segment = next((s for s in (lecture or {}).get("segments", [])
@@ -256,7 +260,9 @@ def tutor_check_part2(
     check_rate_limit(f"part2:{user.id}", 15, 60)
     sub = _get_active_subscription(db, user.id)
     free_demo = False
-    if sub:
+    if settings.BETA_MODE:
+        sub = None  # No subscription or paid verification in beta.
+    elif sub:
         if sub.part2_limit > 0 and sub.part2_used >= sub.part2_limit:
             raise HTTPException(
                 status_code=429,
@@ -369,6 +375,8 @@ def code_run(
     payload: CodeRunIn,
     _current_user: User = Depends(get_current_user),
 ):
+    if settings.BETA_MODE and not settings.BETA_LOCAL_TEST:
+        raise HTTPException(503, "Серверное исполнение кода в закрытой бете отключено. Используйте локальный тренажёр.")
     check_rate_limit(f"code_run:{_current_user.id}", 30, 60)
     return run_python_sandbox(payload.code, payload.stdin)
 
@@ -455,8 +463,12 @@ def tts_synthesize(
         expected = " ".join(re.sub(r"<[^>]+>", " ", str(speech)).split())[:1500]
         if not expected or payload.text != expected:
             raise HTTPException(403, "Текст не совпадает с разрешённой версией.")
+    from app.beta import reserve_tts
+    if settings.BETA_MODE and (not settings.BETA_TTS_ENABLED or settings.BETA_LOCAL_TEST):
+        raise HTTPException(503, "Серверная озвучка в бете отключена. Доступен текст лекции.")
     try:
-        audio, media_type, hit, voice, timings = synthesize_speech_with_timings(payload.text, payload.mascot)
+        kwargs = {"before_provider_calls": lambda n: reserve_tts(db, _current_user, n)} if settings.BETA_MODE else {}
+        audio, media_type, hit, voice, timings = synthesize_speech_with_timings(payload.text, payload.mascot, **kwargs)
     except (RuntimeError, httpx.HTTPError) as exc:
         logger.warning("TTS unavailable (%s): %s", payload.mascot, exc)
         raise HTTPException(status_code=503, detail="Озвучка временно недоступна.")

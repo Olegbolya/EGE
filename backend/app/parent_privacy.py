@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import (
     Attempt,
     LectureCompletion,
@@ -20,7 +21,9 @@ from app.models import (
 
 def can_notify_parent_stats(child: User) -> bool:
     """Single guard determining whether progress/stat notifications may be sent to linked parents."""
-    return bool(getattr(child, "parent_stats_enabled", True))
+    from app.config import settings
+    from app.beta import account_allowed
+    return bool(child.parent_stats_enabled and (not settings.BETA_MODE or account_allowed(child)))
 
 
 def build_parent_child_view(
@@ -49,7 +52,7 @@ def build_parent_child_view(
         "exam_type": child.exam_type,
         "subjects": child.subjects or ["math", "inf"],
         "target_score": child.target_score,
-        "access_basis": "По коду-приглашению ученика",
+        "access_basis": "По подтверждённому запросу" if settings.BETA_MODE else "По коду-приглашению ученика",
         "linked_at": link.created_at.isoformat() if link.created_at else None,
         "stats_enabled": stats_enabled,
         "stats_hidden_notice": hidden_notice,
@@ -70,9 +73,9 @@ def build_parent_child_view(
         if include_full_analytics:
             sub = _get_active_subscription(db, child.id)
             empty_view.update({
-                "email": None if child.password_hash == "!social" else child.email,
+                "email": None if settings.BETA_MODE or child.password_hash == "!social" else child.email,
                 "topics_progress": [],
-                "subscription": _serialize_subscription(sub),
+                "subscription": None if settings.BETA_MODE else _serialize_subscription(sub),
                 "mock_exams": [],
                 "weekly_dynamics": [],
                 "activity_heatmap": [],
@@ -145,6 +148,7 @@ def build_parent_child_view(
             "correct_count": e.correct_count,
             "total": e.total,
             "scaled_score": e.scaled_score,
+            "score_kind": "training_percent",
             "grade_oge": e.grade_oge,
             "weak_topics": [
                 all_topics[w_tid].title if w_tid in all_topics else w_tid
@@ -313,9 +317,9 @@ def build_parent_child_view(
     milestones.sort(key=lambda x: x["date"] or "", reverse=True)
 
     view.update({
-        "email": None if child.password_hash == "!social" else child.email,
+        "email": None if settings.BETA_MODE or child.password_hash == "!social" else child.email,
         "topics_progress": summary["topics_progress"],
-        "subscription": _serialize_subscription(sub),
+        "subscription": None if settings.BETA_MODE else _serialize_subscription(sub),
         "mock_exams": mock_exams_list,
         "weekly_dynamics": weekly_dynamics,
         "activity_heatmap": activity_heatmap,

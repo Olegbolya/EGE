@@ -117,14 +117,22 @@ router = APIRouter()
 
 @router.post("/api/auth/register")
 def register(payload: RegisterIn, db: Session = Depends(get_db)):
-    if settings.PUBLICATION_MODE == "commercial" or payload.email.strip().lower().startswith("id:"):
+    if settings.BETA_MODE:
+        return create_user(payload, db)
+    if payload.role == "admin" or settings.PUBLICATION_MODE == "commercial" or payload.email.strip().lower().startswith("id:"):
         raise HTTPException(403, "Войдите через VK ID или Яндекс ID.")
     return create_user(payload, db)
 
 
 def create_user(payload: RegisterIn, db: Session, *, social=False):
+    from app.beta import claim_invitation, make_family_code
     commercial = settings.PUBLICATION_MODE == "commercial"
-    if (commercial or social) and ("age_category" not in payload.model_fields_set or payload.offer_accepted is not True):
+    if payload.role == "admin" and not settings.BETA_MODE:
+        raise HTTPException(403, "Регистрация администратора запрещена.")
+    if settings.BETA_MODE and social:
+        raise HTTPException(403, "Внешний вход отключён.")
+    invitation = claim_invitation(db, payload) if settings.BETA_MODE else None
+    if (commercial or social or invitation) and ("age_category" not in payload.model_fields_set or payload.offer_accepted is not True):
         raise HTTPException(400, "Укажите возрастную категорию и отдельно примите условия сервиса.")
     if payload.role == "parent" and payload.age_category != "adult_18_plus":
         raise HTTPException(400, "Родительский кабинет предназначен для взрослых.")
@@ -141,7 +149,7 @@ def create_user(payload: RegisterIn, db: Session, *, social=False):
             detail="Для регистрации необходимо принять условия оферты / пользовательского соглашения.",
         )
     email_norm = payload.email.strip().lower()
-    if not social:
+    if not social and not invitation:
         check_rate_limit(f"auth_reg:{email_norm}", 10, 60)
     if db.scalar(select(User).where(User.email == email_norm)):
         raise HTTPException(
@@ -150,7 +158,7 @@ def create_user(payload: RegisterIn, db: Session, *, social=False):
         )
 
     referred_by_id: int | None = None
-    if payload.referral_code:
+    if payload.referral_code and not invitation:
         ref_code = payload.referral_code.strip().upper()
         referrer = db.scalar(select(User).where(User.referral_code == ref_code))
         if referrer and referrer.email != email_norm:
@@ -168,59 +176,71 @@ def create_user(payload: RegisterIn, db: Session, *, social=False):
         target_score=payload.target_score,
         exam_date=date.today() + timedelta(days=150) if payload.role == "student" else None,
         consent_pdn=True,
-        consent_parent=False,
+        consent_parent=bool(invitation and invitation.guardian_email),
+        beta_cohort=invitation.cohort if invitation else None,
+        beta_access_until=invitation.access_until if invitation else None,
+        beta_guardian_email=invitation.guardian_email if invitation else None,
         age_category=payload.age_category,
         offer_accepted=True if payload.offer_accepted is None else bool(payload.offer_accepted),
-        offer_version=payload.offer_version or settings.LEGAL_DOCS_VERSION,
-        docs_accepted_version=payload.offer_version or settings.LEGAL_DOCS_VERSION,
-        consent_marketing=bool(payload.consent_marketing),
+        offer_version=settings.LEGAL_DOCS_VERSION if invitation else payload.offer_version or settings.LEGAL_DOCS_VERSION,
+        docs_accepted_version=settings.LEGAL_DOCS_VERSION if invitation else payload.offer_version or settings.LEGAL_DOCS_VERSION,
+        consent_marketing=False if invitation else bool(payload.consent_marketing),
         consent_recorded_at=now,
         email_verified=False,
-        parent_confirmed_at=None,
-        parent_consent_status="not_required",
-        parent_consent_version=None,
-        parent_stats_enabled=not (commercial or social),
+        parent_confirmed_at=now if invitation and invitation.guardian_email else None,
+        parent_consent_status="verified" if invitation and invitation.guardian_email else "not_required",
+        parent_consent_version=settings.LEGAL_DOCS_VERSION if invitation and invitation.guardian_email else None,
+        parent_stats_enabled=not (commercial or social or invitation),
         referral_code=_unique_code(db, User.referral_code, "BS"),
         referred_by_id=referred_by_id,
-        invite_code=_unique_code(db, User.invite_code, "INV"),
+        invite_code=make_family_code() if invitation else _unique_code(db, User.invite_code, "INV"),
         bonus_points=0,
         streak_days=1,
         last_active_date=date.today(),
-        diag=payload.diag,
+        diag=None if invitation else payload.diag,
     )
     db.add(user)
     db.flush()
+    if invitation:
+        invitation.used_by = user.id
 
-    _add_bonus(db, user, 15, "register", "Приветственный бонус за регистрацию")
-    _unlock_achievement(db, user.id, "welcome")
+    if not invitation:
+        _add_bonus(db, user, 15, "register", "Приветственный бонус за регистрацию")
+        _unlock_achievement(db, user.id, "welcome")
     db.commit()
     db.refresh(user)
 
-    token = create_access_token(user.id, user.role)
+    token = create_access_token(user.id, user.role, user.session_version)
     return {"token": token, "user": _serialize_user(user)}
 
 
 @router.post("/api/auth/login")
 def login(payload: LoginIn, db: Session = Depends(get_db)):
-    if settings.PUBLICATION_MODE == "commercial":
+    from app.beta import account_allowed
+    if settings.PUBLICATION_MODE == "commercial" and not settings.BETA_MODE:
         raise HTTPException(403, "Войдите через VK ID или Яндекс ID.")
     email_norm = payload.email.strip().lower()
-    check_rate_limit(f"auth_login:{email_norm}", 15, 60)
+    if settings.BETA_MODE:
+        from app.beta import digest
+        check_rate_limit("beta_login", 240, 60)
+        check_rate_limit(f"beta_login:{digest(email_norm)}", 15, 60)
+    else:
+        check_rate_limit(f"auth_login:{email_norm}", 15, 60)
     user = db.scalar(select(User).where(User.email == email_norm))
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not user or not verify_password(payload.password, user.password_hash) or not account_allowed(user):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Неверный email или пароль.",
         )
     _touch_streak(user)
     db.commit()
-    token = create_access_token(user.id, user.role)
+    token = create_access_token(user.id, user.role, user.session_version)
     return {"token": token, "user": _serialize_user(user)}
 
 
 @router.post("/api/auth/demo-login")
 def demo_login(payload: DemoLoginIn, db: Session = Depends(get_db)):
-    if settings.PUBLICATION_MODE == "commercial" or not settings.ENABLE_DEMO_LOGIN:
+    if settings.BETA_MODE or settings.PUBLICATION_MODE == "commercial" or not settings.ENABLE_DEMO_LOGIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Демо-вход отключён.",
@@ -234,9 +254,10 @@ def demo_login(payload: DemoLoginIn, db: Session = Depends(get_db)):
     if not user:
         seed_database(db)
         user = db.scalar(select(User).where(User.email == email_map[payload.role]))
-    if not user:
+    from app.beta import account_allowed
+    if not user or not account_allowed(user):
         raise HTTPException(status_code=404, detail="Демо-аккаунт не найден.")
-    token = create_access_token(user.id, user.role)
+    token = create_access_token(user.id, user.role, user.session_version)
     return {"token": token, "user": _serialize_user(user)}
 
 
@@ -281,7 +302,12 @@ def update_profile(
                 )
         user.exam_date = new_date
     if payload.parent_stats_enabled is not None:
+        if settings.BETA_MODE and user.role != "student":
+            raise HTTPException(403, "Настройка доступна только ученику.")
         user.parent_stats_enabled = bool(payload.parent_stats_enabled)
+        if not user.parent_stats_enabled:
+            from app.beta import purge_child_notifications
+            purge_child_notifications(db, user.id)
     db.commit()
     db.refresh(user)
     return {"user": _serialize_user(user)}

@@ -125,10 +125,17 @@ def parent_link_child(
 ):
     from app.parent_privacy import build_parent_child_view
 
+    if user.role != "parent" or (settings.BETA_MODE and user.age_category != "adult_18_plus"):
+        raise HTTPException(403, "Привязка доступна только совершеннолетнему родителю.")
+    if settings.BETA_MODE:
+        check_rate_limit(f"beta_family:{user.id}", 12, 60)
     code = payload.invite_code.strip().upper()
     child = db.scalar(select(User).where(User.invite_code == code, User.role == "student"))
     if not child:
         raise HTTPException(status_code=404, detail="Ученик с таким кодом приглашения не найден.")
+    if settings.BETA_MODE:
+        from app.routers.beta import request_family
+        return request_family(db, user, child)
     if child.id == user.id:
         raise HTTPException(status_code=400, detail="Нельзя привязать собственный аккаунт.")
     existing = db.scalar(
@@ -151,11 +158,14 @@ def parent_link_child(
 def parent_children(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     from app.parent_privacy import build_parent_child_view
 
+    if user.role != "parent":
+        raise HTTPException(403, "Только родительский кабинет.")
+    from app.beta import account_allowed
     links = list(db.scalars(select(ParentLink).where(ParentLink.parent_id == user.id)))
     result: list[dict[str, Any]] = []
     for lnk in links:
         child = db.get(User, lnk.child_id)
-        if not child:
+        if not child or (settings.BETA_MODE and not account_allowed(child)):
             continue
         result.append(build_parent_child_view(db, child, lnk, include_full_analytics=True))
     return {"children": result}
@@ -192,6 +202,12 @@ def unlink_parent_child(
             new_status="revoked",
             reason="Отзыв связи пользователем",
         )
+        from app.beta import purge_child_notifications
+        from app.models import BetaFamilyRequest
+        from sqlalchemy import update
+        purge_child_notifications(db, lnk.child_id, lnk.parent_id)
+        db.execute(update(BetaFamilyRequest).where(BetaFamilyRequest.parent_id == lnk.parent_id,
+            BetaFamilyRequest.child_id == lnk.child_id).values(status="revoked", decided_at=utcnow()))
         db.delete(lnk)
     db.commit()
     return {"ok": True, "revoked_count": len(links)}
@@ -217,6 +233,13 @@ def list_notifications(
             Notification.is_read.is_(False),
         )
     ) or 0
+    if settings.BETA_MODE and user.role == "parent":
+        from app.beta import account_allowed
+        from app.parent_privacy import can_notify_parent_stats
+        valid_ids = {l.child_id for l in db.scalars(select(ParentLink).where(ParentLink.parent_id == user.id))
+                     if (c := db.get(User, l.child_id)) and account_allowed(c) and can_notify_parent_stats(c)}
+        items = [n for n in items if n.action_tab != "parent" or n.child_id in valid_ids]
+        unread_count = sum(not n.is_read for n in items)
     return {
         "unread_count": int(unread_count),
         "items": [

@@ -115,7 +115,7 @@ class RegisterIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=6, max_length=128)
-    role: Literal["student", "parent"] = "student"
+    role: Literal["student", "parent", "admin"] = "student"
     grade: int | None = 11
     exam_type: Literal["ege", "oge"] = "ege"
     subjects: list[str] | None = None
@@ -126,13 +126,14 @@ class RegisterIn(BaseModel):
     offer_accepted: bool | None = None
     offer_version: str | None = "draft-2026-03"
     consent_marketing: bool = False
+    beta_invitation: str | None = Field(default=None, max_length=128)
     referral_code: str | None = None
     diag: dict[str, Any] | None = None
 
 
 class LoginIn(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=255)
+    password: str = Field(max_length=128)
 
 
 class DemoLoginIn(BaseModel):
@@ -444,6 +445,11 @@ class SprintSubmitIn(BaseModel):
 
 
 class BetaFeedbackIn(BaseModel):
+    topic_id: str | None = Field(default=None, max_length=40)
+    segment_id: str | None = Field(default=None, max_length=64)
+    second: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
+    task_id: int | None = Field(default=None, ge=1)
+    content_version_id: int | None = Field(default=None, ge=1)
     rating: int = Field(ge=1, le=5)
     area: str = Field(default="platform", max_length=60)
     message: str = Field(min_length=3, max_length=2000)

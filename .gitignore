@@ -7,3 +7,13 @@ __pycache__/
 .venv/
 .DS_Store
 Thumbs.db
+
+# Closed beta private operational files
+.env.beta
+approved-legal/
+backend/test_ege.db
+*.dump
+*.dump.sha256
+
+!.env.beta.example
+.beta-local/

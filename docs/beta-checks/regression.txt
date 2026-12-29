@@ -1,0 +1,22 @@
+........................................................................ [ 60%]
+...............................................                          [100%]
+=============================== warnings summary ===============================
+app/models.py:296
+  /mnt/data/work/EGE-main/backend/app/models.py:296: PytestCollectionWarning: cannot collect test class 'TestSubmission' because it has a __init__ constructor (from: tests/test_audit27.py)
+    class TestSubmission(Base):
+
+app/models.py:296
+  /mnt/data/work/EGE-main/backend/app/models.py:296: PytestCollectionWarning: cannot collect test class 'TestSubmission' because it has a __init__ constructor (from: tests/test_legal_phase33.py)
+    class TestSubmission(Base):
+
+app/models.py:296
+  /mnt/data/work/EGE-main/backend/app/models.py:296: PytestCollectionWarning: cannot collect test class 'TestSubmission' because it has a __init__ constructor (from: tests/test_stage2_audit.py)
+    class TestSubmission(Base):
+
+tests/test_api.py::test_alembic_upgrade_head_on_fresh_sqlite
+tests/test_api.py::test_alembic_upgrade_head_on_fresh_sqlite
+  /opt/pyvenv/lib/python3.13/site-packages/alembic/config.py:612: DeprecationWarning: No path_separator found in configuration; falling back to legacy splitting on spaces, commas, and colons for prepend_sys_path.  Consider adding path_separator=os to Alembic config.
+    util.warn_deprecated(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+119 passed, 5 warnings in 100.69s (0:01:40)

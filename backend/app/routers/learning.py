@@ -255,6 +255,9 @@ def _practice_solution(task: Task) -> str:
 
 def _has_topic_tariff_access(db: Session, user: User | None, topic: Topic) -> bool:
     """Tariff/commercial gate ONLY (zero prerequisite or sequence locks!)."""
+    if settings.BETA_MODE:
+        from app.beta import account_allowed
+        return bool(user and account_allowed(user) and user.role in ("student", "admin"))
     if topic.is_free_trial:
         return True
     if user is None:
@@ -402,8 +405,9 @@ def get_topic_detail(
     safe_lec = raw_lec
     if is_commercial_mode():
         # No implicit permission for the intro, short lesson, or an unregistered segment.
-        visible = [s for s in (raw_lec or {}).get("segments", [])
-                   if lecture_version(db, s, "free_practice")]
+        visible = [{**s, **({"content_version_id": v.id} if settings.BETA_MODE else {})}
+                   for s in (raw_lec or {}).get("segments", [])
+                   if (v := lecture_version(db, s, "free_practice"))]
         safe_lec = {"topic_id": topic_id, "requires_audio_release": True, "segments": visible or [{
             "id": f"{topic_id}-unavailable", "withdrawn": True,
             "title": "Лекция пока недоступна", "speech": "", "formula_or_code": "",

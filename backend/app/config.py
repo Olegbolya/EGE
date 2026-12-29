@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_HOURS: int = 168
 
+    # Closed beta is independent from commercial content publication.
+    BETA_MODE: bool = False
+    BETA_LOCAL_TEST: bool = False  # synthetic data only; never on a public server
+    BETA_LEGAL_DIR: str = ""  # operator-provided approved documents
+    BETA_RELEASE_READY: bool = False  # operator sign-off after the deployment checklist
+    BETA_TTS_ENABLED: bool = False
+    BETA_TTS_MAX_KOPEKS: int = 0  # conservative upper bound for ONE provider call
+    BETA_DAILY_LIMIT_KOPEKS: int = 0
+    BETA_USER_DAILY_LIMIT_KOPEKS: int = 0
     ENABLE_DEMO_LOGIN: bool = True
     PUBLICATION_MODE: Literal["development", "commercial"] = "development"  # development | commercial
 

@@ -1,0 +1,6 @@
+PASS invitations, isolated roles, two-family consent, no billing/guest
+PASS diagnostic, route, control, spaced review, 4 training mock tracks, cohort analytics
+PASS 52 topics, 484 segments, four tracks, independent progress
+PASS contextual feedback, withdrawal, TTS unavailable fallback
+PASS budget, strict content readiness, disable/reset/re-enable/revoke isolation
+PASS SQLite backup and restoration; ALL CLOSED BETA CHECKS PASSED

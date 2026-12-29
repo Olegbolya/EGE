@@ -35,6 +35,13 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="student")  # student | parent | admin
 
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    session_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_owner: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    beta_cohort: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)
+    beta_access_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    beta_guardian_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
     grade: Mapped[int | None] = mapped_column(Integer, nullable=True, default=11)
     exam_type: Mapped[str] = mapped_column(String(10), nullable=False, default="ege")  # ege | oge
     subjects: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=lambda: ["math", "inf"])
@@ -77,6 +84,47 @@ class ParentLink(Base):
     parent_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     child_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class BetaInvitation(Base):
+    __tablename__ = "beta_invitations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    age_category: Mapped[str] = mapped_column(String(20), nullable=False)
+    cohort: Mapped[str] = mapped_column(String(12), nullable=False)
+    guardian_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    consent_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    consent_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    access_until: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class BetaFamilyRequest(Base):
+    __tablename__ = "beta_family_requests"
+    __table_args__ = (UniqueConstraint("parent_id", "child_id", name="uq_beta_family_pair"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    parent_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    child_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class BetaDailySpend(Base):
+    __tablename__ = "beta_daily_spend"
+    # user_id=0 is the global total; both counters are reserved in one transaction.
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cohort: Mapped[str] = mapped_column(String(12), primary_key=True)
+    reserved_kopeks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class Subscription(Base):
@@ -364,6 +412,7 @@ class Notification(Base):
     action_tab: Mapped[str | None] = mapped_column(String(32), nullable=True)
     action_topic_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     dedup_key: Mapped[str | None] = mapped_column(String(96), index=True, nullable=True)
+    child_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 

@@ -11,3 +11,7 @@
 | [.agents/skills/ege-team](.agents/skills/ege-team/SKILL.md) | ИИ-команда: роли и маршрутизация моделей |
 
 Деплой: `git push` → `powershell -File scripts/deploy.ps1`.
+
+## Закрытая бета (отдельная сборка)
+
+Инструкция для локальной синтетической проверки, повторного аудита и безопасного выпуска: [docs/CLOSED_BETA_IMPLEMENTATION.md](docs/CLOSED_BETA_IMPLEMENTATION.md). Используйте отдельный `docker-compose.beta.yml` и готовый `build/beta-site`, а не публичный лендинг. До подтверждения прав, согласий и инфраструктуры приглашения реальных семей заблокированы.
