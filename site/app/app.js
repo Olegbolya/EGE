@@ -859,6 +859,33 @@ function _spokenBoardPlan(id) {
   }
 }
 
+// Rows can share a phrase or be read out of display order. A reference
+// formula with no narration stays visible without getting a timed spotlight.
+function _spokenWordPct(text, offset) {
+  const prefix = _syncText(text.slice(0, offset));
+  return Math.min(100, 100 * _vowelWeightRatio(_syncText(text), prefix ? prefix.length + 1 : 0) + 0.001);
+}
+
+function _narratedRows(anchors, chunks, totalMs) {
+  if (!anchors.length || !anchors.every(a => 'narration' in a)) return null;
+  const starts = anchors.map(a => a.narration === null ? null :
+    _findNormPhraseMs([a.narration], chunks, 0, totalMs));
+  if (starts.some(ms => ms < 0) || !starts.some(Number.isFinite)) return null;
+  return starts.map(ms => ms === null ? 101 : Math.min(99.99, ms * 100 / totalMs));
+}
+
+function _boardStepAt(cues, pct) {
+  let best = -1;
+  let step = 0;
+  cues.forEach((start, i) => {
+    if (start <= pct && start > best) {
+      best = start;
+      step = i;
+    }
+  });
+  return step;
+}
+
 function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
   if (!seg || !timings || !Number(timings.d) || !Array.isArray(timings.c) || !timings.c.length) return;
   const totalMs = Number(timings.d);
@@ -905,7 +932,12 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
     ? plan.map(([phrase], i) => ({...seg.line_anchors?.[i], phrases: [phrase]}))
     : seg.line_anchors || [];
   const calLinePcts = [];
-  if (anchors.length) {
+  const narrated = !plan && _narratedRows(anchors, chunks, totalMs);
+  if (narrated) {
+    calLinePcts.push(...narrated);
+    seg._calIntroEndPct = Math.min(...narrated);
+    seg._calLineCues = calLinePcts;
+  } else if (anchors.length) {
     let cursorMs = 0;
     const matches = anchors.map(a => {
       const phrases = Array.isArray(a.phrases) ? a.phrases : [];
@@ -940,12 +972,12 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
   if (seg.id === 'oge-inf-1-ex1') {
     const starts = ['первое слово', 'затем пробел', 'дальше союз', 'еще один', 'последнее слово',
       'в словах', 'между словами', 'на каждую', 'всего десять'];
-    const marks = starts.map(prefix => chunks.find(c =>
-      String(c[2]).trim().toLowerCase().replace(/ё/g, 'е').startsWith(prefix))?.[0]);
-    if (marks.every((v, i) => Number.isFinite(v) && (!i || v > marks[i-1]))) {
-      words = marks.map(msToPct);
+    const marks = starts.map(prefix => _findNormPhraseMs([prefix], chunks, 0, totalMs));
+    if (marks.every((v, i) => v >= 0 && (!i || v > marks[i-1]))) {
+      words = marks.map(ms => ms * 100 / totalMs);
+      // Keep the measured start of "первое слово" so a click skips the introduction.
       seg._calIntroEndPct = words[0];
-      calLinePcts.splice(0, calLinePcts.length, 0, ...words.slice(5));
+      calLinePcts.splice(0, calLinePcts.length, words[0], ...words.slice(5));
       seg._calLineCues = calLinePcts;
     }
   }
@@ -957,17 +989,28 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
     board.dataset.cues = JSON.stringify(calLinePcts);
   }
   const lineEls = board.querySelectorAll('.vb-line');
+  board.toggleAttribute('data-narrated', Boolean(narrated));
   lineEls.forEach((lineEl, li) => {
+    if (narrated) lineEl.dataset.spokenAt = String(calLinePcts[li]);
+    else delete lineEl.dataset.spokenAt;
     const toks = lineEl.querySelectorAll('[data-vb-tok]');
     if (!toks.length) return;
     if (seg.id === 'oge-inf-1-ex1' && li === 0) {
       toks.forEach((tk, i) => tk.setAttribute('data-tok-pct', String(words?.[i] ?? 101)));
       return;
     }
-    const lineStartPct = li === 0
+    if (narrated && (narrated[li] > 100 || narrated.indexOf(narrated[li]) !== narrated.lastIndexOf(narrated[li]))) {
+      toks.forEach(tk => {
+        tk.setAttribute('data-row-only', '');
+        tk.dataset.tokPct = String(narrated[li]);
+      });
+      return;
+    }
+    const lineStartPct = narrated ? narrated[li] : li === 0
       ? Math.max(0, Number(seg._calIntroEndPct ?? seg.intro_end_pct ?? 0))
       : Number(calLinePcts[li] ?? seg.line_cues?.[li] ?? 0);
-    const nextLinePct = li + 1 < calLinePcts.length
+    const nextLinePct = narrated ? Math.min(100, ...narrated.filter(p => p > lineStartPct))
+      : li + 1 < calLinePcts.length
       ? Number(calLinePcts[li + 1])
       : (li + 1 < (seg.line_cues || []).length ? Number(seg.line_cues[li + 1]) : 100);
     const minMs = (lineStartPct / 100) * totalMs;
@@ -1002,7 +1045,7 @@ function _calibrateBoardAndSubtitlesToTimings(seg, timings) {
       tk.dataset.tokPct = String(aligned ? Math.max(lineStartPct, msToPct(positions[i])) : lineStartPct);
     });
   });
-  board.dataset.introUntil = String(plan ? seg._calIntroEndPct : 0);
+  board.dataset.introUntil = String(plan || narrated || words ? seg._calIntroEndPct : 0);
   board.dataset.hwCal = '1';
 }
 let currentAudio = null;
@@ -1156,7 +1199,13 @@ function _speakBrowserFallback(clean, onDone) {
     const duration = getLectureTimeline().segDur;
     const original = utter.text;
     const from = Math.min(0.99, state.lecturePausedAt / duration);
-    const offset = from ? original.lastIndexOf(' ', Math.floor(original.length * from)) + 1 : 0;
+    let offset = 0;
+    if (from) {
+      for (const word of original.matchAll(/\S+/gu)) {
+        if (_spokenWordPct(original, word.index) > from * 100 + 0.01) break;
+        offset = word.index;
+      }
+    }
     utter.text = original.slice(offset);
     const timings = {d: duration * 1000, c: [[0, duration * 1000, original]]};
     seg._timings = timings;
@@ -1165,7 +1214,7 @@ function _speakBrowserFallback(clean, onDone) {
     utter.onboundary = event => {
       gotBoundary = true;
       if (lectureUtterance !== utter || !Number.isFinite(event.charIndex)) return;
-      state.lecturePausedAt = duration * _vowelWeightRatio(original, offset + event.charIndex);
+      state.lecturePausedAt = duration * _spokenWordPct(original, offset + event.charIndex) / 100;
       updateLectureProgressDOM();
     };
     // Not all system voices emit word boundaries. Estimate only until the first event.
@@ -1747,7 +1796,20 @@ function updateBoardTokenDOM(segPct) {
   let activeLabel = '';
   let inIntro = pct < Number(board.dataset.introUntil || 0);
   board.classList.toggle('is-narration-intro', inIntro);
-  if (board.dataset.spokenPlan && lineEls.length && state.lectureBoardStep === 0) {
+  if (board.hasAttribute('data-narrated')) {
+    const active = lineEls[state.lectureBoardStep]?.dataset.spokenAt;
+    board.querySelectorAll('[data-vb-step]').forEach(dot => {
+      const row = lineEls[Number(dot.dataset.vbStep)];
+      dot.classList.toggle('on', !inIntro && row?.dataset.spokenAt === active);
+      dot.disabled = Number(row?.dataset.spokenAt) > 100;
+    });
+    lineEls.forEach((line, i) => {
+      const current = !inIntro && line.dataset.spokenAt === active;
+      line.classList.toggle('is-focus', current && i === state.lectureBoardStep);
+      line.classList.toggle('is-related', current && i !== state.lectureBoardStep);
+      line.classList.toggle('is-done', !inIntro && Number(line.dataset.spokenAt) < Number(active));
+    });
+  } else if (board.dataset.spokenPlan && lineEls.length && state.lectureBoardStep === 0) {
     lineEls[0].classList.toggle('is-focus', !inIntro);
   }
 
@@ -1874,11 +1936,8 @@ function updateLectureProgressDOM() {
     if (!Array.isArray(cues) || !cues.length) {
       cues = lineCount > 0 ? Array.from({ length: lineCount }, (_, i) => (i / lineCount) * 100) : [0];
     }
-    let nextStep = 0;
     const syncPct = Number.isFinite(tl.syncPct) ? tl.syncPct : tl.segPct;
-    for (let i = 0; i < cues.length; i++) {
-      if (syncPct >= Number(cues[i] || 0)) nextStep = i;
-    }
+    const nextStep = _boardStepAt(cues, syncPct);
     if (nextStep !== state.lectureBoardStep) {
       state.lectureBoardStep = nextStep;
       updateBoardStepDOM(nextStep);
@@ -2004,7 +2063,7 @@ async function playSegment(idx, resumeSec = 0) {
   state.ttsWithdrawnNotice = null;
 
   if (!url) {
-    _speakBrowserFallback(clean, () => _handleSegmentEnded(clamped));
+    _speakBrowserFallback(seg.narration_text || clean, () => _handleSegmentEnded(clamped));
     return;
   }
 
@@ -2016,7 +2075,7 @@ async function playSegment(idx, resumeSec = 0) {
   // Older caches can return audio without the timing header. Use the spoken
   // phrases on a relative clock instead of falling back to equally spaced rows.
   const cachedTimings = ttsTimingsCache.get(ttsKey) || (clean && (_spokenBoardPlan(seg.id) || seg.line_anchors?.length)
-    ? {d: 100000, c: [[0, 100000, clean]]} : null);
+    ? {d: 100000, c: [[0, 100000, seg.narration_text || clean]]} : null);
   if (cachedTimings) {
     seg._timings = cachedTimings;
     _calibrateBoardAndSubtitlesToTimings(seg, cachedTimings);
@@ -2087,7 +2146,7 @@ async function playSegment(idx, resumeSec = 0) {
     state.speaking = false;
     state.lecturePlaying = false;
     updateMascotDOM();
-    _speakBrowserFallback(clean, () => _handleSegmentEnded(clamped));
+    _speakBrowserFallback(seg.narration_text || clean, () => _handleSegmentEnded(clamped));
   };
 
   try {
@@ -2102,7 +2161,7 @@ async function playSegment(idx, resumeSec = 0) {
       state.mascotState = 'idle';
       render();
     } else {
-      _speakBrowserFallback(clean, () => _handleSegmentEnded(clamped));
+      _speakBrowserFallback(seg.narration_text || clean, () => _handleSegmentEnded(clamped));
     }
   }
 }
@@ -2168,10 +2227,7 @@ function seekLectureToGlobalSec(targetSec) {
     const board = document.getElementById('lecture-visual-board');
     let cues = [];
     try { cues = board?.dataset?.cues ? JSON.parse(board.dataset.cues) : []; } catch { cues = []; }
-    let step = 0;
-    for (let i = 0; i < cues.length; i++) {
-      if (seekPct >= Number(cues[i] || 0)) step = i;
-    }
+    const step = _boardStepAt(cues, seekPct);
     state.lectureBoardStep = step;
     updateLectureProgressDOM();
     updateBoardStepDOM(step);
@@ -2794,7 +2850,7 @@ function openGuestPlayer() {
     get('.guest-board').innerHTML = renderLectureVisualBoard(seg,topic,0);
     get('[data-text]').textContent = seg.speech;
     _ensureMathLineTokensDOM(get('#lecture-visual-board'));
-    _calibrateBoardAndSubtitlesToTimings(seg,{d:100000,c:[[0,100000,seg.speech]]});
+    _calibrateBoardAndSubtitlesToTimings(seg,{d:100000,c:[[0,100000,seg.narration_text || seg.speech]]});
     get('[data-prev]').disabled = idx===0;
     get('[data-next]').disabled = idx===topic.segments.length-1;
     message.textContent = 'Для озвучки нужен локальный русский голос устройства.';
@@ -2823,8 +2879,11 @@ function openGuestPlayer() {
       const topics = raw.map(t=>{
         if (!Array.isArray(t.segments) || !t.segments.length || t.segments.length>100) throw Error();
         return {subject:t.subject==='inf'?'inf':'math',title:str(t.title),segments:t.segments.map(s=>({
-          id:str(s.id), title:str(s.title), speech:str(s.speech), formula_or_code:str(s.formula_or_code),
-          line_anchors:s.line_anchors.slice(0,10).map(a=>({phrases:a.phrases.slice(0,8).map(str)}))
+          id:str(s.id), title:str(s.title), speech:str(s.speech), narration_text:s.narration_text ? str(s.narration_text) : null, formula_or_code:str(s.formula_or_code),
+          line_anchors:s.line_anchors.slice(0,10).map(a=>({
+            phrases:a.phrases.slice(0,8).map(str),
+            ...('narration' in a ? {narration:a.narration === null ? null : str(a.narration)} : {})
+          }))
         }))};
       });
       library = topics;
@@ -2840,7 +2899,7 @@ function openGuestPlayer() {
     const token = Number(e.target.closest('[data-vb-tok]')?.dataset.tokPct);
     const idx = Number(item.dataset.vbStep ?? item.dataset.vbLine);
     const cues = JSON.parse(get('#lecture-visual-board').dataset.cues || '[]');
-    move(token >= 0 && token <= 100 ? token : Number(cues[idx] || 0));
+    if (cues[idx] <= 100) move(token >= 0 && token <= 100 ? token : Number(cues[idx]));
   };
   course.onchange = selectTopic;
   slide.onchange = show;
@@ -2853,13 +2912,13 @@ function openGuestPlayer() {
     stop();
     const voice = window.speechSynthesis?.getVoices().find(v=>v.localService && /^ru/i.test(v.lang));
     if (!voice) {message.textContent='Русский голос не найден. Можно перемещаться по тексту ползунком.';return}
-    const text = get('[data-text]').textContent;
+    const text = state.activeTopic.segments[state.activeSegmentIdx].narration_text || get('[data-text]').textContent;
     const u = new SpeechSynthesisUtterance(text);
     utter = u;
     u.voice = voice;
     u.lang = voice.lang;
     move(0);
-    u.onboundary = e=>{if(utter===u) move(100*_vowelWeightRatio(text,e.charIndex))};
+    u.onboundary = e=>{if(utter===u) move(_spokenWordPct(text,e.charIndex))};
     u.onend = ()=>{if(utter===u){move(100);utter=null}};
     u.onerror = ()=>{if(utter===u)message.textContent='Не удалось запустить озвучку.'};
     window.speechSynthesis.speak(u);
@@ -3725,6 +3784,7 @@ function _computeBoardLineCues(seg, lines) {
   const srcCues = (Array.isArray(seg?._calLineCues) && seg._calLineCues.length === n)
     ? seg._calLineCues
     : seg?.line_cues;
+  if (Array.isArray(srcCues) && srcCues === seg?._calLineCues && seg?.line_anchors?.[0]?.narration !== undefined) return srcCues;
   if (Array.isArray(srcCues) && srcCues.length === n) {
     let prev = 0;
     return srcCues.map((v, i) => {
@@ -8154,12 +8214,13 @@ document.addEventListener('click', async (e) => {
   const vbLineBtn = target.closest('[data-vb-line]');
   if (vbStepBtn || vbLineBtn) {
     const step = Number((vbStepBtn || vbLineBtn).getAttribute(vbStepBtn ? 'data-vb-step' : 'data-vb-line')) || 0;
-    state.lectureBoardStep = step;
-    updateBoardStepDOM(step);
     const board = document.getElementById('lecture-visual-board');
     let cues = [];
     try { cues = board?.dataset?.cues ? JSON.parse(board.dataset.cues) : []; } catch { cues = []; }
     const pct = Number(cues[step] ?? 0);
+    if (pct > 100) return;
+    state.lectureBoardStep = _boardStepAt(cues, pct);
+    updateBoardStepDOM(state.lectureBoardStep);
     if (currentAudio && Number.isFinite(currentAudio.duration) && currentAudio.duration > 0.5) {
       currentAudio.currentTime = Math.min(currentAudio.duration - 0.1, Math.max(0, (pct / 100) * currentAudio.duration));
       updateLectureProgressDOM();

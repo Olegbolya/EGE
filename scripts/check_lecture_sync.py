@@ -68,5 +68,20 @@ with sync_playwright() as pw:
             [0,3500,'Начало.'],[3500,8000,'Объяснение.'],[8000,10000,'Ответ.']]});
         return slide._calLineCues;
     }""") == [0, 35, 80]
+    page.evaluate("""() => {
+        const board = document.querySelector('#lecture-visual-board');
+        board.innerHTML = ['а','б','в','г'].map(x=>'<div class="vb-line">'+x+'</div>').join('');
+        const slide = {line_anchors:['конец','начало','начало',null].map(narration=>({narration}))};
+        state.activeTopic.segments = [slide];
+        state.lectureBoardStep = 0;
+        currentAudio = {duration:10,currentTime:0,paused:true};
+        _calibrateBoardAndSubtitlesToTimings(slide,{d:10000,c:[
+          [0,2000,'Вступление.'],[2000,6000,'Начало.'],[6000,10000,'Конец.']
+        ]});
+    }""")
+    for sec, expected in [(0, []), (2, ['б','в']), (5.99, ['б','в']), (6, ['а']), (3, ['б','в']), (1, [])]:
+        page.evaluate("t=>{currentAudio.currentTime=t;updateLectureProgressDOM()}", sec)
+        assert page.locator('.is-focus,.is-related').all_text_contents() == expected
+    assert page.evaluate("""_narratedRows([{narration:'устарело'}],[[0,100,'Новый текст']],100)""") is None
     browser.close()
     print("Audio clock, reverse seek, repeated and split anchors, browser speech passed")

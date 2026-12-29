@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.lecture_narration import NARRATION, board_revision
 from app.tts_service import normalize_speech_text, strip_stress_marks
 
 _RU_VOWELS = set("аеёиоуыэюяАЕЁИОУЫЭЮЯ")
@@ -889,6 +890,15 @@ def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
                 "pct": val,
                 "phrases": [_norm_plain(matched_list[li], mascot)] if matched_list[li] else [],
             })
+
+    # Ignore obsolete annotations if either the narration or the board changes.
+    entry = NARRATION.get(seg.get("id"))
+    if entry and len(entry[1]) == len(lines) and entry[0] == board_revision(seg):
+        # Browser speech and older cached audio need the same expanded words
+        # as the server timeline, including spelled-out letters and operators.
+        seg["narration_text"] = _norm_plain(speech, "bayt" if is_inf else "pifagor")
+        for anchor, phrase in zip(line_anchors, entry[1]):
+            anchor["narration"] = phrase
 
     seg["line_cues"] = raw_cues
     seg["line_anchors"] = line_anchors

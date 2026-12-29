@@ -371,6 +371,9 @@ def normalize_speech_text(text: str, mascot: str = "pifagor") -> str:
     s = _WORD_SLASH_RE.sub(r"\1 и \2", s)
     s = s.replace("/", " делить на ")
     s = s.replace("=", " равно ")
+    # Restore a pre-marked term before expanding arithmetic operators.
+    # The stress dictionary reapplies the accent at the end.
+    s = re.sub(r"дискримин\+ант", "дискриминант", s, flags=re.I)
     s = s.replace("+", " плюс ")
     s = s.replace(">", " больше ").replace("<", " меньше ")
     s = _SLICE_2_RE.sub(" срез со второго символа ", s)

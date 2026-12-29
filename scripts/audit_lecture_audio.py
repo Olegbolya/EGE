@@ -109,21 +109,43 @@ window.audit = ([id,s,t]) => {
       if(estimate>=0) errors.push(Math.abs(estimate-a-ms));
     }
   }
-  if(!board) return [s.id,0,0,0,0,0,errors];
+  if(!board) throw Error(s.id);
   _ensureMathLineTokensDOM(board);
   _calibrateBoardAndSubtitlesToTimings(s,t);
   const lines=[...board.querySelectorAll('.vb-line')];
   let bad=0;
   const cues=s._calLineCues||s.line_cues||[];
-  const points=cues.map((v,i)=>(Number(v)+Number(cues[i+1]??100))/2);
+  const annotated = board.hasAttribute('data-narrated');
+  if(s.line_anchors?.[0]?.narration !== undefined){
+    if(!annotated) bad++;
+    // Test the fallback path without an audio header independently.
+    const normalized = s.narration_text;
+    const fallback = _narratedRows(s.line_anchors,[[0,100000,normalized]],100000);
+    if(!fallback) bad++;
+    for(const [i,anchor] of s.line_anchors.entries()){
+      if(!anchor.narration) continue;
+      const chunk = t.c.find(c=>_syncText(c[2]).startsWith(anchor.narration));
+      if(chunk && Math.abs(cues[i]*t.d/100-chunk[0])>1) bad++;
+    }
+  }
+  const times=[...new Set(cues.filter(v=>v<=100))].sort((a,b)=>a-b);
+  const points=times.map((v,i)=>(v+(times[i+1]??100))/2);
+  if(annotated && times[0]>0) points.unshift(times[0]/2);
   for(const pct of [...points,...points.slice().reverse()]){
     currentAudio.currentTime=t.d*pct/100000;
     updateLectureProgressDOM();
     const focused=lines.filter(l=>l.classList.contains('is-focus'));
+    const activeTime=times.filter(v=>v<=pct).at(-1);
+    const intro=pct<Number(board.dataset.introUntil||0);
+    const expected=lines.filter((l,i)=>!intro && cues[i]===activeTime);
+    const highlighted=lines.filter(l=>l.matches('.is-focus,.is-related'));
     if(focused.length>1 || board.querySelectorAll('.is-tok-active').length>1 ||
-       (pct>=Number(board.dataset.introUntil||0) && lines[points.indexOf(pct)]!==focused[0])) bad++;
+       expected.length!==highlighted.length || expected.some(l=>!highlighted.includes(l))) bad++;
   }
-  return [s.id,lines.length,hits.filter(x=>x>=0).length,
+  const reference=annotated ? cues.filter(x=>x>100).length : 0;
+  const grouped=annotated ? cues.filter(x=>x<=100 && cues.indexOf(x)!==cues.lastIndexOf(x)).length : 0;
+  const direct=annotated ? cues.length-reference-grouped : hits.filter(x=>x>=0).length;
+  return [s.id,lines.length,direct,grouped,reference,lines.length-direct-reference-grouped,
     lines.filter(l=>l.querySelector('[data-vb-tok]')).length,
     lines.filter(l=>l.querySelector('[data-row-only]')).length,bad,errors];
 }
@@ -165,7 +187,7 @@ window.audit = ([id,s,t]) => {
     with open(sys.argv[2], "w") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(
-            ["slide", "lines", "phrase_hits", "token_lines", "row_only", "focus_errors"]
+            ["slide", "lines", "individual", "grouped", "reference", "estimated", "token_lines", "row_only", "focus_errors"]
         )
         writer.writerows(results)
     if any(row[-1] for row in results):

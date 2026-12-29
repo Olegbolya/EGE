@@ -1070,3 +1070,6 @@ body:has(.cinema-shell) .content{padding-bottom:112px}
 #guest-player input[type=range]{width:100%;margin-top:18px}
 #guest-player p{line-height:1.55}
 #guest-player [role=status]{font-size:14px;color:#535d82}
+.visual-board .vb-line.is-related{opacity:1;background:rgba(197,244,103,.12);border-color:rgba(197,244,103,.7)}
+.visual-board .vb-line.is-related .vb-ln{background:var(--lime);color:#142202}
+.visual-board .vb-line.is-related .katex{color:#fff}
