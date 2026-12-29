@@ -285,6 +285,7 @@ def solutions(n):
 
 
 def test_new_answers_and_shapes():
+    from app.content_migration_p33 import detect_legacy_cat_d
     expected = {}
     for n in range(3, 7):
         for prefix, rows in solutions(n):
@@ -305,6 +306,7 @@ def test_new_answers_and_shapes():
         for row in skill_bank.variants(t):
             ref = (t["id"], row["seed_value"])
             assert expected.pop(ref) == row["answer"], ref
+            assert not detect_legacy_cat_d(row["statement_md"] + row["solution_md"]), ref
             assert row["norm_hash"] not in seen
             seen.add(row["norm_hash"])
             shapes.add(re.sub(r"\d+", "#", row["statement_md"]))
