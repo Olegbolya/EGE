@@ -19,7 +19,12 @@ def build(dest: Path):
     # No bypass using an existing legacy token against an accidentally non-beta API.
     text=text.replace('    const ref = extractRefParam();\n    if (ref)', '    if (!state.idOptions.beta) { state.idOptions = null; clearSession(); render(); return; }\n    const ref = extractRefParam();\n    if (ref)',1)
     js.write_text(text,encoding='utf-8')
-    shutil.copy2(ROOT/'site/version.txt',dest/'version.txt')
+    version = ROOT / 'site/version.txt'
+    if version.exists():
+        shutil.copy2(version, dest / 'version.txt')
+    else:
+        import hashlib
+        (dest / 'version.txt').write_text(hashlib.sha256(js.read_bytes()).hexdigest()[:12] + chr(10))
     print(f'Beta-only static bundle: {dest}')
 
 if __name__=='__main__':

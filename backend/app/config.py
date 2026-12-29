@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     BETA_LOCAL_TEST: bool = False  # synthetic data only; never on a public server
     BETA_LEGAL_DIR: str = ""  # operator-provided approved documents
     BETA_RELEASE_READY: bool = False  # operator sign-off after the deployment checklist
+    BETA_LLM_ENABLED: bool = False
+    BETA_LLM_MAX_KOPEKS: int = 0
     BETA_TTS_ENABLED: bool = False
     BETA_TTS_MAX_KOPEKS: int = 0  # conservative upper bound for ONE provider call
     BETA_DAILY_LIMIT_KOPEKS: int = 0

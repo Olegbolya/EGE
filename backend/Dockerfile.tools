@@ -1,0 +1,6 @@
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus && rm -rf /var/lib/apt/lists/*
+WORKDIR /tools
+COPY --chown=10002:10002 app/code_sandbox.py beta_tools.py ./
+USER 10002:10002
+CMD ["python", "-B", "beta_tools.py"]

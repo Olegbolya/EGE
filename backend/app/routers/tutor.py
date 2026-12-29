@@ -203,7 +203,20 @@ def tutor_chat(
         )
     )
 
+    def reserve_beta_chat():
+        from app.beta import reserve_calls
+        from app.database import SessionLocal
+        if payload.lecture_segment_id and not lecture_version(db, segment, "external_ai"):
+            return False
+        try:
+            with SessionLocal() as budget:
+                reserve_calls(budget, user, settings.BETA_LLM_MAX_KOPEKS)
+            return True
+        except HTTPException:
+            return False
+
     result = ask_mascot(
+        reserve_beta_chat=reserve_beta_chat if settings.BETA_MODE else None,
         subject=payload.subject,
         message=payload.message,
         topic_id=payload.topic_id,
@@ -375,9 +388,16 @@ def code_run(
     payload: CodeRunIn,
     _current_user: User = Depends(get_current_user),
 ):
-    if settings.BETA_MODE and not settings.BETA_LOCAL_TEST:
-        raise HTTPException(503, "Серверное исполнение кода в закрытой бете отключено. Используйте локальный тренажёр.")
     check_rate_limit(f"code_run:{_current_user.id}", 30, 60)
+    if settings.BETA_MODE and not settings.BETA_LOCAL_TEST:
+        import httpx
+        try:
+            with httpx.Client(timeout=5, trust_env=False) as client:
+                result = client.post("http://tools:8001/python", json=payload.model_dump())
+                result.raise_for_status()
+                return result.json()
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(503, "Сервис Python временно недоступен.")
     return run_python_sandbox(payload.code, payload.stdin)
 
 

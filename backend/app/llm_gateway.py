@@ -163,7 +163,13 @@ def _call_openai_compat(
     system_prompt: str,
     user_prompt: str,
 ) -> str | None:
-    if settings.BETA_MODE or not (base_url and api_key and model):
+    if settings.BETA_MODE:
+        return None
+    return _send_chat(base_url, api_key, model, system_prompt, user_prompt)
+
+
+def _send_chat(base_url, api_key, model, system_prompt, user_prompt):
+    if not (base_url and api_key and model):
         return None
     url = base_url.rstrip("/")
     if not url.endswith("/chat/completions"):
@@ -297,6 +303,7 @@ def ask_mascot(
     external_ai_allowed: bool = True,
     user_name: str | None = None,
     has_image_or_document: bool = False,
+    reserve_beta_chat=None,
 ) -> dict[str, Any]:
     subj = subject if subject in MASCOT_META else "math"
     meta = MASCOT_META[subj]
@@ -360,7 +367,14 @@ def ask_mascot(
             return False
         return True
 
-    if lite_mode and _can_call(fallback_url) and settings.LLM_FALLBACK_API_KEY:
+    if settings.BETA_MODE:
+        if (settings.BETA_LLM_ENABLED and settings.BETA_RELEASE_READY and not settings.BETA_LOCAL_TEST
+                and safe_for_foreign and not lite_mode and len(user_prompt) <= 4000
+                and primary_url.rstrip("/") == "https://llm.api.cloud.yandex.net/v1"
+                and reserve_beta_chat and reserve_beta_chat()):
+            llm_reply = _send_chat(primary_url, settings.LLM_API_KEY, settings.LLM_MODEL,
+                                   meta["system_prompt"], user_prompt)
+    elif lite_mode and _can_call(fallback_url) and settings.LLM_FALLBACK_API_KEY:
         llm_reply = _call_openai_compat(
             fallback_url,
             settings.LLM_FALLBACK_API_KEY,
@@ -701,8 +715,7 @@ def extract_text_from_image_b64(image_b64: str) -> tuple[str | None, str]:
     """
     import base64
 
-    if settings.BETA_MODE:
-        return None, "ocr-disabled-beta"
+
     raw = (image_b64 or "").strip()
     if not raw:
         return None, "ocr-empty"
@@ -724,6 +737,17 @@ def extract_text_from_image_b64(image_b64: str) -> tuple[str | None, str]:
 
     if len(decoded) > 5 * 1024 * 1024:
         return None, "ocr-too-large"
+
+    if settings.BETA_MODE:
+        if settings.BETA_LOCAL_TEST:
+            return None, "ocr-disabled-beta"
+        try:
+            with httpx.Client(timeout=11, trust_env=False) as client:
+                result = client.post("http://tools:8001/ocr", content=decoded)
+                result.raise_for_status()
+                return result.json()["text"] or None, "ocr-local"
+        except (httpx.HTTPError, ValueError, KeyError):
+            return None, "ocr-unavailable"
 
     api_key = settings.YANDEX_TTS_API_KEY or settings.LLM_FALLBACK_API_KEY
     folder_id = settings.YANDEX_FOLDER_ID

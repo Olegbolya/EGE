@@ -32,6 +32,9 @@ jobs:
         working-directory: backend
         run: python -m pytest -q
 
+      - name: Проверить приглашения, учебные треки и изоляцию семей
+        run: python scripts/check_closed_beta.py
+
       - uses: actions/setup-node@v4
         with:
           node-version: "20"

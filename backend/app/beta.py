@@ -104,6 +104,13 @@ def validate_beta_settings() -> None:
         return
     if len(settings.JWT_SECRET.encode()) < 32 or settings.JWT_SECRET.startswith('dev-insecure'):
         raise RuntimeError('BETA_MODE requires a unique JWT_SECRET (at least 32 bytes).')
+    if settings.BETA_LLM_ENABLED and not (
+        not settings.BETA_LOCAL_TEST and settings.BETA_RELEASE_READY
+        and settings.LLM_BASE_URL.rstrip('/') == 'https://llm.api.cloud.yandex.net/v1'
+        and settings.LLM_API_KEY and settings.LLM_MODEL
+        and 0 < settings.BETA_LLM_MAX_KOPEKS <= settings.BETA_USER_DAILY_LIMIT_KOPEKS <= settings.BETA_DAILY_LIMIT_KOPEKS
+    ):
+        raise RuntimeError('Beta tutor requires approved release, Yandex Cloud configuration and spend limits.')
     if settings.BETA_LOCAL_TEST:
         if not settings.DATABASE_URL.startswith('sqlite') or settings.BETA_RELEASE_READY:
             raise RuntimeError('Synthetic beta requires an isolated SQLite database and no release sign-off.')
@@ -190,15 +197,18 @@ def reserve_tts(db: Session, user: User, calls: int = 1) -> None:
         return
     if not settings.BETA_TTS_ENABLED or settings.BETA_LOCAL_TEST:
         raise HTTPException(503, 'Серверная озвучка в бете отключена. Доступен текст лекции.')
-    cost = settings.BETA_TTS_MAX_KOPEKS
+    reserve_calls(db, user, settings.BETA_TTS_MAX_KOPEKS, calls)
+
+
+def reserve_calls(db: Session, user: User, cost: int, calls: int = 1) -> None:
     if not 0 < cost <= settings.BETA_USER_DAILY_LIMIT_KOPEKS <= settings.BETA_DAILY_LIMIT_KOPEKS:
-        raise HTTPException(503, 'Лимит расходов озвучки не настроен.')
+        raise HTTPException(503, 'Лимит расходов не настроен.')
     from sqlalchemy.dialects.postgresql import insert as pg_insert
     from sqlalchemy.dialects.sqlite import insert as sqlite_insert
     insert = pg_insert if db.get_bind().dialect.name == 'postgresql' else sqlite_insert
     cost *= calls
     if calls < 1 or cost > settings.BETA_USER_DAILY_LIMIT_KOPEKS:
-        raise HTTPException(429, 'Дневной лимит расходов озвучки исчерпан.')
+        raise HTTPException(429, 'Дневной лимит расходов исчерпан.')
     # Atomic global + per-user upper-bound reservation, including failed provider attempts.
     for uid, limit in ((0, settings.BETA_DAILY_LIMIT_KOPEKS), (user.id, settings.BETA_USER_DAILY_LIMIT_KOPEKS)):
         stmt = insert(BetaDailySpend).values(day=utcnow().date(), user_id=uid, cohort=cohort(),

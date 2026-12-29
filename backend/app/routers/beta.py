@@ -264,6 +264,6 @@ def rotate_family_code(user: m.User = Depends(member), db: Session = Depends(get
 def spending(user: m.User = Depends(owner), db: Session = Depends(get_db)):
     rows = db.scalars(select(m.BetaDailySpend).where(m.BetaDailySpend.cohort == cohort(), m.BetaDailySpend.day == m.utcnow().date()))
     return {'day_utc': str(m.utcnow().date()), 'daily_limit_kopeks': settings.BETA_DAILY_LIMIT_KOPEKS,
-        'user_daily_limit_kopeks': settings.BETA_USER_DAILY_LIMIT_KOPEKS, 'external_llm_enabled': False,
+        'user_daily_limit_kopeks': settings.BETA_USER_DAILY_LIMIT_KOPEKS, 'external_llm_enabled': settings.BETA_LLM_ENABLED,
         'tts_enabled': settings.BETA_TTS_ENABLED, 'items': [{'user_id': r.user_id, 'reserved_kopeks': r.reserved_kopeks,
         'calls': r.calls} for r in rows]}
