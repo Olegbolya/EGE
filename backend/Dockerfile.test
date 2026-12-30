@@ -1,0 +1,8 @@
+ARG API_IMAGE
+FROM ${API_IMAGE}
+USER root
+COPY requirements-tools.txt beta_tools.py ./
+RUN pip install --no-cache-dir -r requirements-tools.txt && chmod 644 beta_tools.py
+USER appuser
+ENV PUBLICATION_MODE=development
+CMD ["python", "-m", "pytest", "-q"]

@@ -35,7 +35,7 @@ jobs:
       - name: Install backend dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
+          pip install -r backend/requirements-test.txt
 
       - name: Run pytest
         working-directory: backend
@@ -258,7 +258,9 @@ jobs:
           curl -fsS 'http://127.0.0.1:8089/api/tasks?limit=20' | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("public practice smoke",len(rows)); assert all("answer" not in t and "solution_md" not in t for t in rows)'
           # Only the isolated pytest process uses the same fixtures as CI.
           # The live service retains its own publication mode.
-          docker run --rm --network none -v /opt/ege/scripts:/scripts:ro -e PUBLICATION_MODE=development "$(docker compose images -q api | head -n1)" python -m pytest -q </dev/null
+          docker tag "$(docker compose images -q api | head -n1)" ege-api-under-test:local
+          docker build --build-arg API_IMAGE=ege-api-under-test:local -t ege-tests:local -f backend/Dockerfile.test backend
+          docker run --rm --network none -v /opt/ege/scripts:/scripts:ro -v /var/www/ege:/site:ro ege-tests:local </dev/null
           EOF
 
       - name: External smoke check
