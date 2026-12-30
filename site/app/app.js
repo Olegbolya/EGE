@@ -2971,7 +2971,7 @@ function openGuestPlayer() {
         if (!Array.isArray(t.segments) || !t.segments.length || t.segments.length>100) throw Error();
         return {subject:t.subject==='inf'?'inf':'math',title:str(t.title),segments:t.segments.map(s=>({
           id:str(s.id), title:str(s.title), speech:str(s.speech), narration_text:s.narration_text ? str(s.narration_text) : null, formula_or_code:str(s.formula_or_code),
-          line_anchors:s.line_anchors.slice(0,10).map(a=>({
+          line_anchors:s.line_anchors.slice(0,100).map(a=>({
             phrases:a.phrases.slice(0,8).map(str),
             ...('narration' in a ? {narration:a.narration === null ? null : str(a.narration)} : {})
           }))
@@ -3914,7 +3914,10 @@ function _computeBoardLineCues(seg, lines) {
     return srcCues.map((v, i) => {
       const raw = Number(v);
       if (i === 0) return 0;
-      const clamped = Number.isFinite(raw) ? Math.max(prev + 1, Math.min(98, raw)) : Math.round((i / n) * 100);
+      const gap = Math.min(1, 98 / Math.max(1, n - 1));
+      const ceiling = 98 - gap * (n - 1 - i);
+      const value = Number.isFinite(raw) ? raw : (i / n) * 98;
+      const clamped = Math.min(ceiling, Math.max(prev + gap, value));
       prev = clamped;
       return clamped;
     });
@@ -3949,7 +3952,8 @@ function _computeBoardLineCues(seg, lines) {
   let prev = 0;
   return rawCues.map((c, i) => {
     if (i === 0) return 0;
-    const val = Math.max(prev + 2, Math.min(96, c));
+    const gap = Math.min(2, 96 / Math.max(1, n - 1));
+    const val = Math.min(96 - gap * (n - 1 - i), Math.max(prev + gap, c));
     prev = val;
     return val;
   });
@@ -3964,7 +3968,7 @@ function renderSnowLine() {
 function renderLectureVisualBoard(seg, topic, stepIdx) {
   const inf = isInf(topic?.subject);
   const raw = String(seg?.formula_or_code || seg?.formula || seg?.code || '').trim();
-  let lines = raw ? raw.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0).slice(0, 10) : [];
+  let lines = raw ? raw.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0) : [];
   if (!lines.length) {
     lines = _segSpeechText(seg)
       .split(/(?<=[.!?])\s+/)

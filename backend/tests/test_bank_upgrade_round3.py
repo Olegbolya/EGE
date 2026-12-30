@@ -94,3 +94,36 @@ def test_private_staging_keeps_history_and_fills_gaps(monkeypatch):
         assert len(rows) == 31
         assert sum(t.template_version == check_bank.VERSION for t in rows) == 18
         assert all(t.publish_status != 'live' for t in rows)
+
+
+def test_beta_lecture_upgrade_requires_known_source_and_resets_review(monkeypatch):
+    from app import beta_drafts as drafts
+    from app.lecture_release import latest_review, latest_version
+    from app.content_governance import compute_segment_hash
+
+    monkeypatch.setattr(settings, 'BETA_MODE', True)
+    monkeypatch.setattr(settings, 'BETA_LOCAL_TEST', False)
+    monkeypatch.setattr(settings, 'PUBLICATION_MODE', 'commercial')
+    topic = TOPICS_SEED[0]
+    monkeypatch.setattr(drafts, 'TOPICS_SEED', [topic])
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(Topic(**topic))
+        db.flush()
+        drafts.stage(db)
+        sid = 'math-1-s6'
+        old = latest_version(db, sid)
+        target = old.raw_hash
+        old.payload = dict(old.payload, speech='Предыдущая редакция')
+        old.raw_hash = compute_segment_hash(old.payload)
+        db.flush()
+        assert drafts.stage(db)['segments'] == 0
+        monkeypatch.setitem(drafts.UPGRADE, sid, [old.raw_hash, target])
+        assert drafts.stage(db)['segments'] == 1
+        db.refresh(old)
+        new = latest_version(db, sid)
+        assert old.withdrawn and new.revision == 2 and new.raw_hash == target
+        assert latest_review(db, new.id).legal_status == 'unknown'
+        assert drafts.stage(db)['segments'] == 0
+    engine.dispose()

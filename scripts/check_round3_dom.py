@@ -19,7 +19,7 @@ def data_module(path, cache):
     path=path.resolve()
     if path in cache:return cache[path]
     text=path.read_text(encoding='utf-8')
-    if path.name=='app.js':text+='\nwindow.__qaState=state;'
+    if path.name=='app.js':text+='\nwindow.__qaState=state;window.__qaRenderBoard=renderLectureVisualBoard;'
     def replace(m):
         dep=(path.parent/m.group(2)).resolve()
         if ROOT not in dep.parents and 'site' not in dep.parts:
@@ -189,6 +189,27 @@ with tempfile.TemporaryDirectory(prefix='bezshpor-dom-') as tmp:
                     'max_simultaneous_audio':s.evaluate('qaPeakVoices'),'selected_reply_report':True,
                     'lecture_context_api_validated':True})
                 s.close()
+            # Render the actual application board for both newly complete long examples.
+            from app.lectures import LECTURES
+            all_segments={seg['id']:seg for lecture in LECTURES.values() for seg in lecture['segments']}
+            full_boards=[]
+            for width in (390,1366):
+                p=page(width,storage);p.locator('.sb-item').first.wait_for()
+                for sid in ('inf-7-s8','inf-14-s4'):
+                    seg=all_segments[sid]
+                    p.evaluate("seg=>{document.body.innerHTML='<main style=\"max-width:1100px;margin:auto;padding:12px\">'+window.__qaRenderBoard(seg,{subject:'inf'},0)+'</main>';}",seg)
+                    line_count=len([line for line in seg['formula_or_code'].splitlines() if line.strip()])
+                    assert p.locator('[data-vb-line]').count()==line_count
+                    assert 'print' in p.locator('[data-vb-line]').last.inner_text()
+                    fit(p)
+                    if evidence:p.screenshot(path=str(evidence/f'full-board-{sid}-{width}.png'),full_page=True)
+                    p.locator('.vb-lines').evaluate('(el)=>{el.scrollTop=el.scrollHeight;}')
+                    reached=p.locator('[data-vb-line]').last.evaluate('(el)=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.bottom<=b.bottom+1 && a.top>=b.top-1;}')
+                    assert reached,'Last code line must be reachable inside the scrollable board'
+                    if evidence:p.screenshot(path=str(evidence/f'full-board-end-{sid}-{width}.png'),full_page=True)
+                    full_boards.append({'id':sid,'width':width,'rendered_lines':line_count,'all_lines_rendered':True,'last_line_reachable_after_scroll':reached})
+                p.close()
+            if evidence:(evidence/'full-board-dom.json').write_text(json.dumps({'scope':'Actual Chromium application renderer, fallback fonts, no real device or TTS','results':full_boards},indent=2))
             assert not errors,errors
             assert not [r for r in requests if r[2]>=400],requests
             if evidence:

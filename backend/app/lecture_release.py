@@ -63,7 +63,7 @@ def latest_review(db: Session, version_id: int) -> m.ContentReview | None:
                      .order_by(m.ContentReview.id.desc()).limit(1))
 
 
-def append_review(db: Session, version_id: int, actor_id: int, reason: str, **changes) -> m.ContentReview:
+def append_review(db: Session, version_id: int, actor_id: int | None, reason: str, **changes) -> m.ContentReview:
     previous = latest_review(db, version_id)
     values = {key: getattr(previous, key) if previous else ('unknown' if key == 'legal_status' else 'draft')
               for key in REVIEW_FIELDS}
@@ -112,7 +112,7 @@ def stop_releases(db: Session, version_id: int, reason: str, *, channel: str | N
         row.reason = reason
 
 
-def sync_segment(db: Session, segment_id: str, actor_id: int, expected_version_id: int | None, reason: str) -> m.ContentVersion:
+def sync_segment(db: Session, segment_id: str, actor_id: int | None, expected_version_id: int | None, reason: str) -> m.ContentVersion:
     topic, segment = current_segment(db, segment_id)
     db.execute(select(m.Topic.id).where(m.Topic.id == topic.id).with_for_update()).first()
     previous = latest_version(db, segment_id)

@@ -1,5 +1,7 @@
 """Stage the current bank for editorial review in an initialized private beta DB."""
 import json
+from pathlib import Path
+from app.lecture_release import latest_version, sync_segment
 from sqlalchemy import select, text
 from app import models as m, skill_bank, check_bank
 from app.beta import validate_beta_settings
@@ -10,6 +12,9 @@ from app.content_governance import (
 from app.database import SessionLocal
 from app.lectures import get_lecture
 from app.seed import TOPICS_SEED
+
+
+UPGRADE = json.loads(Path(__file__).with_name("round4_upgrade.json").read_text())
 
 
 def stage(db):
@@ -46,6 +51,15 @@ def stage(db):
         for segment in get_lecture(tid)["segments"]:
             ref = "lecture_seg:" + segment["id"]
             if ref in refs:
+                sid = segment["id"]
+                if sid in UPGRADE:
+                    previous = latest_version(db, sid)
+                    old, new = UPGRADE[sid]
+                    if previous and previous.raw_hash == old and not previous.withdrawn:
+                        if compute_segment_hash(previous.payload) != old or compute_segment_hash(segment) != new:
+                            raise RuntimeError(f"Unexpected lecture source for {sid}")
+                        sync_segment(db, sid, None, previous.id, "Обновление лекций, этап 4")
+                        added["segments"] += 1
                 continue
             item = m.ContentItem(kind="lecture_seg", ref_key=ref, topic_id=tid,
                                  family_id="lecture:" + tid, origin="ai_draft")

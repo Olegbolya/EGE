@@ -1,0 +1,4842 @@
+{
+  "math-1-s1": {
+    "check": {
+      "reference_expression": "-1",
+      "question_sha256": "3c66aa39997d7d0d8e613ef2c7340435387013aad9a6736ee0fe599b6ce73c4b"
+    },
+    "transfer": {
+      "reference_expression": "-5",
+      "question_sha256": "edee82adf4fe996a1b3a744830fd805871d311d84c2547bb78079521549a3231"
+    }
+  },
+  "math-1-s2": {
+    "check": {
+      "reference_expression": "(-6)**2-4*1*5",
+      "question_sha256": "97eb0713027e3a51e4f2d06bf24f8ac217d1170f5953fc9e5b3b6982ee27a328"
+    },
+    "transfer": {
+      "reference_expression": "(-5)**2-4*2*(-3)",
+      "question_sha256": "5cd8e5f0ac85d27f2f09bbed069966f2bbd30078b34a05f2339d8dfe62030e93"
+    }
+  },
+  "math-1-s3": {
+    "check": {
+      "reference_expression": "max(roots(2,-7,3))",
+      "question_sha256": "e125d4cad2616917a2daa54c323bf7eb684578cf2f4d8a3ff9dfdf118689057c"
+    },
+    "transfer": {
+      "reference_expression": "max(roots(2,-5,2))",
+      "question_sha256": "28b28527e50cf6d6d79c902fa71314e49d04111cc95d4695b52f69d082bad481"
+    }
+  },
+  "math-1-s4": {
+    "check": {
+      "reference_expression": "min(roots(5,15,0))",
+      "question_sha256": "3ed36414511fcdddbf38af02dac01c57e5f02c9f248a32658adf4868dae61b06"
+    },
+    "transfer": {
+      "reference_expression": "max(roots(4,-20,0))",
+      "question_sha256": "3282a5195f824da456283d9111e59a2fd8c5b3fd8b215cea74f4c140fd41b956"
+    }
+  },
+  "math-1-s5": {
+    "check": {
+      "reference_expression": "-sqrt(49)",
+      "question_sha256": "e9b052688942fe59a24df640182ee245d6839a2738975c5fb65e47e43e346580"
+    },
+    "transfer": {
+      "reference_expression": "-sqrt(36/9)",
+      "question_sha256": "4fa09532ef26fa47e2a995a82f091ea79c0403558bcb59d2687682cc3bd75333"
+    }
+  },
+  "math-1-s6": {
+    "check": {
+      "reference_expression": "-14/1",
+      "question_sha256": "a681a39baf71f3d2dfaca7736f386ee80f81eb29086a3b3179e94c13136f4a47"
+    },
+    "transfer": {
+      "reference_expression": "-(-11)/1",
+      "question_sha256": "223ff3c476b3837d9958b43ddcfa7977f4103526c645ff935d2be8979c9d92ac"
+    }
+  },
+  "math-1-s7": {
+    "check": {
+      "reference_expression": "max(roots(1,3,-10))",
+      "question_sha256": "a69d4e831693f3623058193eb9c2b703f5f9dc372a6cbf1894706a820f43b707"
+    },
+    "transfer": {
+      "reference_expression": "min(roots(1,-1,-20))",
+      "question_sha256": "5478c54c9e7b11699b3b7f65ec65e3cf437cb0e36d958c7ce2955edd0c9ba393"
+    }
+  },
+  "math-1-s8": {
+    "check": {
+      "reference_expression": "(-8/2)**2-2*6",
+      "question_sha256": "2eee266f9fa7eb403cc7c94aec62e28ef8563cae6bfab2fbef0668c87e4780e4"
+    },
+    "transfer": {
+      "reference_expression": "(12/2)**2-3*9",
+      "question_sha256": "072316c6408cfba96dd3354a9db7aa069651cd2bc61bf1b9aa102fc6d5ca418f"
+    }
+  },
+  "math-1-s9": {
+    "check": {
+      "reference_expression": "min(roots(4,-7,3))",
+      "question_sha256": "3757276dfb693669f6f5eb29a17826ad32df7c768568b2884198f97c8eec857e"
+    },
+    "transfer": {
+      "reference_expression": "min(roots(5,-9,4))",
+      "question_sha256": "2b92b17c0ad8bfc3dad048b70147dec4045fe65690792982fca226b5c8bb2322"
+    }
+  },
+  "math-1-s10": {
+    "check": {
+      "reference_expression": "4**2-2*1",
+      "question_sha256": "3685c4f37cdbc21169923a1bdcad1800b928cd29ac23429dca00d72889511392"
+    },
+    "transfer": {
+      "reference_expression": "6**2-2*(-2)",
+      "question_sha256": "856eeedac31bf9d992e22269817a024c2656e082fccf2417c618ca3f74ca9606"
+    }
+  },
+  "math-1-s11": {
+    "check": {
+      "reference_expression": "sqrt(4*16)",
+      "question_sha256": "65a7f6b3657060bfae0d85e2bf594c8ec21a41bc609266ae7393a390a1cd3f7d"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(4*25)",
+      "question_sha256": "1a58b73187cf7a077ab09976cf627de3c0b8c01819ca7e36cb9039e005b4a7af"
+    }
+  },
+  "math-1-s12": {
+    "check": {
+      "reference_expression": "min(roots(1,-5,6))",
+      "question_sha256": "e844b7d3401666f8792a1c108fa22bf229b59b7ee8bd7c267fe3d3b74bf2daff"
+    },
+    "transfer": {
+      "reference_expression": "max(roots(1,-7,10))",
+      "question_sha256": "0928e642c2f75dc4a54629cd2062c2f40d932c9375dcb5d39c8be2f2d5c45317"
+    }
+  },
+  "math-1-ex1": {
+    "check": {
+      "reference_expression": "roots(1,-12,32)",
+      "question_sha256": "444a55325692309c853e67ba3a60bdb2d260604e284ddfa0a4bf0a2100f8d1bd"
+    },
+    "transfer": {
+      "reference_expression": "roots(1,-11,24)",
+      "question_sha256": "9c96b34920ff58135855d749256be376d0e34778c1f86f3b234af49411514181"
+    }
+  },
+  "math-1-ex2": {
+    "check": {
+      "reference_expression": "roots(2,-12,10)",
+      "question_sha256": "21c241436178bf877cd0abe42304d7f1f385a2d3f3bfff98f82a6adf05e16e08"
+    },
+    "transfer": {
+      "reference_expression": "roots(3,-15,12)",
+      "question_sha256": "b3b7fdeeb663129d44b51de198057b714edb89bd26eb5094d4f2e8d49b5ff052"
+    }
+  },
+  "math-1-ex3": {
+    "check": {
+      "reference_expression": "1**2-2*(-2)",
+      "question_sha256": "ce3a763fbed3230d3fde3266811e433e6b4f18c64fa560b40db2112697356739"
+    },
+    "transfer": {
+      "reference_expression": "4**2-2*(-5)",
+      "question_sha256": "31f29d87ec3eab6748f8909b158c0c1a1fe8ff23fec8d3d153184ab155a241e4"
+    }
+  },
+  "math-2-s1": {
+    "check": {
+      "reference_expression": "0",
+      "question_sha256": "fd2758b7d9894e02409d075a0950c26e09fd04fb7e62040407ba2c004cd2b49f"
+    },
+    "transfer": {
+      "reference_expression": "-1",
+      "question_sha256": "24d4add138c713de3f9dfe8574015e7e2c8afe969962a51f96098e4a37e6d524"
+    }
+  },
+  "math-2-s2": {
+    "check": {
+      "reference_expression": "3*2**2",
+      "question_sha256": "66a021b100c6d31c9728283ec49eb747923aed14bfde5af8bdcc16e1d4e5f96b"
+    },
+    "transfer": {
+      "reference_expression": "4*2**3",
+      "question_sha256": "1e75107ef29b12652d0cd1e4510df26f5f3377154670fdcae3e841e8970db652"
+    }
+  },
+  "math-2-s3": {
+    "check": {
+      "reference_expression": "6*2-4",
+      "question_sha256": "6bfedafcbacd28259568b26150461222c4b765f5113bdce3d214745baa4c06d8"
+    },
+    "transfer": {
+      "reference_expression": "4*3+5",
+      "question_sha256": "6238ae6fbd73b85682f90681b5797e8f77dac21768342962e7854f0e9535b99c"
+    }
+  },
+  "math-2-s4": {
+    "check": {
+      "reference_expression": "-1",
+      "question_sha256": "89a4744bf6cac092479725e7f27795ad8845def0da71d66828add8dc1eba5c20"
+    },
+    "transfer": {
+      "reference_expression": "4-1",
+      "question_sha256": "70bd566f18d56b416b22a1ed1813b82c0886d5d1066a820b8d7c4589647d4343"
+    }
+  },
+  "math-2-s5": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "2c8ff80d2d99b9aefe727a2a174aacc2bf371660acf416bd804a34457944f5f2"
+    },
+    "transfer": {
+      "reference_expression": "-3",
+      "question_sha256": "7e3fb6bb32c66d40150f9f9fa8e4652a4125eeec6681420831ef27e5e7f667c3"
+    }
+  },
+  "math-2-s6": {
+    "check": {
+      "reference_expression": "1-4",
+      "question_sha256": "57566fed6b50cfcd9c8c65bec518ddc3f0edaad8e1a9234745d7bb8e3130be22"
+    },
+    "transfer": {
+      "reference_expression": "1+2",
+      "question_sha256": "274b3192a8e63252ccf2891292dfcab4da8472538b4ece038b73e17230b947e1"
+    }
+  },
+  "math-2-s7": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "b5d209a2b880d0c6562ac37d706b3975aba79541421bff56f8e2a47ca0caabdc"
+    },
+    "transfer": {
+      "reference_expression": "0",
+      "question_sha256": "f35951c6ede5431c4df77dde2a6979de68c77bef2773be3dc1525004e61d5b02"
+    }
+  },
+  "math-2-s8": {
+    "check": {
+      "reference_expression": "(6+2)/2",
+      "question_sha256": "d1f16d7c9461ed8ce201393748e3d8e0241963ff5d8aa7c239b34346626a9f56"
+    },
+    "transfer": {
+      "reference_expression": "(10-4)/2",
+      "question_sha256": "f6efa698165a644191fa69f357f10841e5daf4b93846b1b802356451693c431e"
+    }
+  },
+  "math-2-s9": {
+    "check": {
+      "reference_expression": "4",
+      "question_sha256": "12e601b79f8a0339d2b7b87057144aa3684817e292992b6f6ec98346abc5d6db"
+    },
+    "transfer": {
+      "reference_expression": "1",
+      "question_sha256": "6c5d399d22997440714e6b8573ee3dc1b9e154ca217b44464e8d164ba6311ef1"
+    }
+  },
+  "math-2-s10": {
+    "check": {
+      "reference_expression": "max((-1)**2,3**2)",
+      "question_sha256": "b2c143b39eaf2999154faefe966ff86a90ac3df3d1f13c3e4ae8b4f9eacda7dc"
+    },
+    "transfer": {
+      "reference_expression": "max((-4)**2,2**2)",
+      "question_sha256": "311fa70fa81e0e90e89042f5033aa93dc262867a323d20f78ea0dbd5ec9331f0"
+    }
+  },
+  "math-2-s11": {
+    "check": {
+      "reference_expression": "7",
+      "question_sha256": "332abdd5065d487dbfe66329f22703df7adfa5281b1780ab35562449e0d60993"
+    },
+    "transfer": {
+      "reference_expression": "-9",
+      "question_sha256": "dab145bc338e5896e6e2e5404dc8ab894740a8fafc845e41a73db31b4324b97c"
+    }
+  },
+  "math-2-s12": {
+    "check": {
+      "reference_expression": "6/2",
+      "question_sha256": "1692e371b3a5d454e718d767c43edc8cee53475199829b033cc5595126c0bd6b"
+    },
+    "transfer": {
+      "reference_expression": "8/2",
+      "question_sha256": "8caf16d01853f0e04f885d38feef24740881d7031b0b81b4cd17ccee129ff5a7"
+    }
+  },
+  "math-2-ex1": {
+    "check": {
+      "reference_expression": "6/2",
+      "question_sha256": "149d60d897c2d5531cc6130b392db50be4f62aeaf1364a2d605c51dd27464a83"
+    },
+    "transfer": {
+      "reference_expression": "-10/2",
+      "question_sha256": "2753b267c6e9767d8d7ab0a561f311595e008df919eebd4b62a3428187e1bdaf"
+    }
+  },
+  "math-2-ex2": {
+    "check": {
+      "reference_expression": "max(roots(6,-48,72))",
+      "question_sha256": "51e1f1a6ebe453315df5178d39bffd124b78aace55c050a81559fecf835636d0"
+    },
+    "transfer": {
+      "reference_expression": "min(roots(6,-36,30))",
+      "question_sha256": "136a0d535728cc0f9a2e4896902b641dec546dc099e894a0e8281a4be1de38d3"
+    }
+  },
+  "math-2-ex3": {
+    "check": {
+      "reference_expression": "max(x**3-6*x**2+9*x for x in (0,1,3,4))",
+      "question_sha256": "41d259d9ef05ccdcbc5cf60ebd57048df58cb3e7e141e2f950c43e4292b957d7"
+    },
+    "transfer": {
+      "reference_expression": "max(x**3-3*x**2 for x in (-1,0,1))",
+      "question_sha256": "e69f786206fc1ea9a2f610db351e2b7a7876c82c45de5d571962daead45f7290"
+    }
+  },
+  "math-3-s1": {
+    "check": {
+      "reference_expression": "logbase(27,3)",
+      "question_sha256": "d6fd7ed0186f8393efb7d73c9eb666308d310a54cc7fe62a3df015a9e4dabd7c"
+    },
+    "transfer": {
+      "reference_expression": "logbase(32,2)",
+      "question_sha256": "8dfbb020acab4a7d154ab1c4db24d2ca99d1b8536ed8419641f6869fc1661c60"
+    }
+  },
+  "math-3-s2": {
+    "check": {
+      "reference_expression": "3+1",
+      "question_sha256": "91ce01966f9cef73c9022e27156f82930a3015c2c1dac99373bcadea85e78f79"
+    },
+    "transfer": {
+      "reference_expression": "-2+1",
+      "question_sha256": "4df9e9e968be5706c810a52c36176a12c191be175fa6527759feac41256a0a62"
+    }
+  },
+  "math-3-s3": {
+    "check": {
+      "reference_expression": "logbase(2*50,10)",
+      "question_sha256": "88d5e8c5c5562901b1ffad1003f08cff44da164bb948afde8ca188ed5dc47e28"
+    },
+    "transfer": {
+      "reference_expression": "logbase(8*2,4)",
+      "question_sha256": "0bc350373167aa7acaf1adda6fc2d8d959ce013a2234960ba664146387e5e8c2"
+    }
+  },
+  "math-3-s4": {
+    "check": {
+      "reference_expression": "logbase(9,3)",
+      "question_sha256": "189d0a5c2426b1ae4bb15d0eb2f18d8fb1976be141a9b6d9018616e6454c48fb"
+    },
+    "transfer": {
+      "reference_expression": "logbase(16,2)",
+      "question_sha256": "0512027839f508ffbb994aa001b317fea23eee371414f2357fb29e757128c428"
+    }
+  },
+  "math-3-s5": {
+    "check": {
+      "reference_expression": "logbase(8,2)+1",
+      "question_sha256": "11aa9e4565396e0fb9c5e487a6d86089e8c3e54674bb9b4de8e13b247072b0d5"
+    },
+    "transfer": {
+      "reference_expression": "logbase(125,5)-2",
+      "question_sha256": "0bb80547472627d2fa8a6465487641b1d59e2d833d08a18799dfd6b575afd90c"
+    }
+  },
+  "math-3-s6": {
+    "check": {
+      "reference_expression": "logbase(18/(3-1),3)",
+      "question_sha256": "770d344c4857cabd418fb0b0648c94936c2a877dd5efda23d6eaacb6e9d5d4dd"
+    },
+    "transfer": {
+      "reference_expression": "logbase(20/(4+1),2)",
+      "question_sha256": "a0ae0ff63a8eb5ef7b80547723ffa36c6bd6492e49443a1427f5c620e1e359c3"
+    }
+  },
+  "math-3-s7": {
+    "check": {
+      "reference_expression": "logbase(9,3)",
+      "question_sha256": "83a4d30c39d5f91a96a7a06bebffab8f66c3858a9704d7a1494c5d054e52fa86"
+    },
+    "transfer": {
+      "reference_expression": "logbase(8,2)",
+      "question_sha256": "2a1098234507896c4ded918752bf0b4ba0b50ab90cb720da768a68d885c30d0d"
+    }
+  },
+  "math-3-s8": {
+    "check": {
+      "reference_expression": "5**2-3",
+      "question_sha256": "011b32617f539812c2e621104c4859c3b85572aa090661e9daa3ed140975a3bd"
+    },
+    "transfer": {
+      "reference_expression": "4**2+1",
+      "question_sha256": "ee758bd182bd65f56042e3841406a38cb03ac28ccb8a3611243df9093e790dd0"
+    }
+  },
+  "math-3-s9": {
+    "check": {
+      "reference_expression": "max(roots(1,-2,-8))",
+      "question_sha256": "0613b67dd6a4db6e40a22e4972156153cd70fe033cf0d8cf60a08371eed32f88"
+    },
+    "transfer": {
+      "reference_expression": "max(roots(1,6,-27))",
+      "question_sha256": "d3989f7d7eedbc559c9bc47720edd43b505bc73c84f73b040326d3bda7caf2dc"
+    }
+  },
+  "math-3-s10": {
+    "check": {
+      "reference_expression": "logbase(16,2)-2",
+      "question_sha256": "134e59733314d8620825191e3b93000bf6bb4245f808005f17034ac2f0f41aac"
+    },
+    "transfer": {
+      "reference_expression": "logbase(81,3)-1",
+      "question_sha256": "e4b9d939785ca8132faa92a89a88ee33a783a8b421aceb2530ec2580f87b2449"
+    }
+  },
+  "math-3-ex1": {
+    "check": {
+      "reference_expression": "logbase(729,3)-2",
+      "question_sha256": "afeb3e17ef9bed0e6f732a5b9f332034710d791ad9e946909e1e03eff9afd55c"
+    },
+    "transfer": {
+      "reference_expression": "logbase(128,2)+3",
+      "question_sha256": "b7e2f9d726fb25f1462c6df12fd7f23815f2b14311fa2b80ef0e6f3613b82f90"
+    }
+  },
+  "math-3-ex2": {
+    "check": {
+      "reference_expression": "(5+1)/(3-2)",
+      "question_sha256": "f91cf85e15042c0657370f0900a9c6cd5e51f486b3323e4f6f1ee5f0f7598fe2"
+    },
+    "transfer": {
+      "reference_expression": "(7+3)/(4-2)",
+      "question_sha256": "2038dc6cb0eddbff129533e84425a6e2e0b0ea91b862b6cbfc250732c3095acd"
+    }
+  },
+  "math-3-ex3": {
+    "check": {
+      "reference_expression": "logbase(max(roots(1,-20,64)),2)",
+      "question_sha256": "162dea1b8b154934678fcef930436db729677cb8079376f1758fe0b0c3148e1e"
+    },
+    "transfer": {
+      "reference_expression": "logbase(min(roots(1,-10,16)),2)",
+      "question_sha256": "d1cbd2b141c3c85716dc005101d56d1bd9a7d366372bb4570d9ba787e56a35c0"
+    }
+  },
+  "math-4-s1": {
+    "check": {
+      "reference_expression": "sqrt(9**2+12**2)",
+      "question_sha256": "71eea0cd8bbef57c6eb192a249c0de867e3204cc3a4c680200deec37287e1f62"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(10**2+24**2)",
+      "question_sha256": "b88dc8fb5e0a4887be358aec44c7359de05aa8498d28b028ccca2c60af92d016"
+    }
+  },
+  "math-4-s2": {
+    "check": {
+      "reference_expression": "5/2",
+      "question_sha256": "0da64430c09884c313d0a50e29b504f314cb4a49d33a4867afcf0a0aae1f9cfe"
+    },
+    "transfer": {
+      "reference_expression": "6*8/10",
+      "question_sha256": "7c678bc123fc84d3bdfc4f02b2681ecd52feb30d1073a8b7ea5dea0fec1ecc70"
+    }
+  },
+  "math-4-s3": {
+    "check": {
+      "reference_expression": "sqrt(5**2-(6/2)**2)",
+      "question_sha256": "18097fd50412a3d6de22cb18e1012a79c5b272ffae768c4f7bc306fa2d463447"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(10**2-(16/2)**2)",
+      "question_sha256": "848765e893ff507d2bcebd7e41937369daf645043c60c4f9e5f6383d63ea425d"
+    }
+  },
+  "math-4-s4": {
+    "check": {
+      "reference_expression": "24/12",
+      "question_sha256": "8c093e3f303c02b3bba0d17ac009063b2942230224b06a7f336813c8668ed40f"
+    },
+    "transfer": {
+      "reference_expression": "54/(36/2)",
+      "question_sha256": "04c1b12d7bf3a44b41a242c58a98499eafff9c55258fb13a840082a15a7bac64"
+    }
+  },
+  "math-4-s5": {
+    "check": {
+      "reference_expression": "sqrt((10/2)**2+(24/2)**2)",
+      "question_sha256": "4fb6def9514e1a7d4c37ac91f42358dd8108e69d808bbf8fcd89e6bf8d747019"
+    },
+    "transfer": {
+      "reference_expression": "sqrt((12/2)**2+(16/2)**2)",
+      "question_sha256": "7bb188b9fa9375d6b90e4c613203fa0a1e6f0af2f0715a062ac4a43948014e06"
+    }
+  },
+  "math-4-s6": {
+    "check": {
+      "reference_expression": "(4+12)/2",
+      "question_sha256": "586584f30ef4fe4d53bf8d7dd72435056da6f13a0dd53bc17719db82fb5575c0"
+    },
+    "transfer": {
+      "reference_expression": "(5+19)/2",
+      "question_sha256": "0d4f185428a540ccdb0b3587140c39edff456dbc37746dac25b36874a24855de"
+    }
+  },
+  "math-4-s7": {
+    "check": {
+      "reference_expression": "84/2",
+      "question_sha256": "0029b12ed190b6a263fc7bebee40465b8fea4cc4a605891db7b083eeb69b6517"
+    },
+    "transfer": {
+      "reference_expression": "126/2",
+      "question_sha256": "313b2f178569d2f106457d63117e68665cbebdbbac3978324fedbd86660d0ebd"
+    }
+  },
+  "math-4-s8": {
+    "check": {
+      "reference_expression": "35*2",
+      "question_sha256": "145abcde42786db14cad786967d2c32bd27fa3962fb16200d2f1f207ea5f6c85"
+    },
+    "transfer": {
+      "reference_expression": "48*2",
+      "question_sha256": "c4eb53fabb8ea00206c196ca8704dbcf9c6c50d7a5b3f2a853e594f07825d484"
+    }
+  },
+  "math-4-ex1": {
+    "check": {
+      "reference_expression": "sqrt(35**2-28**2)",
+      "question_sha256": "82bd8a2a5bb3111dddf8721737c2f66d70b03b040c537407a1278704438b9cd8"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(25**2-24**2)",
+      "question_sha256": "13cc562ce6fbf64630efb332a3b130fd5606f047fdfafaa4a067d72fdfe3803a"
+    }
+  },
+  "math-4-ex2": {
+    "check": {
+      "reference_expression": "(7+55)/2*sqrt(51**2-((55-7)/2)**2)",
+      "question_sha256": "98d507d3f6f7d42814613e6e99008260669d0058b27da71145a442df94d031b4"
+    },
+    "transfer": {
+      "reference_expression": "(6+22)/2*sqrt(17**2-((22-6)/2)**2)",
+      "question_sha256": "225344866ab5fc8341b85ae40c5509e7af034ba43d55be29eb88905386060722"
+    }
+  },
+  "math-5-s1": {
+    "check": {
+      "reference_expression": "5/(5+15)",
+      "question_sha256": "211a61e168595fe90b1fc56153f793aa391a198216800c972b553ebc8e6f02fd"
+    },
+    "transfer": {
+      "reference_expression": "7/(7+18)",
+      "question_sha256": "196d40836a6478be3d2df85abf20afb10eeca7d60ef782e5aea805369db73ed3"
+    }
+  },
+  "math-5-s2": {
+    "check": {
+      "reference_expression": "1-0.3",
+      "question_sha256": "feaf1ee13b31bbdd0c7d08765b02832088fdf780b3be758020875a8d3a2c58d9"
+    },
+    "transfer": {
+      "reference_expression": "1-0.04",
+      "question_sha256": "a5b7e4a837b7d05030f2f0f93e87a8ca7082e48e53a4ea0adfa0739c0ee20897"
+    }
+  },
+  "math-5-s3": {
+    "check": {
+      "reference_expression": "0.1**2",
+      "question_sha256": "e41d650d5c4f579860bfee4d96c8860824db6c1ac077338acc04cdcb2efbb659"
+    },
+    "transfer": {
+      "reference_expression": "1-(1-0.1)**2",
+      "question_sha256": "a44884dd43234c0332b1d70fd86c4791ac31121df769a88233da827f750c01a4"
+    }
+  },
+  "math-5-s4": {
+    "check": {
+      "reference_expression": "0.5**2",
+      "question_sha256": "0605d40663774501667f4b88a6f751b6020a089d3be98ab146f84a26e575718c"
+    },
+    "transfer": {
+      "reference_expression": "0.8**2",
+      "question_sha256": "7737ea0a9c653bf4983f4d03cb2b110492d741a2707dfb3918071c862c3b5743"
+    }
+  },
+  "math-5-s5": {
+    "check": {
+      "reference_expression": "0.2+0.35",
+      "question_sha256": "000c9e78ab738faad02febfeb831d2ce3f0a9f62b723b7cc7599f121a2e62985"
+    },
+    "transfer": {
+      "reference_expression": "0.35+0.4",
+      "question_sha256": "dba0de63b2c864ebfd47ff17d48b2480c0452339a4e70c2212bc5a9778933ec0"
+    }
+  },
+  "math-5-s6": {
+    "check": {
+      "reference_expression": "0.5*0.2+0.5*0.6",
+      "question_sha256": "1f09898a0d3c1446e0b71f79131d5ed95d695fd89c23e5079c7fe69a8d3c85d4"
+    },
+    "transfer": {
+      "reference_expression": "0.3*0.4+0.7*0.2",
+      "question_sha256": "a100965a5c2cbed223771e65a2c0021062b95ab55594110db1a48ad4f531d912"
+    }
+  },
+  "math-5-s7": {
+    "check": {
+      "reference_expression": "Fraction(1,4-1)",
+      "question_sha256": "9dc71c8c995aa391650c6f69daf8e276e8c728667796d7fffe4fb404209a3f86"
+    },
+    "transfer": {
+      "reference_expression": "2/(6-1)",
+      "question_sha256": "46c68c1c281b819f08d895ed23fce7b905505b02d2d3b204c555e334eb7d7cb6"
+    }
+  },
+  "math-5-s8": {
+    "check": {
+      "reference_expression": "(1-0.6)**2",
+      "question_sha256": "58ad7a31c10f3543e38951a86de01ae08f3ff631d7fd167fd93c082b029861c6"
+    },
+    "transfer": {
+      "reference_expression": "(1-0.7)**2",
+      "question_sha256": "c654cde13b469ab3a69972accd2f6cc79bed9296d77ecd8c341a66d02c0b99c4"
+    }
+  },
+  "math-5-ex1": {
+    "check": {
+      "reference_expression": "(25-3)/25",
+      "question_sha256": "a0284235801e6afc1eb3ca668c7b1daca25e96ce4a4ac6d9c1906cc95d4c2e7f"
+    },
+    "transfer": {
+      "reference_expression": "(50-7)/50",
+      "question_sha256": "a96d21e5c31916d5e5cb09563e078e5ae7ce6329c3ed818e20f637866d32c812"
+    }
+  },
+  "math-5-ex2": {
+    "check": {
+      "reference_expression": "(2/5)*(1/4)",
+      "question_sha256": "2af1eb5937f1ca2601ed8e58793d16cbd427b701c4dfe74a3a7de4340e115b2e"
+    },
+    "transfer": {
+      "reference_expression": "(2/5)*(3/4)",
+      "question_sha256": "cb24c63fc7fd301fbd37c087c131be25a992436fa6bc4c269bc61d9ca07c4747"
+    }
+  },
+  "math-5-ex3": {
+    "check": {
+      "reference_expression": "Fraction(25*2,25*2+75*4)",
+      "question_sha256": "7eada6b031f9ebcd2ccd90ad8ca2dc66962196cf023dce5a396c56bdba1ef701"
+    },
+    "transfer": {
+      "reference_expression": "(40*5)/(40*5+60*10)",
+      "question_sha256": "4cc547db833d00bf494fb6c2dede9d300deda218d4b54683ff8d3f67edb7c753"
+    }
+  },
+  "math-6-s1": {
+    "check": {
+      "reference_expression": "sqrt(2**2+3**2+6**2)",
+      "question_sha256": "05d69935c247037ed27000ba14a65dbe671ada53e00796d95984903561466f2a"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(3**2+4**2+12**2)",
+      "question_sha256": "0b323cc2ebad7c2c44a8e75b0c76230309b0a6d52878ccbc439f3f3b11f40383"
+    }
+  },
+  "math-6-s2": {
+    "check": {
+      "reference_expression": "15*4",
+      "question_sha256": "6105f374071d6ac3bfc64e869123cc2d3eb8bca12dfbc15388e65f86cee3df6b"
+    },
+    "transfer": {
+      "reference_expression": "84/14",
+      "question_sha256": "c7ef9d0b3638a0075ae43f87317d3d25013fc763c5012d07c59ebf80f1f27c5b"
+    }
+  },
+  "math-6-s3": {
+    "check": {
+      "reference_expression": "45/3",
+      "question_sha256": "be3b88a8aa8ea977956e162235c5e9ef1da7bedf7bded560da7ada0c57c3a6a9"
+    },
+    "transfer": {
+      "reference_expression": "18*3",
+      "question_sha256": "d9bd5598007e76855aaa301509ea46bce3d29b43359c086fa6fedd423eec9e74"
+    }
+  },
+  "math-6-s4": {
+    "check": {
+      "reference_expression": "2**3",
+      "question_sha256": "4f1eb29a0089b5914f4aa60ae5589ccf4dbd0c2ff97e80d0753f1f1a3459e58b"
+    },
+    "transfer": {
+      "reference_expression": "3**2",
+      "question_sha256": "91c89204be8d28ce0f50476060b8178c4c6be725585c87c6c73d6a61eee7f322"
+    }
+  },
+  "math-6-s5": {
+    "check": {
+      "reference_expression": "2**3",
+      "question_sha256": "340a60e2b3d4547262d3a60ac146a0267e01b670a5be326c9aa15597c85789bd"
+    },
+    "transfer": {
+      "reference_expression": "3**3",
+      "question_sha256": "330dbc2b0e0f9a145b62932f88d5d144db89b8c4ebc4e12988be3855f25677c6"
+    }
+  },
+  "math-6-s6": {
+    "check": {
+      "reference_expression": "400*25/100",
+      "question_sha256": "3652f1b140d067e5f0dc075c440057812c4d8ab153c18d99d4ce6345447d2a57"
+    },
+    "transfer": {
+      "reference_expression": "1200*15/100",
+      "question_sha256": "4a8da841f08b5aafe766b78f30a504497ae2874842e2f82afaf922e85ad48e16"
+    }
+  },
+  "math-6-s7": {
+    "check": {
+      "reference_expression": "80*(1/2)**3",
+      "question_sha256": "abe5598d7839c676cd83922eb8951fa4373f95d1d94e4bb65b48e345a358fed1"
+    },
+    "transfer": {
+      "reference_expression": "96*(1-(1/2)**3)",
+      "question_sha256": "807b3f2204b9eac570822984fb8d67712aad8f8021afb9d11b67e085a8693cf8"
+    }
+  },
+  "math-6-s8": {
+    "check": {
+      "reference_expression": "9*5/3",
+      "question_sha256": "a1277e179219e3189738896bdf20cfb282d6f50d17c903f1c647e067886d80f5"
+    },
+    "transfer": {
+      "reference_expression": "42*3/18",
+      "question_sha256": "e3fad70a7f4dcfd57deafbd73eabaa60b19e9b66db17fdddde2a77f3987aff63"
+    }
+  },
+  "math-6-ex1": {
+    "check": {
+      "reference_expression": "6*7**2",
+      "question_sha256": "96f13bb3576bdcd26f35c7f58f56bc7307931fb271b7a09c20da1fb5e2ec1e43"
+    },
+    "transfer": {
+      "reference_expression": "6*6**2",
+      "question_sha256": "cf14ec8e21ea9a39fee09ec597c21a9c3b7621330785300980720782fd6f5838"
+    }
+  },
+  "math-6-ex2": {
+    "check": {
+      "reference_expression": "5**2*3/3",
+      "question_sha256": "8c611782aeca3f4f619a7d093fc1727eb341438a65b6fe957a278e2cb197ddf8"
+    },
+    "transfer": {
+      "reference_expression": "6**2*10/3",
+      "question_sha256": "f605518cac41eb124da2bce5eafcc87bb614c9058a379d1d07681d5b29e1f15b"
+    }
+  },
+  "math-6-ex3": {
+    "check": {
+      "reference_expression": "100/5**2",
+      "question_sha256": "2d65e2e8f169d1e12ba8fa6d7491d2e7214ccf3d4bba634e68ff506ba0b89ae5"
+    },
+    "transfer": {
+      "reference_expression": "72/3**2",
+      "question_sha256": "ff76030beb38d1cac78e39695563d9ad6fcb92b883e502ae19467f09281466c2"
+    }
+  },
+  "math-7-s1": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "44cdfb3b502d1f64d5ef2edc8d2a1a1d97d744ad10a238059a39ed72f426019d"
+    },
+    "transfer": {
+      "reference_expression": "0",
+      "question_sha256": "749feefc3ef36466112956d11c04be636ef73956f2d89013d6e86f5fcd492714"
+    }
+  },
+  "math-7-s2": {
+    "check": {
+      "reference_expression": "1-0.36",
+      "question_sha256": "e38dea2b90b60b9a941149fe10b527d63a21e53aab033b0d9a7fe77ab6bbdc4d"
+    },
+    "transfer": {
+      "reference_expression": "1-0.19",
+      "question_sha256": "1c87274f8af84c8121ff0f987d541e155e4b838e46fd44edbbb0e6088055b601"
+    }
+  },
+  "math-7-s3": {
+    "check": {
+      "reference_expression": "180/3",
+      "question_sha256": "d6ac779ee0572324b07eb293cc241a294140e2e528408f184d16a717ea87d8a9"
+    },
+    "transfer": {
+      "reference_expression": "3*180/4",
+      "question_sha256": "3e072cf36fb9642d03cb3a1290d816eaa06f3dfdaa09de775198bed2923fe2b4"
+    }
+  },
+  "math-7-s4": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "4ead2787565e8c3c3f35827e6d47d32d6dd76e49fcadb185ede76707fad2c282"
+    },
+    "transfer": {
+      "reference_expression": "-1",
+      "question_sha256": "e770e0a477120b37df83a1de9f76622fc4796c8f73f7322768d07bd31e63dce7"
+    }
+  },
+  "math-7-s5": {
+    "check": {
+      "reference_expression": "sin_deg(30)",
+      "question_sha256": "d816b1ff4487e0d5859e3132a00c87cd3668c10edd68ec73b1b87e10309224e2"
+    },
+    "transfer": {
+      "reference_expression": "3*sin_deg(30)",
+      "question_sha256": "2a8343f0cee824ea7391cad4554ea1e10ae3e725b2aa83b067ee4978e560e4ce"
+    }
+  },
+  "math-7-s6": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "51344c3aed530e37db632be0e248711e8938d7e57118a0b6715942280111cbae"
+    },
+    "transfer": {
+      "reference_expression": "0",
+      "question_sha256": "dfd4d7c6d5a8708878818369e4fc16ac2cf3dd5ad6b7c01b38e2c656ae26d4af"
+    }
+  },
+  "math-7-s7": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "c97423997b9047d405db7fbb659f9a10bbc8cca1e49b86a8526e0ced2a76a139"
+    },
+    "transfer": {
+      "reference_expression": "2",
+      "question_sha256": "fce933fe2c9f94044ca7a95755d4a1b12095f3ee8d78b11d5e2060ad0f5bc3ec"
+    }
+  },
+  "math-7-s8": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "913b6dde24022cc97b788faa14ebaa5132e406aad00c17cc862d55185a86030b"
+    },
+    "transfer": {
+      "reference_expression": "3",
+      "question_sha256": "d4bb1c807c966e9d6d0d7883929cbd90be512a3f3bbb9efaf980fd1e7c86e797"
+    }
+  },
+  "math-7-s9": {
+    "check": {
+      "reference_expression": "-0.5",
+      "question_sha256": "8b6db33f3ac6ad26ea6a834177a3b252c51a001b057528558fcdc17178b2315b"
+    },
+    "transfer": {
+      "reference_expression": "0.5",
+      "question_sha256": "762a58203fbd16876f46ddb9ade5d0d8c2ca3f145c0015061c962eda73c2edba"
+    }
+  },
+  "math-7-s10": {
+    "check": {
+      "reference_expression": "1-cos_deg(60)**2",
+      "question_sha256": "4090b5d60f20c78d5dd40de592c80618702f5239886d5eb9b65d9c5eedeed274"
+    },
+    "transfer": {
+      "reference_expression": "1-sin_deg(45)**2",
+      "question_sha256": "7fa43da7ad339224fac4047e9a6c49ab038f78896d7fde2ae598f565355f898d"
+    }
+  },
+  "math-7-ex1": {
+    "check": {
+      "reference_expression": "7-9",
+      "question_sha256": "eef0ec67109e44c6edc7729764e4fd589f5920f01d90beb9e1e6f666b2a2cfc8"
+    },
+    "transfer": {
+      "reference_expression": "12-15",
+      "question_sha256": "c2a4a4c15b58b3981d92aeb780e6cf43118391b4e53449c8bdbb73c10dc166bf"
+    }
+  },
+  "math-7-ex2": {
+    "check": {
+      "reference_expression": "sqrt(1-0.8**2)",
+      "question_sha256": "35c9314cd9492f670acf48cb8e1f385982d16442ee244cde37d803d33c906f24"
+    },
+    "transfer": {
+      "reference_expression": "-sqrt(1-0.6**2)",
+      "question_sha256": "1065010b98f013b8d021348b7433e5c072e000590d548c3e2beffdca24c2caff"
+    }
+  },
+  "math-7-ex3": {
+    "check": {
+      "reference_expression": "8*sin_deg(330)",
+      "question_sha256": "e54864702e70c9b1b1aafe88e2d797f8079d3d37943668e1c367f197ffff3d94"
+    },
+    "transfer": {
+      "reference_expression": "12*cos_deg(300)",
+      "question_sha256": "2f5bc5affef6724705df2d82c96c727793f240fb5ff95ed31ad5021bc56b4991"
+    }
+  },
+  "math-8-s1": {
+    "check": {
+      "reference_expression": "7-2",
+      "question_sha256": "4f607a65d2526ec0204f50bf5f94c45343c40e3a1fb9d6ff939a182955065aa4"
+    },
+    "transfer": {
+      "reference_expression": "2-7",
+      "question_sha256": "208f3dd59b25755d84f37351b232b03cc6578c9e0164800a1a5699b987e45f4b"
+    }
+  },
+  "math-8-s2": {
+    "check": {
+      "reference_expression": "sqrt(6**2+(-8)**2)",
+      "question_sha256": "f8152e8fd838a3b732341763a616a3ea952fd6749af85f5571ce058ffa9de425"
+    },
+    "transfer": {
+      "reference_expression": "sqrt((-12)**2+(-5)**2)",
+      "question_sha256": "eedbc7ca8597d004e9476915765a602c16ba8d94d0628af18bd9f5d048995637"
+    }
+  },
+  "math-8-s3": {
+    "check": {
+      "reference_expression": "4+(-1)",
+      "question_sha256": "9a2188a87cd56a52b3408b1569ffdcb6a8b6917740941849986f089bdbab3767"
+    },
+    "transfer": {
+      "reference_expression": "5-(-3)",
+      "question_sha256": "7701b231fdbecd3a15087dcdb5de67cb7b3dd06db80d6c04b10490511c2a1a6d"
+    }
+  },
+  "math-8-s4": {
+    "check": {
+      "reference_expression": "2*4+(-1)*5",
+      "question_sha256": "2a01d7c430aac4bbfe59673972720f449c7c86dd5dfd52488968ca6e8f9ea44f"
+    },
+    "transfer": {
+      "reference_expression": "(-3)*2+4*(-5)",
+      "question_sha256": "91c521892740bc0b30a46939d6511c091f89e9a39cec27e6b3a92eec9e6249a7"
+    }
+  },
+  "math-8-s5": {
+    "check": {
+      "reference_expression": "-4/(-2)",
+      "question_sha256": "c63ba87383486406b8a99d47c6b3b26133886b24aa307d70f6c2f68664b2db56"
+    },
+    "transfer": {
+      "reference_expression": "-(3*4)/2",
+      "question_sha256": "94051b8ec13402e04ebaaa3a7d1198335627f9ba8908f6e2dfb3915e1a233f39"
+    }
+  },
+  "math-8-s6": {
+    "check": {
+      "reference_expression": "sqrt(3**2+(-4)**2)",
+      "question_sha256": "13562ddaecc3e910f6ad907a867dda4ae9d13f36b4b69ae48ed899c718a22dd1"
+    },
+    "transfer": {
+      "reference_expression": "sqrt((-15)**2+20**2)",
+      "question_sha256": "c6e175ba444ab3410f9cc0baa040818c853907f768b51ab0f474d43dcb6caa20"
+    }
+  },
+  "math-8-ex1": {
+    "check": {
+      "reference_expression": "sqrt(8**2+6**2)",
+      "question_sha256": "456bbcadd17ede55b355b2d2ce01770e295bca134d6bae7ed90ddffa7554a3f6"
+    },
+    "transfer": {
+      "reference_expression": "sqrt((-12)**2+16**2)",
+      "question_sha256": "328a5f31adfb0fe601a6d90b734ed25cfcb38a50aecb51b7890f5210043c73d7"
+    }
+  },
+  "math-8-ex2": {
+    "check": {
+      "reference_expression": "-(6*(-3))/3",
+      "question_sha256": "603f059372f38db63921f0c5ddca2c41463a8cc7c08cee9fefaeb79fa298163c"
+    },
+    "transfer": {
+      "reference_expression": "-(8*(-2))/4",
+      "question_sha256": "50c59bab08acac0c4c1c0ccd8772b70bf76dcd752589ee34d4634c6818667270"
+    }
+  },
+  "math-9-s1": {
+    "check": {
+      "reference_expression": "300/(40+60)",
+      "question_sha256": "8cd251dca93ab103158f34b5676adc94f582ce474c1a76bd398be88af4829e7a"
+    },
+    "transfer": {
+      "reference_expression": "600/(6-4)",
+      "question_sha256": "29e5ecaf4204230b7891e24986908b3704e75dd235b2355d156ecef2fc4101c5"
+    }
+  },
+  "math-9-s2": {
+    "check": {
+      "reference_expression": "2/(1/60+1/30)",
+      "question_sha256": "437841fe17a0d9d580449f752ad4c9f8b41c85377d94e60b012f2d3fd06c1fb6"
+    },
+    "transfer": {
+      "reference_expression": "2/(1/6+1/4)",
+      "question_sha256": "ff970022deab57bd2de41329855589a33d453129b1b5a5d2132038f47724a5a4"
+    }
+  },
+  "math-9-s3": {
+    "check": {
+      "reference_expression": "(18-12)/2",
+      "question_sha256": "6e86f266c8d219b7289cdbd8fbfd643a730a5ff269f84a539fae11a4043ffa44"
+    },
+    "transfer": {
+      "reference_expression": "(26+18)/2",
+      "question_sha256": "9ce85ccfe6522eeee5476e979a0ef67f496afd74c30cf6356d8b04a2f73e6190"
+    }
+  },
+  "math-9-s4": {
+    "check": {
+      "reference_expression": "1/(1/10+1/15)",
+      "question_sha256": "ade0d2ffc837c4146e4d61cae1f6ea4b0df4596f4ac88c1ac35bd7fa2c7686ef"
+    },
+    "transfer": {
+      "reference_expression": "1/(1/12+1/24)",
+      "question_sha256": "fd8ef0d907e316d3cd1df004d4d11bc83f2c053c8d63043b2557618ee7af590b"
+    }
+  },
+  "math-9-s5": {
+    "check": {
+      "reference_expression": "200*0.15",
+      "question_sha256": "9b76712a662fc05b6a6017da82232b327d9a5d6e71cba753fb408fb31a8e7fa4"
+    },
+    "transfer": {
+      "reference_expression": "300*0.20+200*0.35",
+      "question_sha256": "34676cb7013c0d9b82759e1e5b4b38594352f9f179e8e67a569f705a675ece92"
+    }
+  },
+  "math-9-s6": {
+    "check": {
+      "reference_expression": "30/60",
+      "question_sha256": "a23b99c326a04854a701b897660827a9311bc39b48fd69e9ec28cf6bc322188b"
+    },
+    "transfer": {
+      "reference_expression": "1+45/60",
+      "question_sha256": "d499e66dc65cc0822d3f13fba7691f6166221b89a4a3b8fd2e0005e72acb7865"
+    }
+  },
+  "math-9-ex1": {
+    "check": {
+      "reference_expression": "584/(56+90)",
+      "question_sha256": "0c69020fa903b0190a6461d7e9bece5e8cd9b63ff6ff0ed5014f1f78bf024b6f"
+    },
+    "transfer": {
+      "reference_expression": "420-(55+65)*2",
+      "question_sha256": "004b107b24d2df2ea56e8d1ed3a373e7b352d928fce55825debb819f68fb1afb"
+    }
+  },
+  "math-9-ex2": {
+    "check": {
+      "reference_expression": "1/(1/24+1/8)",
+      "question_sha256": "ec0c84554ddfd958763691addb18c2b946dfe21b95ff47ca438f5e472d3001dc"
+    },
+    "transfer": {
+      "reference_expression": "1/(1/12-1/20)",
+      "question_sha256": "64170c74a43a58777f0c21f1c9a319af9712abaef8ba7bda69061cb82b700dc9"
+    }
+  },
+  "math-9-ex3": {
+    "check": {
+      "reference_expression": "2/(1/120+1/40)",
+      "question_sha256": "484d0a24325bd9e3c327256931707624d74391101ece2ce1e3add74b6f5e5062"
+    },
+    "transfer": {
+      "reference_expression": "(80+60)/2",
+      "question_sha256": "9a5ee773a1d19206f413eb1febff6895b72f8a3ce70f221540bcb9da290d907c"
+    }
+  },
+  "math-10-s1": {
+    "check": {
+      "reference_expression": "150/100",
+      "question_sha256": "95f62e3dca1837a6de81180c9681c51b217e3b4ab3e6a258b3978c1b0e218cf1"
+    },
+    "transfer": {
+      "reference_expression": "2500/(100**2)",
+      "question_sha256": "9fc92e17d041292480ad975b865e1e0abc504d85aebef740521ad8a5ab26ffc4"
+    }
+  },
+  "math-10-s2": {
+    "check": {
+      "reference_expression": "(300-100)/40",
+      "question_sha256": "18bb942be014b6cc331d93cbd4e55e27492b03ccb9e0c4130254ee179b6f5ebb"
+    },
+    "transfer": {
+      "reference_expression": "(450-150)/25",
+      "question_sha256": "0bf5cd79a45f4f3f294b7e9fa268571d384e8c66e8a7931a13a1f22d84500648"
+    }
+  },
+  "math-10-s3": {
+    "check": {
+      "reference_expression": "5*4+2*4**2/2",
+      "question_sha256": "e8613fd395b205faedea77b30110f86e1b6673bbb1a14276b7f974e0a35085d3"
+    },
+    "transfer": {
+      "reference_expression": "20*3-4*3**2/2",
+      "question_sha256": "797557d6caed8ddf086c65d0687bd96dd2ae00982fae863ce9223c8748dc2cca"
+    }
+  },
+  "math-10-s4": {
+    "check": {
+      "reference_expression": "sqrt(90/(5*2))",
+      "question_sha256": "437338b98901ffa0da734000f2cc329758f4709dcf16d1d8ca4b1251fb6d60d5"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(128*2/4)",
+      "question_sha256": "3d80afc66fd80364a7f6fa9f8e8ecbc53a02b53bba3a295f54b7bbb526361837"
+    }
+  },
+  "math-10-s5": {
+    "check": {
+      "reference_expression": "ceil(6.2)",
+      "question_sha256": "e09fe2d7222d68b2a63fb8919a87cbde6aefc155828fbad82cb793a5a1c99f3e"
+    },
+    "transfer": {
+      "reference_expression": "floor(25/3.6)",
+      "question_sha256": "ec4745ede4c9ada0adc218f671cd164cbd8fc15511e45efc86a4a6b5d9523eb0"
+    }
+  },
+  "math-10-s6": {
+    "check": {
+      "reference_expression": "4*3**2/2",
+      "question_sha256": "189878557e9149722f5c8b93abc6ad2c0ef32efe4947668419bd0d5ad38a716e"
+    },
+    "transfer": {
+      "reference_expression": "2*sqrt(9/4)",
+      "question_sha256": "24397fd013efb375ffcd4844b7126e524fb9a31e6ff1b8940655dc9d6d7a2436"
+    }
+  },
+  "math-10-ex1": {
+    "check": {
+      "reference_expression": "(613-253)/40",
+      "question_sha256": "6a6c762b606f65dd206e6cec6c539fc70779bb13e16ab132e013c7fb63f4b0bd"
+    },
+    "transfer": {
+      "reference_expression": "min(roots(-5,18,-13))",
+      "question_sha256": "a805cd98f3d47bba9e2dedec433f0e2a16227e9c7874921a81893db5fb72cb37"
+    }
+  },
+  "math-10-ex2": {
+    "check": {
+      "reference_expression": "sqrt(96/(6*4))",
+      "question_sha256": "535ca685d0a6a6a131bb99e095dc49e1b6fe9286579862dc071de2b1cbb6af0d"
+    },
+    "transfer": {
+      "reference_expression": "35-84000/(4200*2)",
+      "question_sha256": "df39d62a94381b3ae6e009e246bcb18c3bea238beaaffc161e5800ec23fbf37d"
+    }
+  },
+  "math-11-s1": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "21fc1f17dc4337854b190fc2e31563770e0f907fa04ccbbbb403a4ea95654c76"
+    },
+    "transfer": {
+      "reference_expression": "3",
+      "question_sha256": "b9511f753a8169221ea699d12952b1284c4cd6487c4716e9a43391d808da5634"
+    }
+  },
+  "math-11-s2": {
+    "check": {
+      "reference_expression": "(7-3)/(2-0)",
+      "question_sha256": "36a3933e2cb9dacfcff164959973d624564ac7f567d20d490c3ec5443817941c"
+    },
+    "transfer": {
+      "reference_expression": "(-4-4)/(5-1)",
+      "question_sha256": "6cbe6163a13305d037108a97768f0e56f64d85718c94dd527c86f6e4ff82dd1c"
+    }
+  },
+  "math-11-s3": {
+    "check": {
+      "reference_expression": "(5-2)*1",
+      "question_sha256": "3faa45ccfd5f58ac12fd1f472be4b1c5c21a2bedf68b44e9fc1f95427b425b21"
+    },
+    "transfer": {
+      "reference_expression": "((2-(-1))*(-2))/3-1",
+      "question_sha256": "50f0a546939143d2d61e846cb1ebbd1a1c6dd2ef9d0e3aa51ca2fe1b86ef3a7d"
+    }
+  },
+  "math-11-s4": {
+    "check": {
+      "reference_expression": "(9-1)/2**2",
+      "question_sha256": "1535cfd413a9d81759453ace4b47da94dc306d14718db07b8e6b92816ef7c8ee"
+    },
+    "transfer": {
+      "reference_expression": "(1-5)/(1-(-1))**2",
+      "question_sha256": "54c453df43d6de447783652244edeb21f12446554b02b8f7bb78d8cb5b29c270"
+    }
+  },
+  "math-11-s5": {
+    "check": {
+      "reference_expression": "5/(2-1)",
+      "question_sha256": "422002ca0b5513b3f662538d5a024458872447a28f857f2d673dfb01151cfecb"
+    },
+    "transfer": {
+      "reference_expression": "3*((6+4)/(3-1))-4",
+      "question_sha256": "b55f0420d22fd95df503617f180838287c05b0e48a672583d9e79afdc75b7c66"
+    }
+  },
+  "math-11-s6": {
+    "check": {
+      "reference_expression": "2*4-1",
+      "question_sha256": "65bbbc10cbd2749d82d01198276b6b0671966194993bf9300115b1f8919cd7dc"
+    },
+    "transfer": {
+      "reference_expression": "6/(-3)-2",
+      "question_sha256": "f107d04251c2705d1568dd2c268acce9b4a149fe8a2f3e523c0c7102571b65ad"
+    }
+  },
+  "math-11-ex1": {
+    "check": {
+      "reference_expression": "((7-1)/(1-(-1)))*(7-(-1))+1",
+      "question_sha256": "fc2ad50d34d261c5a87c563b78ab6fe3d1b028a1780e7180d5f386cc187cb252"
+    },
+    "transfer": {
+      "reference_expression": "((1-9)/(2-(-2)))*(5-(-2))+9",
+      "question_sha256": "6ca21bd3927ba81a107e6c74259c34d6641f341f8332ebbd96bbf88af2e57ae6"
+    }
+  },
+  "math-11-ex2": {
+    "check": {
+      "reference_expression": "(3-2)*sqrt(9)+2",
+      "question_sha256": "619e2ba6621e0f1922b35144b5d6328320d25ba6d06cd08f7a4803444688c5a4"
+    },
+    "transfer": {
+      "reference_expression": "((-2-4)/sqrt(9))*sqrt(25)+4",
+      "question_sha256": "e4f77225ef1568d4917514b73c2a35663a7aa6f1bfa2184e13db158171f50ad6"
+    }
+  },
+  "math-11-ex3": {
+    "check": {
+      "reference_expression": "((6-2)/(5-3)**2)*(2-3)**2+2",
+      "question_sha256": "cb9690b055e0202838d31c049e75619ca2574ac1640a40f10bd4ca5b69f3ae64"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(4)**(5-2)",
+      "question_sha256": "a4a3d3fbcd321460cdf0422aa5048aa7d5c97ae29ed8f87592ccb546efa40b8f"
+    }
+  },
+  "math-12-s1": {
+    "check": {
+      "reference_expression": "len(range(0,4))",
+      "question_sha256": "8e08a2c7a7e9293faeeb8d5ea0b64a4da5858f53b82539c110af5135690c1945"
+    },
+    "transfer": {
+      "reference_expression": "len(range(-1,5))",
+      "question_sha256": "81c55ad9f318a6027f6ca5669e6644cbf6f409e616f3f4ca18115bc0b0e4d796"
+    }
+  },
+  "math-12-s2": {
+    "check": {
+      "reference_expression": "0",
+      "question_sha256": "0878f3b352f52abdf583aeaee302f1effb0b2506f4eea6de61dddb54ff0fd76f"
+    },
+    "transfer": {
+      "reference_expression": "0",
+      "question_sha256": "7107d8dec3b00b41ba95a5022c58158ae691d2f89277011d4bf1bdd30e2406bc"
+    }
+  },
+  "math-12-s3": {
+    "check": {
+      "reference_expression": "2*3-1",
+      "question_sha256": "89463f69684fa1c7f40f4e1afde4997a5180db9cdc8c91e85c07aeb75cf0f7b7"
+    },
+    "transfer": {
+      "reference_expression": "3*6+1",
+      "question_sha256": "4d409a8b679cd42b83b318804a5c2113725bc336c9f0f81f38a528fb7c1fb65a"
+    }
+  },
+  "math-12-s4": {
+    "check": {
+      "reference_expression": "len(series_points(0.5,1,0,2))",
+      "question_sha256": "d447cfcd0f043704507da14792f588eaa8671ace5bb4ecf97ed94f1238f10a25"
+    },
+    "transfer": {
+      "reference_expression": "len(series_points(0,1,-1,1))",
+      "question_sha256": "91a00d68ff6097d27a2cc09958058238b522df0ef6583a4cc10ba9f2fca5ba3b"
+    }
+  },
+  "math-12-s5": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "ca48df0eba1ddb6776499e861e2b592ff878ec531ff14fb54f09f50389a8edd7"
+    },
+    "transfer": {
+      "reference_expression": "2",
+      "question_sha256": "8546c12810271551b71cc7ccbf0536160decca2fb5b2784417e2e43f0840e410"
+    }
+  },
+  "math-12-s6": {
+    "check": {
+      "reference_expression": "len(series_points(0.5,2,0,2))",
+      "question_sha256": "d31a4ff7b0d644a86a8f0621327800bb01c0c1f58e28e368c3320bf0289518f9"
+    },
+    "transfer": {
+      "reference_expression": "len(series_points(Fraction(1,6),2,-2,3))",
+      "question_sha256": "f5f638bac686c98bef71ae3499377b602e8fbf12cb85437d33188e03161600f8"
+    }
+  },
+  "math-12-ex1": {
+    "check": {
+      "reference_expression": "len(series_points(0.5,1,-1,3))",
+      "question_sha256": "19c1ad2208167337c6c047aa7a257c6516de6061b0d72a8215ae983b98d5d0a3"
+    },
+    "transfer": {
+      "reference_expression": "len(series_points(0,1,-2,3))",
+      "question_sha256": "c3d21c39b39bca029e9f25d4f5f4bba61beae0c11e33474850433982006c3d92"
+    }
+  },
+  "math-12-ex2": {
+    "check": {
+      "reference_expression": "len(series_points(Fraction(1,6),2,1,3))+len(series_points(Fraction(5,6),2,1,3))",
+      "question_sha256": "e58f16c2d575b9b14ac34c1f2dc8775659ce60dd9f1dd81fada595d47cf50d8e"
+    },
+    "transfer": {
+      "reference_expression": "len(series_points(Fraction(3,4),2,-1,2))+len(series_points(Fraction(5,4),2,-1,2))",
+      "question_sha256": "28ad2e9d2397d4ea2d177b26a8f1cb988556bcefdc00ced920847a786251aeb1"
+    }
+  },
+  "math-12-ex3": {
+    "check": {
+      "reference_expression": "3*series_points(Fraction(-1,3),2,5,6)[0]",
+      "question_sha256": "eecee5528c912b9b13174e87915f594368daa9ae0427f085b7fc01444c294096"
+    },
+    "transfer": {
+      "reference_expression": "3*max(series_points(Fraction(1,3),2,2,3)+series_points(Fraction(2,3),2,2,3))",
+      "question_sha256": "2d52ffdfd754b9b1271d627c020b87afbc80322286677ec424d95af101410833"
+    }
+  },
+  "math-12-ex4": {
+    "check": {
+      "reference_expression": "3*series_points(Fraction(2,3),2,4,5)[0]",
+      "question_sha256": "ead2cea645d8b423b604e6a3212f6d6971c3b5dd61b46379dad1646f361307ba"
+    },
+    "transfer": {
+      "reference_expression": "3*min(series_points(Fraction(2,3),2,Fraction(5,2),Fraction(7,2))+series_points(Fraction(-2,3),2,Fraction(5,2),Fraction(7,2)))",
+      "question_sha256": "c3ce46a8a797b9b675219e6ebb1cec9ac94ecc065fbfc9913645c624a3a7094c"
+    }
+  },
+  "math-13-s1": {
+    "check": {
+      "reference_expression": "1+15/100",
+      "question_sha256": "617486456d74cd64aa51205021c432f32f2113b50b835e70e2b46f63b2787827"
+    },
+    "transfer": {
+      "reference_expression": "1+8/100",
+      "question_sha256": "fadaf66d47a1278ed5b3182b93bcd4995d0c492526230daf65984c96af291b1a"
+    }
+  },
+  "math-13-s2": {
+    "check": {
+      "reference_expression": "600/6",
+      "question_sha256": "fb35a4b398ccd2483d0218170c61c8c56acd434e22ac133687712ed4c5e1ab1d"
+    },
+    "transfer": {
+      "reference_expression": "840-2*(840/7)",
+      "question_sha256": "4a82e031b5c74ee215bfdace7e39bb0e8c34327019ad5d5dc9d5e92418e3df86"
+    }
+  },
+  "math-13-s3": {
+    "check": {
+      "reference_expression": "200*0.1*(3+1)/2",
+      "question_sha256": "5f13802e030ea265588da45e6c791e86b08683295b8bde406b210d10be4b0050"
+    },
+    "transfer": {
+      "reference_expression": "300*0.08*(5+1)/2",
+      "question_sha256": "d89d210fb1344a60b1ead3436f71451dfb7baf39643f6bbe37c7200afd6593c9"
+    }
+  },
+  "math-13-s4": {
+    "check": {
+      "reference_expression": "3",
+      "question_sha256": "e8f53232ba10290cb0edc751d623328f74fd7278b8b229293f4e70c12f1990b6"
+    },
+    "transfer": {
+      "reference_expression": "5-1",
+      "question_sha256": "7e047b87c20792330f60aba90164c3d88584b5eca74b87101f2683ab433249c2"
+    }
+  },
+  "math-13-s5": {
+    "check": {
+      "reference_expression": "8/2",
+      "question_sha256": "97a4a42b15f87adf91f0df025d2ec6374166c3cb2c795e85d1810aae52af8767"
+    },
+    "transfer": {
+      "reference_expression": "-2*3**2+12*3",
+      "question_sha256": "5e5f04d94f693e2f5179190ac6d63eeb38e722b73afb0cec7f4fc93836f32197"
+    }
+  },
+  "math-13-s6": {
+    "check": {
+      "reference_expression": "100*1.2**2",
+      "question_sha256": "b3ebf9e416771e635706a9829c6b4783074d6c4f5878f52d2bdcb59f0f8cac54"
+    },
+    "transfer": {
+      "reference_expression": "400*1.15**2",
+      "question_sha256": "859d94c112ac8215881a40c1769190cb27cecbc7441d6cc28c62b756cc596bce"
+    }
+  },
+  "math-13-ex1": {
+    "check": {
+      "reference_expression": "3000*1.1**3",
+      "question_sha256": "0690b6f132086549086c66b1613a2111335b30fb0f3ec669ada20d9f2a98004c"
+    },
+    "transfer": {
+      "reference_expression": "2000*1.2**3",
+      "question_sha256": "400ce6c9683bb5894c88bcec06706f840d94a98d3d85b8d437ccd648cfd8cb49"
+    }
+  },
+  "math-13-ex2": {
+    "check": {
+      "reference_expression": "0.05*sum(960-120*k for k in range(8))",
+      "question_sha256": "d73448f02159b7122197052e5a6b1570a17f45fcd288dea95b7825c8eba05ff6"
+    },
+    "transfer": {
+      "reference_expression": "0.04*sum(600-60*k for k in range(10))",
+      "question_sha256": "2d1f1a877cb09225a8fe8533a6fb82a2ecdb34063cf2109b7ed088969e4349f4"
+    }
+  },
+  "math-13-ex3": {
+    "check": {
+      "reference_expression": "144*1.25**2/(1.25+1)",
+      "question_sha256": "a734f2cb6fcd0f3e236826d6f7542390b0c32cdd33878d63064e3e008e0a559d"
+    },
+    "transfer": {
+      "reference_expression": "210*1.1**2/(1.1+1)",
+      "question_sha256": "94abca1747ae096fe0cf072d43d90d5a2158df4c6e0b22d0a1023419797a3932"
+    }
+  },
+  "math-13-ex4": {
+    "check": {
+      "reference_expression": "25*(1.25+1)/1.25**2",
+      "question_sha256": "fa9d3beda72e9feafefac54c5bf006b987caf14e9d377dc2a9211c5adabe1ee9"
+    },
+    "transfer": {
+      "reference_expression": "360*(1.2+1)/1.2**2",
+      "question_sha256": "32e1a1b71c2ff99b141879478348df91983f95a0ded86c7c2b380dea7a9105ba"
+    }
+  },
+  "math-14-s1": {
+    "check": {
+      "reference_expression": "sqrt(4*9)",
+      "question_sha256": "bd52e4b60e15db8ca843abcda8575b6d41d1c20e0f3bb0de762fe35107d5fb1b"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(4*25)",
+      "question_sha256": "97dde74e368f0624a658e762629806aa10011a90a9af1ceadc4d674d2a195837"
+    }
+  },
+  "math-14-s2": {
+    "check": {
+      "reference_expression": "3",
+      "question_sha256": "d615bcd9ddbcc41bc469ff6038ff5a29de3b0ce4dc5f9e3b05a9c70730a884ae"
+    },
+    "transfer": {
+      "reference_expression": "(-(-6)/(2))**2-6*3+4",
+      "question_sha256": "db3ffb9c6e1674b5ae2850d530b24a2f5d6adde0549f78b36d48580375ec3f2f"
+    }
+  },
+  "math-14-s3": {
+    "check": {
+      "reference_expression": "3",
+      "question_sha256": "8ad03b4465db752566da737662fc04b4e3977f613076488893c5d729fad71845"
+    },
+    "transfer": {
+      "reference_expression": "2",
+      "question_sha256": "ee1265de37d4353beeea9a1007b17ebcb74415f2227519d745341a85d6ac738b"
+    }
+  },
+  "math-14-s4": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "56f864323089b274085bd04e634d8aed96f628851dc13dd175c74782ddd69634"
+    },
+    "transfer": {
+      "reference_expression": "-2",
+      "question_sha256": "085e6c6341e6b6e3e62be51dc47985fd551277363edce0fc65ecc30defe39b02"
+    }
+  },
+  "math-14-s5": {
+    "check": {
+      "reference_expression": "abs(7-2)",
+      "question_sha256": "a1a90cdec482f336c0a674fdbde2b5c5a29951f557c1549c29522fefe0a5c701"
+    },
+    "transfer": {
+      "reference_expression": "abs(5-(-3))",
+      "question_sha256": "6b3711ad3542c8c792c1008c7dca39b3f2b03294b35a6414196ef358c07fe4bb"
+    }
+  },
+  "math-14-s6": {
+    "check": {
+      "reference_expression": "1**2-2*1",
+      "question_sha256": "da2d3bbbcc412a2ce2b9e27378afa993cb2475010ce6a2e369525c9d341ed4bb"
+    },
+    "transfer": {
+      "reference_expression": "3**2-6*3+2",
+      "question_sha256": "06d344791bedc222f0c47d1f8968f8f4fe8d116ce3943c0ceb269001f4abcf69"
+    }
+  },
+  "math-14-ex1": {
+    "check": {
+      "reference_expression": "sqrt(4*16)",
+      "question_sha256": "f4484c5b0e42034dd3e3b2ac94348cf662d7ddc6017acc5e0b962e9ba44d8dc7"
+    },
+    "transfer": {
+      "reference_expression": "-sqrt(4*49)",
+      "question_sha256": "acd7eedc900d11c8f82502170024861c749060ee02e8d3e79589b97c7b78d04d"
+    }
+  },
+  "math-14-ex2": {
+    "check": {
+      "reference_expression": "28**2/(4*2)",
+      "question_sha256": "ba6d1a15687c323ec4f8638a014120e438f4be75c98b691a764f7a258de1bfd3"
+    },
+    "transfer": {
+      "reference_expression": "(-18)**2/(4*3)+5",
+      "question_sha256": "f2d4efa0cf94e8deb203a2e57f555aa0ebc1bd351ed4e42444adac243455c898"
+    }
+  },
+  "math-14-ex3": {
+    "check": {
+      "reference_expression": "4**2-8*4+1",
+      "question_sha256": "b7521bdd6fb04ccf1d615fea8ba5bbea3138ca2865415116fd5f636222104cf1"
+    },
+    "transfer": {
+      "reference_expression": "3**2-6*3+4",
+      "question_sha256": "2e667984652832b6c030a7efbeb943fd2b54aa1d1a53c11d378b1809ea46eba9"
+    }
+  },
+  "math-14-ex4": {
+    "check": {
+      "reference_expression": "8**2-16*8+11",
+      "question_sha256": "f5c7a0fa3a2570ad40724a0a4188618aa2dfeddaf8c387950cf6c7d484203db7"
+    },
+    "transfer": {
+      "reference_expression": "7",
+      "question_sha256": "a7f328463c609597af5f3d8f2cdeb729b0d0d9ebb0fca4b07a44dff25e53590d"
+    }
+  },
+  "oge-math-1-s1": {
+    "check": {
+      "reference_expression": "Fraction(1,2)+Fraction(1,4)",
+      "question_sha256": "de72449ce5b3e3ba6908ca6c3610cf7b2b615f332c765e120c7451ac881a0635"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(1,3)+Fraction(1,6)",
+      "question_sha256": "27cc0cc125a5aa81935479e74caed742196145d937f05001ab33f494dd6dc4ca"
+    }
+  },
+  "oge-math-1-s2": {
+    "check": {
+      "reference_expression": "Fraction(2,5)/Fraction(4,5)",
+      "question_sha256": "98f439e4bf5a5f606358ff58a274c27faf6bcdb52dff8cb6ae37b83e334206bf"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(7,10)/Fraction(14,5)",
+      "question_sha256": "f48f9d1b1103d341d7ae3cedd860ca20f404679c13a67af979ba303f159966e3"
+    }
+  },
+  "oge-math-1-s3": {
+    "check": {
+      "reference_expression": "sqrt(3**2+4**2)",
+      "question_sha256": "e60922705ac139dddb07c419626e3793bfa41e783f5d2894d8a50406796fd6dd"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(6**2+8**2)",
+      "question_sha256": "4827d132c6f0f29bd3ac7bad802f41e5b1e76f3604f211440b18a6e21929ee1b"
+    }
+  },
+  "oge-math-1-s4": {
+    "check": {
+      "reference_expression": "3**(7+2-6)",
+      "question_sha256": "7f9fed71c644d1d18ca15b66f721c1644dcf0a27bfd2d071add72e0dbf0b6d9a"
+    },
+    "transfer": {
+      "reference_expression": "2**(8+3-7)",
+      "question_sha256": "7df33466fa05820a51eda98d230a9d7a98d9f620a963d8720d0805e7052b423f"
+    }
+  },
+  "oge-math-1-s5": {
+    "check": {
+      "reference_expression": "500*(1-20/100)",
+      "question_sha256": "160ddd1e34e299a6d8c1756f2a9da53806b3fa4d649349fb371166683381e382"
+    },
+    "transfer": {
+      "reference_expression": "600*1.1*0.8",
+      "question_sha256": "15ed9f95d5fe8dd98a7fab8edd8e038c243764a886919e945a8ecb275e38f4a9"
+    }
+  },
+  "oge-math-1-s6": {
+    "check": {
+      "reference_expression": "(Fraction(1,2)+Fraction(1,5))*10",
+      "question_sha256": "045e47753744d93c7d05418f7c6cf0c34d09e6d0d257b75419052683047db589"
+    },
+    "transfer": {
+      "reference_expression": "(Fraction(3,4)-Fraction(1,8))*16",
+      "question_sha256": "40cffed4544a5de3018a2eabaeaff8b1b9b8125e1e277f2e0e9b298dcea24229"
+    }
+  },
+  "oge-math-1-s7": {
+    "check": {
+      "reference_expression": "sqrt(2**4*5**2/4**2)",
+      "question_sha256": "86bdb2a04eb6110bdcd2e7234a0eccb2bf20555d80cf89c10548da659da4bdd1"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(3**4*2**6/6**2)",
+      "question_sha256": "2819b359d862bf7a79f75547c9153d8b9f8860bc2930a581228c834540d032c6"
+    }
+  },
+  "oge-math-2-s1": {
+    "check": {
+      "reference_expression": "(7+5)/(4-1)",
+      "question_sha256": "c5f4538e952226b6dba6995bdb4bc3f15b4e27d8253b29074d1e4b0841e15264"
+    },
+    "transfer": {
+      "reference_expression": "(16+9)/(7-2)",
+      "question_sha256": "b519b5cc636e1a7b938cb69865f339a2123e5ccd0445eef34ddbb07a0250693f"
+    }
+  },
+  "oge-math-2-s2": {
+    "check": {
+      "reference_expression": "6/(Fraction(1,2)+Fraction(1,4))",
+      "question_sha256": "ada87a67a9a040d3c65648070fe24843a3b494ede48ff30e1eaa5276a4448aef"
+    },
+    "transfer": {
+      "reference_expression": "7/(Fraction(1,2)+Fraction(1,5))",
+      "question_sha256": "2ed132245389e72ab96906e2ab2c67ddcb4d30d02ab2f44e9acfad17f992edd5"
+    }
+  },
+  "oge-math-2-s3": {
+    "check": {
+      "reference_expression": "max(roots(1,-9,0))",
+      "question_sha256": "9b7518793bda40525f1950717ae952c21f38771897472fd1a8e12505955b4092"
+    },
+    "transfer": {
+      "reference_expression": "min(roots(1,7,0))",
+      "question_sha256": "cfa1aaf50cde47a5b603deb77e38b4be12645ad32a4484da34288e61f5a17102"
+    }
+  },
+  "oge-math-2-s4": {
+    "check": {
+      "reference_expression": "(-7)**2-4*1*10",
+      "question_sha256": "7da5e79ee3dbdd4480a460557310bfc1287324b490a490f362254577b8924e2b"
+    },
+    "transfer": {
+      "reference_expression": "(-5)**2-4*2*(-3)",
+      "question_sha256": "51ba8b65b2649fdda24f345462f8bdfe6500eccd7b22a61d74819ac1bb76dc89"
+    }
+  },
+  "oge-math-2-s5": {
+    "check": {
+      "reference_expression": "11",
+      "question_sha256": "e534257f974b76d0b304cde86e3bc6e244c8efa5538a972b99204b6839556a89"
+    },
+    "transfer": {
+      "reference_expression": "-16",
+      "question_sha256": "f4819326b643cf84ade0504bf08c777db164c405233e2a324bd281a0a22d6f48"
+    }
+  },
+  "oge-math-2-s6": {
+    "check": {
+      "reference_expression": "max(roots(1,-5,4))",
+      "question_sha256": "49adfbb084985872200c11fb6bbb11c98a0a9443c752ed1c8a0eb1081f19fad3"
+    },
+    "transfer": {
+      "reference_expression": "min(roots(2,-7,3))",
+      "question_sha256": "ab6b5442909d9ccc7455f2d11309b10c1302159574cc0dc65f05d4689bf1beba"
+    }
+  },
+  "oge-math-2-s7": {
+    "check": {
+      "reference_expression": "(11-(37-2*11)/(5-2),(37-2*11)/(5-2))",
+      "question_sha256": "50bb5f8a50cd16e0ab4e9c66428cb9a2abc04f9a9d1154d6a243f2ecabe59201"
+    },
+    "transfer": {
+      "reference_expression": "(11-(34-2*11)/(5-2),(34-2*11)/(5-2))",
+      "question_sha256": "d5075b630fec677dbb1d705ba3476e0563ef7cef79366e2b96f7648b1435dac7"
+    }
+  },
+  "oge-math-3-s1": {
+    "check": {
+      "reference_expression": "(180-80)/2",
+      "question_sha256": "9ef9cd16fb27f339579edd80350ed033adf368e6f717103a38589d3b40801f48"
+    },
+    "transfer": {
+      "reference_expression": "180-2*55",
+      "question_sha256": "87ca8d718279c2466016df2dad156e943c0b2a3f8214be2339067bb424fa477a"
+    }
+  },
+  "oge-math-3-s2": {
+    "check": {
+      "reference_expression": "sqrt(5**2+12**2)",
+      "question_sha256": "003ef433501ca19472ab0aea06fb0f46a95eb1baf6a01757e33b872bf86efb4d"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(17**2-8**2)",
+      "question_sha256": "061b6667185040d68fffe1f386cb664f9db8e8883622891a5e6ba393b7f24337"
+    }
+  },
+  "oge-math-3-s3": {
+    "check": {
+      "reference_expression": "3",
+      "question_sha256": "a5b6dc13dc3b9a880c617874e947776fdb69dfb34e0f0ef75a116f1ad205cccb"
+    },
+    "transfer": {
+      "reference_expression": "12",
+      "question_sha256": "8f95f3724d597aa47ed9c95b7697d8e04f3bfb098cd312c74179c5ee28d816e9"
+    }
+  },
+  "oge-math-3-s4": {
+    "check": {
+      "reference_expression": "6/15",
+      "question_sha256": "deaf1474f9bf171448049c2764f4528634f669b5057a9695c743bc60feee0b01"
+    },
+    "transfer": {
+      "reference_expression": "12/20",
+      "question_sha256": "a65d717cd55904a34d371190f27eca3945845b2e5adbefef029c12ce615ad5c7"
+    }
+  },
+  "oge-math-3-s5": {
+    "check": {
+      "reference_expression": "(6+10)*4/2",
+      "question_sha256": "3bc87c609943e412b3cca331915cc44493a8639d70dd45d6df0752c0955969a3"
+    },
+    "transfer": {
+      "reference_expression": "(5+13)*6/2",
+      "question_sha256": "4ede63ff9203cd98138ba1251f02878dc2a7a459cbd895d518b602f92ca7d598"
+    }
+  },
+  "oge-math-3-s6": {
+    "check": {
+      "reference_expression": "20*0.3",
+      "question_sha256": "f9726ceb876c7c58ccfa3ad5038e51728cb3816398930931d290ec772f87c3e1"
+    },
+    "transfer": {
+      "reference_expression": "15*0.6",
+      "question_sha256": "ae3d94e2bff0e5e9bcbc29202b9ec6562d9c1bbd2c143020fe8135648fbfff2d"
+    }
+  },
+  "oge-math-3-s7": {
+    "check": {
+      "reference_expression": "12",
+      "question_sha256": "1ce3e837f5267bc0340db57235e7b4330cda39f9f8b9efc5b2316a498e2bfff1"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(8**2+(8*3/4)**2)",
+      "question_sha256": "466351f45f78e92aedc508aef69acd6b2af78c41fc52efdc64c81cee56f4f5f9"
+    }
+  },
+  "oge-math-4-s1": {
+    "check": {
+      "reference_expression": "12+(6-1)*3",
+      "question_sha256": "61da3dea0514ecd4319030a1212e281f9aafb301e0d13d24045e48c0dd925abc"
+    },
+    "transfer": {
+      "reference_expression": "7+(5-1)*(-2)",
+      "question_sha256": "fe364916c1ab996fd90d50c1165a9109fe7018e0b6ab2a5231122c2e178e728c"
+    }
+  },
+  "oge-math-4-s2": {
+    "check": {
+      "reference_expression": "sum((2,4,6,8,10))",
+      "question_sha256": "32f1a3d80d59b49952958b426a6a9b2d4371aead13f3201cf565edc1923bae3d"
+    },
+    "transfer": {
+      "reference_expression": "sum((3,6,9,12,15,18))",
+      "question_sha256": "2d8a76c28e73e35b0be24c3b8084e73f1b04bb0bb9db7f7e725215fa32b6c595"
+    }
+  },
+  "oge-math-4-s3": {
+    "check": {
+      "reference_expression": "2*3**(4-1)",
+      "question_sha256": "3cf75267b8c1eda1dd8cc49633d94beb20aa32681a54068e933a5d2c11c8a8b7"
+    },
+    "transfer": {
+      "reference_expression": "5*2**(5-1)",
+      "question_sha256": "8e051c16fa578c8164d845e79d44f53c89e91a55b37c9c436cf0c2366ec17471"
+    }
+  },
+  "oge-math-4-s4": {
+    "check": {
+      "reference_expression": "3*2**(30//10)",
+      "question_sha256": "97fc1e8ce1e60240ff571708dcf2774d9aafae3f123bdcfec389d00aeef1d2d9"
+    },
+    "transfer": {
+      "reference_expression": "5*3**(60//20)",
+      "question_sha256": "a72f3244c688dbf4edb5cf09632dfb73d66753b4218a83be4ee0ca319f4003ec"
+    }
+  },
+  "oge-math-4-s5": {
+    "check": {
+      "reference_expression": "10+(5-1)*2",
+      "question_sha256": "11d7634a388869f4a3ef0483c1a56233bdf415f3cd4fd2a46aeaa946918b5d79"
+    },
+    "transfer": {
+      "reference_expression": "(30-15)/3+1",
+      "question_sha256": "3867afee8de90b2419799654d328099f9b8761da980440833518de7d965b2959"
+    }
+  },
+  "oge-math-4-s6": {
+    "check": {
+      "reference_expression": "19+(10-1)*3",
+      "question_sha256": "93197b08df9088e07d8f56a0885effd603372aa4cdbfcd677bc01a4614a726e2"
+    },
+    "transfer": {
+      "reference_expression": "sum(14+2*k for k in range(6))",
+      "question_sha256": "a643e86488ee18d4a515bc90b8cb7550b7ea71cf52ea0cc7d0eab3376f76fa53"
+    }
+  },
+  "oge-math-4-s7": {
+    "check": {
+      "reference_expression": "200*(1/2)**(15//5)",
+      "question_sha256": "e39074b4ed4ed451940ea257513871fb6a752d8ceae0ec7f91884d76f5734b9f"
+    },
+    "transfer": {
+      "reference_expression": "320*(1/2)**(28//7)",
+      "question_sha256": "4200281029fb937a4cc92d1d74d16c23a7a741a8a3e8c2d6dd1472b7a077363c"
+    }
+  },
+  "oge-math-5-s1": {
+    "check": {
+      "reference_expression": "4/10",
+      "question_sha256": "bf19851078cbdbf0f274506daaec14a952b75e15febcc97cf48cd7614b94519a"
+    },
+    "transfer": {
+      "reference_expression": "7/25",
+      "question_sha256": "aa28bbd2d8666b443346d58c57ced9bd7258f647cb6869d852249fe4ca39b38c"
+    }
+  },
+  "oge-math-5-s2": {
+    "check": {
+      "reference_expression": "(50-4)/50",
+      "question_sha256": "0fc6e3cc8a55398f7349bd4553ad7c225b9c28f66c36936e8e30e05ea69aa8dc"
+    },
+    "transfer": {
+      "reference_expression": "(80-6)/80",
+      "question_sha256": "9ac766fe3b4cff2765ab8efdaabcfe377f84a9ed10d74790be0d0d0764843285"
+    }
+  },
+  "oge-math-5-s3": {
+    "check": {
+      "reference_expression": "Fraction(1,2)**2",
+      "question_sha256": "ba9a4c103166c5247b578b8fe24a0f7855ec756f5f7d7e6e6637f5574ab0d713"
+    },
+    "transfer": {
+      "reference_expression": "0.8**2",
+      "question_sha256": "0d45d01688347855751614796a915e0c9fa20f86a568a539a1a2509c0bde016e"
+    }
+  },
+  "oge-math-5-s4": {
+    "check": {
+      "reference_expression": "max((12,5,9,17,8))-min((12,5,9,17,8))",
+      "question_sha256": "2666c164eacaf99c51a382ed9429f7da7b91ae5961566ba23a34908bbe565374"
+    },
+    "transfer": {
+      "reference_expression": "median((14,6,11,20,9,15))",
+      "question_sha256": "41f82e23b11af43cc8ed37f3626670e037cbdc6a9ff68f8e49c9712ec1a3df8c"
+    }
+  },
+  "oge-math-5-s5": {
+    "check": {
+      "reference_expression": "5/20",
+      "question_sha256": "b029363a0bb157fedde9eccc92fe00cb7e128bf39acbdec08fb5d8804f649f19"
+    },
+    "transfer": {
+      "reference_expression": "4/25",
+      "question_sha256": "80da19827d78c8606eea88b3fa60ff15a8d57425fe2af9d762fa16ab9d2473e1"
+    }
+  },
+  "oge-math-5-s6": {
+    "check": {
+      "reference_expression": "5/(6+9+5)",
+      "question_sha256": "80c912af7cd3666756145fd469525f7c467422bed9cad33c5a004c7b5123185e"
+    },
+    "transfer": {
+      "reference_expression": "8/(7+8+10)",
+      "question_sha256": "52c207567f525429285961e9db48f34d558e489518d7704d5b0b834933160fef"
+    }
+  },
+  "oge-math-5-s7": {
+    "check": {
+      "reference_expression": "Fraction(sum(a+b==9 for a in range(1,7) for b in range(1,7)),36)",
+      "question_sha256": "194f83722b4743b5960e4c2fcc93f15acc404700f98ec59a48792163f37c7b35"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(sum(a+b==6 for a in range(1,7) for b in range(1,7)),36)",
+      "question_sha256": "7a75fd2ca6143766b6970f21d3bfd0776ce6ca42d0766ad5fd304a8796ba8abe"
+    }
+  },
+  "oge-math-6-s1": {
+    "check": {
+      "reference_expression": "'<='",
+      "question_sha256": "3ac2153f27d421ec370f4059560fc9347bff5d6788edfa9e3c55ef65abe882ec"
+    },
+    "transfer": {
+      "reference_expression": "'>'",
+      "question_sha256": "57de4a7b23ba35e611cdf9f602e899eba76bd5afe925fdfb1da754f1c6404337"
+    }
+  },
+  "oge-math-6-s2": {
+    "check": {
+      "reference_expression": "4+1",
+      "question_sha256": "d47009423a2206147e609fb9eff09fc7896678daec80bf32c9f47999f08e7079"
+    },
+    "transfer": {
+      "reference_expression": "-3",
+      "question_sha256": "1c664bea722e5ab1c95797cb0e9aabe586aaaa69fbc75a965674f8b632777bf2"
+    }
+  },
+  "oge-math-6-s3": {
+    "check": {
+      "reference_expression": "len(range(-1,3))",
+      "question_sha256": "41e950c610c43932bf38d3e4de8545bfb9f935eed1369058bc29316d1031b518"
+    },
+    "transfer": {
+      "reference_expression": "len(range(-2,3))",
+      "question_sha256": "52b2fb3de467bc53796e7a232b3342f1a0ad3cc7ca8fd7852f6b10535c57664a"
+    }
+  },
+  "oge-math-6-s4": {
+    "check": {
+      "reference_expression": "max(x for x in range(-10,11) if x*x<9)",
+      "question_sha256": "f8cf7fb7e11f53bf8a7bb4ace0492b1ae88e11735c2a40496f92cf6f9d0bb2ea"
+    },
+    "transfer": {
+      "reference_expression": "sum(x*x<=16 for x in range(-10,11))",
+      "question_sha256": "4175a0a35e7ed20a43da5481cfb782daa07a37c38e6e5371ba0686781c491358"
+    }
+  },
+  "oge-math-6-s5": {
+    "check": {
+      "reference_expression": "sum(x*x+1>0 for x in range(-3,4))",
+      "question_sha256": "3a8730a67e5ad38744e5b0d52fade3eb7ed0c586f1e561d8426ac418e9e8a530"
+    },
+    "transfer": {
+      "reference_expression": "sum(x*x+3<0 for x in range(-4,5))",
+      "question_sha256": "49f7d3168291ac78b401711e8a9687cbf606235a4db4e0adf9869b5ac4fccac6"
+    }
+  },
+  "oge-math-6-s6": {
+    "check": {
+      "reference_expression": "max(x for x in range(-20,21) if 5*x-3<8)",
+      "question_sha256": "4017cf872975fe1f56e81c193adefc3554330115b9d8b2886eac6482d0e2fa64"
+    },
+    "transfer": {
+      "reference_expression": "min(x for x in range(-20,21) if 4*x+5>18)",
+      "question_sha256": "a53bc768aa6cbc3bf8af66fe41d7e472d5d682d4e43de4e154e1798eca3b306c"
+    }
+  },
+  "oge-math-6-s7": {
+    "check": {
+      "reference_expression": "len(range(2,5))",
+      "question_sha256": "da10d82ee9f0a9206445153a56ab85c69b9dd26a616b069972709befd5c8c603"
+    },
+    "transfer": {
+      "reference_expression": "sum(2*x+4>=0 and -3*x>-9 for x in range(-20,21))",
+      "question_sha256": "4570d4d45fa1570755bf4433319e92532720e9c5efe8cbc48a9121b334079452"
+    }
+  },
+  "oge-math-7-s1": {
+    "check": {
+      "reference_expression": "'III'",
+      "question_sha256": "3c3724d608a7007619f4d0c6bc7825fc49fbf9c7042f4ba85e5a930cab056889"
+    },
+    "transfer": {
+      "reference_expression": "'II'",
+      "question_sha256": "e3fcc89f95fbf00f04b53b455ea417c09a251082af83cc94d26abbfad5a98eea"
+    }
+  },
+  "oge-math-7-s2": {
+    "check": {
+      "reference_expression": "3*0-4",
+      "question_sha256": "7fc96081a76f7c9f1ff04aabde3632c4e475c8782d18abe7be621205131e0e37"
+    },
+    "transfer": {
+      "reference_expression": "-2*0+7",
+      "question_sha256": "a6c3d5ecbf6183181b450b609e5c84afc830c74769a94a5aaea4687c812a2388"
+    }
+  },
+  "oge-math-7-s3": {
+    "check": {
+      "reference_expression": "2*4",
+      "question_sha256": "135f1cdfa53680739a6991cafa4712214dfc20db3bad3bdfc52db61cf4b18f49"
+    },
+    "transfer": {
+      "reference_expression": "-3*5",
+      "question_sha256": "b2dd694860a295be965b3f2351ef4fe95c8de0393048ba291a5e2401a1392da8"
+    }
+  },
+  "oge-math-7-s4": {
+    "check": {
+      "reference_expression": "-(-6)/(2*1)",
+      "question_sha256": "6d48d2159ea4fedf8896e8ae60ccaa3ca921644e6c6d64c859fa865e57c3ce9d"
+    },
+    "transfer": {
+      "reference_expression": "-(-8)/(2*(-2))",
+      "question_sha256": "fbcb10a7d552277ee707e8848170409c7e0b1a3c9722dc8fb96c8d9fe293dd9c"
+    }
+  },
+  "oge-math-7-s5": {
+    "check": {
+      "reference_expression": "sqrt(25)",
+      "question_sha256": "e04f367eef08beca9479a3bd466714cbbb13f5c49fa1285595f945a6bf4a79cd"
+    },
+    "transfer": {
+      "reference_expression": "7**2",
+      "question_sha256": "26e8d63ac4a78f64cb04b4def5c70a4c4ed1467d57474df265f04041c2574a54"
+    }
+  },
+  "oge-math-7-s6": {
+    "check": {
+      "reference_expression": "'II и IV'",
+      "question_sha256": "23346eeb99fb44d49dc4ecf5f85a8af33627e7a015cada7467dac33bf56d4a59"
+    },
+    "transfer": {
+      "reference_expression": "'I и III'",
+      "question_sha256": "e41dc1f59ef2d84d61dbbcef5c212a58d858093ce3087af0d7dc9bf94b694b28"
+    }
+  },
+  "oge-math-7-s7": {
+    "check": {
+      "reference_expression": "'IV'",
+      "question_sha256": "3a6f7b22dfa6e02ab02a90a1f716451f776a0b336d5f6711731145b95a60badb"
+    },
+    "transfer": {
+      "reference_expression": "'III'",
+      "question_sha256": "70f8ea7ba5face72716c9cb5434ebdda91b6db92ace54aa96963c10da42ad312"
+    }
+  },
+  "oge-math-8-s1": {
+    "check": {
+      "reference_expression": "Fraction(9,5)*20+32",
+      "question_sha256": "1f89335f515056d9f121702313a63187b93c94bf301b3971100be9500d785bc4"
+    },
+    "transfer": {
+      "reference_expression": "1.8*(-15)+32",
+      "question_sha256": "0b2feffd10de565b83cf87933988a57e18fda4c388ca718a5559f2a2c39e0f5f"
+    }
+  },
+  "oge-math-8-s2": {
+    "check": {
+      "reference_expression": "45/5",
+      "question_sha256": "085eba887b14e16837ef5e524329fbee97afe1c39e1fc93318532f309fff54ca"
+    },
+    "transfer": {
+      "reference_expression": "42*2/6-5",
+      "question_sha256": "a68809f9658a63135373613847f100d9d96129dcb5f7bcd87d667779a3a7533a"
+    }
+  },
+  "oge-math-8-s3": {
+    "check": {
+      "reference_expression": "2**2*15",
+      "question_sha256": "2f14b9e8a061dbace0fde2fd8e81f0813dd0839a21e1db7ee33e01e6f75b7f87"
+    },
+    "transfer": {
+      "reference_expression": "4**2*7",
+      "question_sha256": "1d80f0c6200f1c156f7850dfdd095eac71cf65c8137ed569f16ce39a6f1c7319"
+    }
+  },
+  "oge-math-8-s4": {
+    "check": {
+      "reference_expression": "(12+8)*3/2",
+      "question_sha256": "6f89aad584071ff5d16b87bf738fddee43c57133a6ee563a8942001a0f4dc865"
+    },
+    "transfer": {
+      "reference_expression": "(18+6)*7/8",
+      "question_sha256": "6569a41cc128ce573de8a1f0c11be3413590a0b136fbcc247c49fd5bd2a72dd8"
+    }
+  },
+  "oge-math-8-s5": {
+    "check": {
+      "reference_expression": "4*10*0.3/2",
+      "question_sha256": "310c2b230b293f06ec1a5506276e1a74cba9aa8d1eac7d33e60484e2dab2655e"
+    },
+    "transfer": {
+      "reference_expression": "8*15*Fraction(2,5)/2",
+      "question_sha256": "98d1364923e0181d56582f4085cd2a06007f695f4cd85d974d82a63d26cd6049"
+    }
+  },
+  "oge-math-8-s6": {
+    "check": {
+      "reference_expression": "Fraction(5,9)*(5-32)",
+      "question_sha256": "91c864c4873d77722d95996892279acf56c2c6f22a0f536bdc0047bcee31a6b1"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(5,9)*(23-32)",
+      "question_sha256": "fd98599a179a9cd6c0f51c5348db0bdbbfc6aa4e96eeb38ad4be4ed492b23df6"
+    }
+  },
+  "oge-math-8-s7": {
+    "check": {
+      "reference_expression": "sqrt(2*100/8)",
+      "question_sha256": "1885d929c9973ca53cd4a0388975ebfd24a49cf4e0cba8b46763ab28038de711"
+    },
+    "transfer": {
+      "reference_expression": "sqrt(2*147/6)",
+      "question_sha256": "83e2187c9fe9abe7705809595f7efd42b230ca53cff396925035e531dd8f8406"
+    }
+  },
+  "oge-math-9-s1": {
+    "check": {
+      "reference_expression": "sqrt((5-2)**2+(5-1)**2)",
+      "question_sha256": "034c9948861340183a12dc4c02c4cc80d2155bb7c22cf33c89d524e60c199c5f"
+    },
+    "transfer": {
+      "reference_expression": "sqrt((9-1)**2+(8-2)**2)",
+      "question_sha256": "e6390d2c032e6430b12b669b611fc037fb08d9b65b0d12452d435bf977b9c142"
+    }
+  },
+  "oge-math-9-s2": {
+    "check": {
+      "reference_expression": "8*5/2",
+      "question_sha256": "c8ba1684d03f8d3fbc5444fe2f3caa22eb12034dd77d3a68010b7cd57ddb95f9"
+    },
+    "transfer": {
+      "reference_expression": "(4+10)*6/2",
+      "question_sha256": "4b02f627509848969734b86e2e2e0691b55d4ed14b6afb56088e8aa1ab26946d"
+    }
+  },
+  "oge-math-9-s3": {
+    "check": {
+      "reference_expression": "4*10/2",
+      "question_sha256": "6de07917ea256c78b51469c05f30acfa7814fd855f4e12385ab4229aa476df29"
+    },
+    "transfer": {
+      "reference_expression": "6*14/2",
+      "question_sha256": "e631b1093c6dcdb512f6e55c087e810a6f146e2930f2bfc94a047821dfeb194f"
+    }
+  },
+  "oge-math-9-s4": {
+    "check": {
+      "reference_expression": "(4+12)/2",
+      "question_sha256": "8b60ef5126f65e22ea168f44987014ddf417d2e5bd5544724f9f22b523033bd2"
+    },
+    "transfer": {
+      "reference_expression": "(7+15)/2",
+      "question_sha256": "9e981d1b8e074a355e781ee04908f6f2eafe787938a1dc0bfd6364fed955bee2"
+    }
+  },
+  "oge-math-9-s5": {
+    "check": {
+      "reference_expression": "6/4",
+      "question_sha256": "2967130e910df516141174221f7dd97870b3098f8286c6c6f7e52337f9e6ff79"
+    },
+    "transfer": {
+      "reference_expression": "9/5",
+      "question_sha256": "e0d261f9aa37c4b818ffd3a65cab8663ba31b2c29bd3a500c87362ca02d35348"
+    }
+  },
+  "oge-math-9-s6": {
+    "check": {
+      "reference_expression": "(3+5)*4/2",
+      "question_sha256": "3ac85554f42b1a9baeeb6886743d23ad0fabe949313fad852bc739381fbddfec"
+    },
+    "transfer": {
+      "reference_expression": "(2+8)*5/2",
+      "question_sha256": "9123f0187ba91e1fc44e383461eb8f83f7424dfed34e782415514a719480a78e"
+    }
+  },
+  "oge-math-9-s7": {
+    "check": {
+      "reference_expression": "5*6-4-5-3",
+      "question_sha256": "d7451bf88c5f2a0db444f17b44189662b1d408cc2a8c69df9a2287c170f87c6a"
+    },
+    "transfer": {
+      "reference_expression": "abs((6-0)*(7-2)-(0-2)*(4-0))/2",
+      "question_sha256": "fca113f2d828dfbb9cacab7b514b845cb15c6a0299c58a7faaf237a8731deeb8"
+    }
+  },
+  "oge-math-10-s1": {
+    "check": {
+      "reference_expression": "0",
+      "question_sha256": "89016e4b5e51ea7ae2597899deec91aafb073eaead8d0f4117f866590b549478"
+    },
+    "transfer": {
+      "reference_expression": "1",
+      "question_sha256": "8bec116bac17f31ef23f932d7f31356fd13d242e4e89325ef50c84f5bc91ed65"
+    }
+  },
+  "oge-math-10-s2": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "cabf7f25b75b236932add9170c318ed01594348c13f287c5cfc93971b3886273"
+    },
+    "transfer": {
+      "reference_expression": "2",
+      "question_sha256": "7b801ade6a7cd4da975dfbd0e10904e4bb3d26e79e661f761fe63c33e438bb35"
+    }
+  },
+  "oge-math-10-s3": {
+    "check": {
+      "reference_expression": "'квадрат'",
+      "question_sha256": "e816c6344fd5f70c745178c559ab9ac6d8ac19f9bcd7ada87adc6c798d4aaff3"
+    },
+    "transfer": {
+      "reference_expression": "'ромб'",
+      "question_sha256": "56d1c21d18eef926d46e4d93c0be24843ac6f546ad02964706f1e638e650a11a"
+    }
+  },
+  "oge-math-10-s4": {
+    "check": {
+      "reference_expression": "'диаметр'",
+      "question_sha256": "1b45fe7893d9dfc1e6420f1dc508ac38c4f4a1e5ec7db8b1a6a2c8f42ff0687e"
+    },
+    "transfer": {
+      "reference_expression": "14/2",
+      "question_sha256": "7a231516171275a1aadef342f7204f615d1e333333bfbabfaeebf7b0e41a7744"
+    }
+  },
+  "oge-math-10-s5": {
+    "check": {
+      "reference_expression": "int(2+3>6)",
+      "question_sha256": "e856fea640ecbffe4ff56265a1f28050fed43749b4f4017c697ecbe7a1683bf0"
+    },
+    "transfer": {
+      "reference_expression": "int(4+7>11)",
+      "question_sha256": "5c60d4a30c5210bfc0914941315d49baf80f4d716731419d8f40f930cd1c2dd2"
+    }
+  },
+  "oge-math-10-s6": {
+    "check": {
+      "reference_expression": "90",
+      "question_sha256": "71a45d158d9d9a56fc987c571bbc3433bcca45e64ce18056c560985cbea3fe51"
+    },
+    "transfer": {
+      "reference_expression": "2",
+      "question_sha256": "ed02f52a851da9ab489e5c241309ea0062b6ff261526966bc139460bba1ee74d"
+    }
+  },
+  "oge-math-10-s7": {
+    "check": {
+      "reference_expression": "'12'",
+      "question_sha256": "3396b0738a1ea348abbd123295953f311531388708ab2749fb648f75b12f7845"
+    },
+    "transfer": {
+      "reference_expression": "'23'",
+      "question_sha256": "733315446a7b6ee3ee14f8d3460b41cfdebf45b53d95028398e954c4c9a33735"
+    }
+  },
+  "oge-math-11-s1": {
+    "check": {
+      "reference_expression": "Fraction(45,60)",
+      "question_sha256": "a8494d8edb1ec5a6bb94b2f024bc57f74b0824febe0b2f766deb89cb214b34ac"
+    },
+    "transfer": {
+      "reference_expression": "36/60",
+      "question_sha256": "6be0661d38d7fb4554913f736b07e674013bfd77a49a296ad1d567f301cac1b9"
+    }
+  },
+  "oge-math-11-s2": {
+    "check": {
+      "reference_expression": "14-2",
+      "question_sha256": "5fbe91d51874340ffe64b95e2284660d3f5a32ea0360ea92fbd3c74444d53c42"
+    },
+    "transfer": {
+      "reference_expression": "63/(18+3)",
+      "question_sha256": "4d387a785ce1ca5fd4526f8b8b7b1dac6ac2d12c143c89c61df01579eeb49920"
+    }
+  },
+  "oge-math-11-s3": {
+    "check": {
+      "reference_expression": "(24+36)/(24/12+36/18)",
+      "question_sha256": "a14e50bc8856909e7c066af70e9c40c9d0212ae9634f5ab65643894f02cf52c1"
+    },
+    "transfer": {
+      "reference_expression": "(120+120)/(120/60+120/40)",
+      "question_sha256": "8499aa1a7e2784bd8d4effe82ee6040b79c36b589fcf514c5b17ce5a21ce48ad"
+    }
+  },
+  "oge-math-11-s4": {
+    "check": {
+      "reference_expression": "400*0.15",
+      "question_sha256": "5d3af5b5d28bc605b8da81c6dec71bf59419be1497569b097994cc277b90c13a"
+    },
+    "transfer": {
+      "reference_expression": "100*(200*0.1+300*0.2)/(200+300)",
+      "question_sha256": "8268f91d82df68acebeb7c67b3e7a97a1a6ef3ed0dc348e01824482a1050abd7"
+    }
+  },
+  "oge-math-11-s5": {
+    "check": {
+      "reference_expression": "1/(1/6+1/3)",
+      "question_sha256": "520fa2665798a8dd7fbc31183f040f18462b095c1ef9e8d1cc5a5953938b8990"
+    },
+    "transfer": {
+      "reference_expression": "1/(1/10+1/15)",
+      "question_sha256": "974d68edcc86f15a43d5802895fbf81c978b64757db7861b5963aff80661999d"
+    }
+  },
+  "oge-math-11-s6": {
+    "check": {
+      "reference_expression": "6-1",
+      "question_sha256": "6252d0eb08c0a19f88dc6e2b8d006cfa41109124129c6baa1927ce48c99e4a71"
+    },
+    "transfer": {
+      "reference_expression": "(17-8)-(2+30/60)",
+      "question_sha256": "dcedca5f7777010c4c4dc75a478b24f989fdf701dff9b5c574f2852a8b8d857d"
+    }
+  },
+  "oge-math-11-s7": {
+    "check": {
+      "reference_expression": "(-24)**2-4*1*(-25)",
+      "question_sha256": "5587ba2649ae1a6a80917e2958f925962912821a595e85b6ab1929830faf65df"
+    },
+    "transfer": {
+      "reference_expression": "max(roots(5,-48,-20))",
+      "question_sha256": "93a4a31510353aff729ea235be3e16fa9105152683e76caadd4d1a723468a2ed"
+    }
+  },
+  "oge-math-11-ex3": {
+    "check": {
+      "reference_expression": "100*18/(100+100)",
+      "question_sha256": "c76d25940b784216b7d5eacd430726bb5b793087a4e6197a7cad052f3669a778"
+    },
+    "transfer": {
+      "reference_expression": "300*20/(300+200)",
+      "question_sha256": "ea93e991af84c5ec9a0878562924b9480b0ec9fef52b12a019f95aca78850ffd"
+    }
+  },
+  "oge-math-12-s1": {
+    "check": {
+      "reference_expression": "2*sum(t>0 for t in roots(1,-5,4))",
+      "question_sha256": "25b7ba37812b859c49214a8f79b371ec36f130e3ea8ef6ff107d8f884e6c4b78"
+    },
+    "transfer": {
+      "reference_expression": "2*sum(t>0 for t in roots(1,-2,-8))",
+      "question_sha256": "6cd2251f096139bdd37dcf30eb7bd96ef18f2ea486deabb311d42cf0fe33846e"
+    }
+  },
+  "oge-math-12-s2": {
+    "check": {
+      "reference_expression": "max((-2,-3,3))",
+      "question_sha256": "e3920fc6bf3de133cb7080349610bc366176c5f4d559fa869016131f6929d97d"
+    },
+    "transfer": {
+      "reference_expression": "min((3,-2,2))",
+      "question_sha256": "85dd73b2075bfb419ccda0c37f2cc834048e4a3d40bb01a18d14f0e098b6878b"
+    }
+  },
+  "oge-math-12-s3": {
+    "check": {
+      "reference_expression": "5",
+      "question_sha256": "b4ddbe3e24f1fc26623fe0dc010102b9eee1851c5a763524887718159a63883c"
+    },
+    "transfer": {
+      "reference_expression": "min(roots(1,-4,-5))",
+      "question_sha256": "6ebf800d33a94ed5e95c6a64901f091eacf28f0f522212de417c53524ab01a7a"
+    }
+  },
+  "oge-math-12-s4": {
+    "check": {
+      "reference_expression": "5",
+      "question_sha256": "ef18eac8a748c8a2560a367387d1f94bfdeb98bfc773f363d9de6162967801f0"
+    },
+    "transfer": {
+      "reference_expression": "-3",
+      "question_sha256": "194288aa6c44480d45182be6eaa859c13c3d275b359787d1b420f1aca21b3f4f"
+    }
+  },
+  "oge-math-12-s5": {
+    "check": {
+      "reference_expression": "2**(5+3-6)",
+      "question_sha256": "c986fb53beac41970596c9fe02ba579945b07b9ec18b246e167a971f1cc3092c"
+    },
+    "transfer": {
+      "reference_expression": "6**5/(2**3*3**4)",
+      "question_sha256": "ae61abf110ac1008e9dac799033f03723b2600d247b185f764694dcdbf18aefa"
+    }
+  },
+  "oge-math-12-s6": {
+    "check": {
+      "reference_expression": "((-1)+3)/2",
+      "question_sha256": "02dff26c193e8fdc841a8b5f989847bb7a781b25db638f0331844e7032667cf7"
+    },
+    "transfer": {
+      "reference_expression": "((-5)+1)/2",
+      "question_sha256": "6cb06511c271dda9c64d093e33674ef418c0e30a5679a7edd37145afc3c4391c"
+    }
+  },
+  "oge-math-12-s7": {
+    "check": {
+      "reference_expression": "1-3**2",
+      "question_sha256": "55f272034026877e81fc54c2392b6150f8c48d6977f2df4c4f1d6db3890ab650"
+    },
+    "transfer": {
+      "reference_expression": "5-2**2",
+      "question_sha256": "8be24a9c3ab25441f6ba401159aec60302a100c66872090d99f47a3119933317"
+    }
+  },
+  "oge-math-12-ex3": {
+    "check": {
+      "reference_expression": "sum((-5,1,-1))",
+      "question_sha256": "bfe140cd20baee3a12d725d7a9487e237c6f8fd6643e1c7053cb30e87e94e40a"
+    },
+    "transfer": {
+      "reference_expression": "sum((6,3,-3))",
+      "question_sha256": "d810bfc42434f6c9e55c84eb947b8f547807e9cbf2dc6d23acf96000f2239871"
+    }
+  },
+  "inf-1-s1": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "8f7e5c6caaab7ea01fa34b415f7f9d9589e9a39970f67db743503e130b375adb"
+    },
+    "transfer": {
+      "reference_expression": "len(range(4))+1",
+      "question_sha256": "63da51bc794912ca54625d6268515aec91a9dc4c26d983492d07f7e986388422"
+    }
+  },
+  "inf-1-s2": {
+    "check": {
+      "reference_expression": "len(range(2,9))",
+      "question_sha256": "4aee935d224be4861693fd322e0eb03439a5b7e9a691d910077252fc0aa68452"
+    },
+    "transfer": {
+      "reference_expression": "len(range(5,14))",
+      "question_sha256": "95305204d2c3c85ea596dc2d54dd8d8a1e56af325cde05883ed79f2dc64d3e2b"
+    }
+  },
+  "inf-1-s3": {
+    "check": {
+      "reference_expression": "list(range(1,10,3))[-1]",
+      "question_sha256": "79bf68a640f1e51fb1db26f10b967eb338763c045714b9d23dc0227059109b3f"
+    },
+    "transfer": {
+      "reference_expression": "list(range(10,1,-3))[-1]",
+      "question_sha256": "a8bc1947a3e2d686a20871f021ce40b66dabeff28228b39ed6520ec8014c71e3"
+    }
+  },
+  "inf-1-s4": {
+    "check": {
+      "reference_expression": "prod((2,3,4))",
+      "question_sha256": "6758fc50431ff699a2b629b94bd700610847b7f2ab776b330e78c23267d2ab66"
+    },
+    "transfer": {
+      "reference_expression": "prod(range(2,6))",
+      "question_sha256": "03ad53c6da3fa0beacd109733b7c34aaf985c8756d5cf051ca3d66b2bd7742da"
+    }
+  },
+  "inf-1-s5": {
+    "check": {
+      "reference_expression": "29%6",
+      "question_sha256": "f95358db5fcd73025d632ed51160f528f8f19ae55fc2a35e3d711732ebb5782a"
+    },
+    "transfer": {
+      "reference_expression": "47//6+47%6",
+      "question_sha256": "545f0c66365313e994d7f28bd7999978995000674bfab1735369dc9cd6df7826"
+    }
+  },
+  "inf-1-s6": {
+    "check": {
+      "reference_expression": "1+sum(i*2 for i in range(1,4))",
+      "question_sha256": "b79ba99adb441a9333204be4b2e49c42df47c9116ece1b203e7e8645443c9aab"
+    },
+    "transfer": {
+      "reference_expression": "2+sum(i*3 for i in range(1,5))",
+      "question_sha256": "a34ea277fc25273bc5a6d8ca97a29d044a4f45a5d361be8ef85d944dd21b28e9"
+    }
+  },
+  "inf-1-s7": {
+    "check": {
+      "reference_expression": "loop_multiply(1,2,10,False)",
+      "question_sha256": "70fa8fea4e12c8fb6d6a681e00c56efa54f424ebc4f4f67841cd4050c20d7117"
+    },
+    "transfer": {
+      "reference_expression": "loop_multiply(3,2,20,True)",
+      "question_sha256": "b2cd382a915496f9c672f7e05555b915cca27a7557e226ce2268adac5cb8f0e0"
+    }
+  },
+  "inf-1-s8": {
+    "check": {
+      "reference_expression": "sum(map(int,'438'))",
+      "question_sha256": "665f7fff0def773a6894ad9c0799dbaeb47082105f973805242700f450d75e0a"
+    },
+    "transfer": {
+      "reference_expression": "prod(map(int,'235'))",
+      "question_sha256": "403395e1c82cfc602b2b79b056668c29b7d5e9ab4af7ced74c2a06997115e089"
+    }
+  },
+  "inf-1-s9": {
+    "check": {
+      "reference_expression": "len(range(5))*len(range(3))",
+      "question_sha256": "2d53d5f0c4ea97af151159bd63d02fbe649999ebc9236761fcbbcbb0e91125a9"
+    },
+    "transfer": {
+      "reference_expression": "sum(len(range(i)) for i in range(1,5))",
+      "question_sha256": "ef4e687c629e24e0f741ff6327bd3ffafbc62a513755564961fbdccaf073ad9d"
+    }
+  },
+  "inf-1-s10": {
+    "check": {
+      "reference_expression": "max(x for x in range(1,10) if x<5)",
+      "question_sha256": "069bff6888abda7f30ea546a9d9fb332c8caa7eaa454af37736b10f7f21391ba"
+    },
+    "transfer": {
+      "reference_expression": "sum(x for x in range(1,8) if x!=5)",
+      "question_sha256": "1749b8ca5254d9b5d595a70295c08792af6de9caf447bc7a3649c29588ec7e29"
+    }
+  },
+  "inf-1-s11": {
+    "check": {
+      "reference_expression": "len(range(0,4))",
+      "question_sha256": "5a3ae9085b30cd7d62c42ced70d6b2d1935cd6442f367d0a37e91fd828680bb6"
+    },
+    "transfer": {
+      "reference_expression": "len(range(1,5))",
+      "question_sha256": "093371d3583d3e3743eefacc4d72ee66d8e4136de7d14492d01dc3ea35662bba"
+    }
+  },
+  "inf-1-s12": {
+    "check": {
+      "reference_expression": "sum(range(1,6))",
+      "question_sha256": "20476e9438d221a4760b33f9701b1c6522340fe8c18c9bf5b0c9389bc9667b0b"
+    },
+    "transfer": {
+      "reference_expression": "sum(range(2,9,2))",
+      "question_sha256": "9c4bb11f893d1f933bf5f4a070a801c9404aa343f4d5b39fc8e545998196ea9d"
+    }
+  },
+  "inf-1-ex1": {
+    "check": {
+      "reference_expression": "sum(range(1,8,2))",
+      "question_sha256": "b987bd5eeebcaa20e0e551435050eb2e2d4df4181566a5f565e517c9f41a0550"
+    },
+    "transfer": {
+      "reference_expression": "sum(range(10,1,-3))",
+      "question_sha256": "72c69de31b7883874273483d96425276f4d8586f0d904a7bed68c3f34c1dce6a"
+    }
+  },
+  "inf-1-ex2": {
+    "check": {
+      "reference_expression": "max(n for n in range(3,18,4) if n<=10)",
+      "question_sha256": "93a3b03d928da99b7331aa1193c9680c428324d39323c1d2bbd7d5ef1377b556"
+    },
+    "transfer": {
+      "reference_expression": "min(n for n in range(3,18,4) if n>10)",
+      "question_sha256": "90e90a44b0ae2e807f12fa86326d068c54525ba97e2b1aa5c1676f4ef1f0000b"
+    }
+  },
+  "inf-1-ex3": {
+    "check": {
+      "reference_expression": "rewrite_eights(7)",
+      "question_sha256": "0743e8ff6b2a7b8afe4042ff93b22204787a50f904a146959cfb160fc0dd505f"
+    },
+    "transfer": {
+      "reference_expression": "rewrite_eights(9)",
+      "question_sha256": "654b08eb078a286e087d3a7eb6f67da9ebbe551507bc3cd93905884955fc6b50"
+    }
+  },
+  "inf-2-s1": {
+    "check": {
+      "reference_expression": "int('1010',2)",
+      "question_sha256": "3f4e24882fec18a0f34761cb9db16b6ad31506ba3abe038d8836b7a3fb8ea865"
+    },
+    "transfer": {
+      "reference_expression": "int('11010',2)",
+      "question_sha256": "8445a92ca77a6daf72a47d6393358adc5be6ccc46c991a814c7c5529e9fffa27"
+    }
+  },
+  "inf-2-s2": {
+    "check": {
+      "reference_expression": "int('1F',16)",
+      "question_sha256": "a3f55010eb278fd1a7b742b1e8a1cb1d176f0d313c0093e24bd80c0dab2a5d67"
+    },
+    "transfer": {
+      "reference_expression": "int('2B',16)",
+      "question_sha256": "17972b7a953bf0886c7aeba84464e7a3476ae0153af4c86b52da9e68b7ed50a9"
+    }
+  },
+  "inf-2-s3": {
+    "check": {
+      "reference_expression": "bin(25).count('1')",
+      "question_sha256": "b591e69e046e8e47d6a7bb183a06707428703d70ee460df4a7bb8f73d54384c8"
+    },
+    "transfer": {
+      "reference_expression": "bin(45)[2:].count('0')",
+      "question_sha256": "57575a8fc1733295fcdbd854b9dd33fa7823a6ec51016d2070097379d14ccc0b"
+    }
+  },
+  "inf-2-s4": {
+    "check": {
+      "reference_expression": "4",
+      "question_sha256": "3a527d84df158f55b6eff68c6049b175d9e6977d74e23b28274a02925fea9a12"
+    },
+    "transfer": {
+      "reference_expression": "base_digits(int('101110',2),8)",
+      "question_sha256": "98e77ea7bfd5b2769c4b176f11fb5c09f3cfcd38cbf15a489cc4681f60dbc88f"
+    }
+  },
+  "inf-2-s5": {
+    "check": {
+      "reference_expression": "bin(2**10-2**4).count('1')",
+      "question_sha256": "1326e76e7abd34514d0c188d5031413f08ca3b88cc6113c7790290f076a5b33b"
+    },
+    "transfer": {
+      "reference_expression": "bin(2**15-2**6).count('1')",
+      "question_sha256": "785546d961f7520bcb291b63c8c3f59cb91f7e9b7cb80d7580384cfbdd836baa"
+    }
+  },
+  "inf-2-s6": {
+    "check": {
+      "reference_expression": "'**'",
+      "question_sha256": "44451d56a9c840e3db192db179afcb65c369116584de2a8f7bea69db735415ae"
+    },
+    "transfer": {
+      "reference_expression": "2**3**2",
+      "question_sha256": "0d024587ae12b7ed5d33dcfc54976e7fb1e27966b070c68b4390bb160108af9a"
+    }
+  },
+  "inf-2-s7": {
+    "check": {
+      "reference_expression": "max((3,0,5))+1",
+      "question_sha256": "f87e675042ac67b25b6b052fe0e72c8f68ac0a7f5b8e70b1a89539d4d4d1d361"
+    },
+    "transfer": {
+      "reference_expression": "max((4,7,2))+1",
+      "question_sha256": "246a1e4eed79a6ec9435d3edfd1b643c1b02fd6e894e86be57b413acc1121dfb"
+    }
+  },
+  "inf-2-s8": {
+    "check": {
+      "reference_expression": "int('11',2)+int('10',2)",
+      "question_sha256": "188028838a3c07c98ff38c5d24624f9249814cc89d2fbeaf67d880cb04256f38"
+    },
+    "transfer": {
+      "reference_expression": "int('101',2)*int('11',2)",
+      "question_sha256": "8727e936022c5f18f4bf8e4b6c169e25723dddb95b4ecc16a37865a7ab49e98b"
+    }
+  },
+  "inf-2-ex1": {
+    "check": {
+      "reference_expression": "int('1011111',2)",
+      "question_sha256": "224a5308db051a2248f609d827ceabdfb3d47240da8556862cc5a9605a6b3488"
+    },
+    "transfer": {
+      "reference_expression": "bin(77)[2:]",
+      "question_sha256": "715b34197a1099e1ad685650623a1ed711948018429ea41ad761961361ea2264"
+    }
+  },
+  "inf-2-ex2": {
+    "check": {
+      "reference_expression": "bin(121).count('1')",
+      "question_sha256": "7f09f5ba8b858d613e5c07c57eefa6cdd21ba74b772503bc302a9df3af25458a"
+    },
+    "transfer": {
+      "reference_expression": "bin(98)[2:].count('0')",
+      "question_sha256": "faf1849dfb63fdeb85967b8ef82ba0ea51cde6c87fa0bb211b7777089d158333"
+    }
+  },
+  "inf-2-ex3": {
+    "check": {
+      "reference_expression": "base_digits(3**8+3**3-12,3).count('2')",
+      "question_sha256": "051f89979e831e73537238b315b876a87cdcc77975e5cc93be83156599eb040a"
+    },
+    "transfer": {
+      "reference_expression": "base_digits(4**7-4**3+10,4).count('3')",
+      "question_sha256": "d16a7e94776f05d6af9c2a3b7280198a32849237752a13a5d43c5be2fd55d6be"
+    }
+  },
+  "inf-3-s1": {
+    "check": {
+      "reference_expression": "int(1 and (0 or 0))",
+      "question_sha256": "e97ca1005d331109cac29053b76b1fb4a2bed7d59b842840fc6c5778776e9a54"
+    },
+    "transfer": {
+      "reference_expression": "int((not 0) and (1 or 0))",
+      "question_sha256": "24669d612e1feae145e65962a9997661b54b004af6d509d10e746d48de85153f"
+    }
+  },
+  "inf-3-s2": {
+    "check": {
+      "reference_expression": "int(0<=1)",
+      "question_sha256": "523001f9f97bed085d76183ce1d52d8618d73612a43e708b93000813704cd15a"
+    },
+    "transfer": {
+      "reference_expression": "int((1<=0) or (0<=0))",
+      "question_sha256": "f7663337feada5cbd32a542072b9b9962360d9630e4e840960bf5783135789fa"
+    }
+  },
+  "inf-3-s3": {
+    "check": {
+      "reference_expression": "int(0==0)",
+      "question_sha256": "6c94a7e1c20bec7893a5e2efc02e438899f0d4c1ceed6a2b68953d2d4f8c9929"
+    },
+    "transfer": {
+      "reference_expression": "int((1==0)<=(0==1))",
+      "question_sha256": "6a1ae6e143e67217bb825a18e860474b8e6259a6a74a65bed89d9765295f5d55"
+    }
+  },
+  "inf-3-s4": {
+    "check": {
+      "reference_expression": "'and'",
+      "question_sha256": "336340b622fda11f7f0323150fa5b29069230465bcc6636f910c11e629c6c453"
+    },
+    "transfer": {
+      "reference_expression": "1 or 0 and 0",
+      "question_sha256": "6b13f4561cbef858925a5a1c4f0a3aa03eb3274f1d362ac1bc1cf102f1e8c2e2"
+    }
+  },
+  "inf-3-s5": {
+    "check": {
+      "reference_expression": "'(not A) and (not B)'",
+      "question_sha256": "620dd8c0b28d4eb667e3d023257ff9e8143a860504077a6f50b2805b431f9823"
+    },
+    "transfer": {
+      "reference_expression": "'(not A) or (not B)'",
+      "question_sha256": "dc1f00886167c02a57075d8584b09b5baa07b3065e653405a49b3dfb255d56af"
+    }
+  },
+  "inf-3-s6": {
+    "check": {
+      "reference_expression": "2**3",
+      "question_sha256": "83b9648776c3a87a1f28f0192039408e9ee6c824af78a422d4be78d49e7fe16c"
+    },
+    "transfer": {
+      "reference_expression": "2**5",
+      "question_sha256": "5bcf765baa857e6fbf5099573668fd1b0213f65c3a20866c8d76992bb9d34dfe"
+    }
+  },
+  "inf-3-s7": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "ff098b60d09bcdda2c34c623e7ee7b01b6391ea3aa7260a155136f4445cd9077"
+    },
+    "transfer": {
+      "reference_expression": "'w'",
+      "question_sha256": "46204e503de2f75ad35a2d9327bcbfa243b7328ccfb1d86bd5d5961a81eb8ea4"
+    }
+  },
+  "inf-3-s8": {
+    "check": {
+      "reference_expression": "False",
+      "question_sha256": "fe0ba855846f756d1b7783d2e82d5c42e0e2e6e925dc218647d6501081f9be07"
+    },
+    "transfer": {
+      "reference_expression": "int(0<=1)",
+      "question_sha256": "0e1f0924dcdbd39ed890f39d91d917f2a7fb54f6591f8d302cb90dc3aba31edb"
+    }
+  },
+  "inf-3-ex1": {
+    "check": {
+      "reference_expression": "int((1 and 0) or 0)",
+      "question_sha256": "c16354d2050852302f57bb2a10c3d47c845711f96b0859456d3853761c5e5cbc"
+    },
+    "transfer": {
+      "reference_expression": "int(((not 0) and 1) or (1<=0))",
+      "question_sha256": "7c2124a6b206819db28e713031c110363c2d1600721bbf37addcc0d473d1b625"
+    }
+  },
+  "inf-3-ex2": {
+    "check": {
+      "reference_expression": "sum(bool(((x<=y) and (y<=z)) or (w==x)) for x,y,z,w in product((0,1),repeat=4))",
+      "question_sha256": "d0f36b6980ba6dfa6684106d8724c4bab2ed461935163a18e903b579ebbb557f"
+    },
+    "transfer": {
+      "reference_expression": "sum(not (((x<=y) and (z<=w)) or (x==z)) for x,y,z,w in product((0,1),repeat=4))",
+      "question_sha256": "f697b56a4e5dde5ee17ff98e10a078c593bee898f9171d515f44b9e3cd410ddb"
+    }
+  },
+  "inf-4-s1": {
+    "check": {
+      "reference_expression": "ceil(logbase(17,2))",
+      "question_sha256": "152af3cf4532ac721310d891a148bd8a48e8fb36ba9d9ec357b161afda1f86c4"
+    },
+    "transfer": {
+      "reference_expression": "ceil(logbase(33,2))",
+      "question_sha256": "2be88ff6dd7ab9dae3cc3dea4a0961dea7cf58503962c9c6807f06a1ef7d7742"
+    }
+  },
+  "inf-4-s2": {
+    "check": {
+      "reference_expression": "logbase(64,2)",
+      "question_sha256": "ac96ef6308e001a11466bee6c26e2f4b13ad5c82c608f0ecf92cf08e3c4374fd"
+    },
+    "transfer": {
+      "reference_expression": "128*128*logbase(256,2)/(8*1024)",
+      "question_sha256": "e31f294af9bf1d4d478acb07dfe1479af2a64c67125035a895a5072b481d3762"
+    }
+  },
+  "inf-4-s3": {
+    "check": {
+      "reference_expression": "4",
+      "question_sha256": "219cda46969a2f21770053d5973cc28c86aec1cdffd5ce3f8f2d40c9e7b7cbb6"
+    },
+    "transfer": {
+      "reference_expression": "2*32*16000*8/(8*1024)",
+      "question_sha256": "5b78e9a6d847407ef917aa151c52b6af76a09085d663f43c1c272420d9d65b91"
+    }
+  },
+  "inf-4-s4": {
+    "check": {
+      "reference_expression": "ceil(5*3/8)",
+      "question_sha256": "ca14585e0edd0cd8934336e8819b0ed7d196bda601dd6f3272f118db1d42393f"
+    },
+    "transfer": {
+      "reference_expression": "ceil(11*logbase(32,2)/8)",
+      "question_sha256": "22adb8b82efdd035f4a26d249075d9704204febd5057d33091808f5e48b6c9d1"
+    }
+  },
+  "inf-4-s5": {
+    "check": {
+      "reference_expression": "16*8/32",
+      "question_sha256": "cbf6bdbc2bd3a87b7129c16b32b88d333450187aca586fa11f746e4a24fb3da4"
+    },
+    "transfer": {
+      "reference_expression": "40*1024*8/(64*1024)",
+      "question_sha256": "5ae11334bb1c2c7726d810d9393ea19cffabf0fced8604678684013a9a2d0819"
+    }
+  },
+  "inf-4-s6": {
+    "check": {
+      "reference_expression": "150/10-11",
+      "question_sha256": "b96ae9bc084befb7fa81548e1bcc65fa65783ec87e843eae73de27c5f0edbfb8"
+    },
+    "transfer": {
+      "reference_expression": "575/25-6",
+      "question_sha256": "a6465835e4a47737354570caf091c2375b65e0d0e54fe4ee3b7da13fb7a35724"
+    }
+  },
+  "inf-4-s7": {
+    "check": {
+      "reference_expression": "ceil(17/8)",
+      "question_sha256": "4f243d6d1bd405b59ed4d9db1907c3f99b97d2e357e62eb27eddbe81fe5da9d3"
+    },
+    "transfer": {
+      "reference_expression": "ceil(33/8)",
+      "question_sha256": "c4e788e541457eaeccca7a91ebd44b8ec606c640661c525a346666af4afc2aef"
+    }
+  },
+  "inf-4-s8": {
+    "check": {
+      "reference_expression": "12*8",
+      "question_sha256": "334257d3ee65f7bf2b89903c2c239bf3d8bc6aee667362765890f87300f9d712"
+    },
+    "transfer": {
+      "reference_expression": "15*8",
+      "question_sha256": "ab79e435f25a12fe933e89b113c8bbe2c9b38b83bc202224dcf51e68cb19b4ff"
+    }
+  },
+  "inf-4-ex1": {
+    "check": {
+      "reference_expression": "64*64*8/(8*1024)",
+      "question_sha256": "ed57dffc98ae105375f931d284bf60d86e6f83403c7c28adea30c3170ddad8dd"
+    },
+    "transfer": {
+      "reference_expression": "2**(32*1024*8/(256*256))",
+      "question_sha256": "133003cc05ced22d42ac3761ef3229a60b371b9488edf3acdd38296ce49781ca"
+    }
+  },
+  "inf-4-ex2": {
+    "check": {
+      "reference_expression": "20*ceil(9*logbase(16,2)/8)",
+      "question_sha256": "64ebc1b0dc955c4880e1c5812099fac523462c98777c1d31d0ca173d73d7abf7"
+    },
+    "transfer": {
+      "reference_expression": "30*ceil(11*ceil(logbase(26,2))/8)",
+      "question_sha256": "85eade02d9cc641c90c1ce7333dbde56b8c75f1b542e1b0f6c3cb456d2edd349"
+    }
+  },
+  "inf-4-ex3": {
+    "check": {
+      "reference_expression": "512*512*24/(512*1024)",
+      "question_sha256": "cc6a9a8bebf8f7cbe39edddbc6a6963443799f614cfd41d5bfbdb9ea13124b55"
+    },
+    "transfer": {
+      "reference_expression": "1024*512*16/(256*1024)",
+      "question_sha256": "608d72afde714efe79b0af21e4d0935e93f6ae0343b77ed4632d0a68c9a6baa5"
+    }
+  },
+  "inf-5-s1": {
+    "check": {
+      "reference_expression": "factorial(4)",
+      "question_sha256": "c6d80e77ae1ccb79dfa5784ec674128310e902ff0f06cbc5174f70f2a959a6fe"
+    },
+    "transfer": {
+      "reference_expression": "factorial(5)",
+      "question_sha256": "2c019bddd677aa3d9c6aeffcb80250cc7743159822730f4467d1b46b21d9aa12"
+    }
+  },
+  "inf-5-s2": {
+    "check": {
+      "reference_expression": "'getrecursionlimit'",
+      "question_sha256": "063d94c50892bc5fd4bfc0e65f172302fe1bb1c87d472655555abec2b7a9e179"
+    },
+    "transfer": {
+      "reference_expression": "'setrecursionlimit'",
+      "question_sha256": "8fa4a7419ee3b7cdca8c49587b2ed8519374da82fbafabce94386985b298a65c"
+    }
+  },
+  "inf-5-s3": {
+    "check": {
+      "reference_expression": "'functools'",
+      "question_sha256": "af719ef1abcd84eec00ce11ad1420f5c172eb231026669ac354e07c969371965"
+    },
+    "transfer": {
+      "reference_expression": "fibonacci(7)",
+      "question_sha256": "0e338a5c39725b740f97087a3da61b63907d6b1191c52bb266379f714ce345b0"
+    }
+  },
+  "inf-5-s4": {
+    "check": {
+      "reference_expression": "fibonacci(6)",
+      "question_sha256": "016db50c807d14edc4e3712c29232a569a39a0501f70cc0da4d90204a4c0a3d8"
+    },
+    "transfer": {
+      "reference_expression": "fibonacci(7)",
+      "question_sha256": "199ccca61b8a5253fde52ed481f9a82eaafb7e55c3119f6451267fabab739f7e"
+    }
+  },
+  "inf-5-s5": {
+    "check": {
+      "reference_expression": "6*5",
+      "question_sha256": "35b0a2acec5f2605c25edb4fb29e4fc1423084dae819aed6ed28f38b1a14f83d"
+    },
+    "transfer": {
+      "reference_expression": "10*9",
+      "question_sha256": "e923b0bbf1631176d798dcf3384796eb60e65b57e92d3b7e3647fefc751543c5"
+    }
+  },
+  "inf-5-s6": {
+    "check": {
+      "reference_expression": "paths(1,3,1,2)",
+      "question_sha256": "76affb6bb4e08fc4b8f984e8df651b53c57cb9f486b92a87b28ecff02d74bf35"
+    },
+    "transfer": {
+      "reference_expression": "paths(1,5,1,2)",
+      "question_sha256": "8c704eaa5e230a2b894b862b95993c81f797d5ce9e4ef3451f044b1e64490ddb"
+    }
+  },
+  "inf-5-s7": {
+    "check": {
+      "reference_expression": "3*4",
+      "question_sha256": "a9e37fbe40b0d80e87aa49c52d63419ed9aa5ef45dc481c334d34af6aba9e193"
+    },
+    "transfer": {
+      "reference_expression": "paths(1,5,1,2)*paths(5,10,1,2)",
+      "question_sha256": "4dae7f698fff397cbdf0ab8b559620ba32aff093c9210377214c0bee8523de04"
+    }
+  },
+  "inf-5-s8": {
+    "check": {
+      "reference_expression": "0",
+      "question_sha256": "a4bce0c54669f7dde45189d68b4020efd1d3bfa386c4e0f3251e22101f0af60f"
+    },
+    "transfer": {
+      "reference_expression": "paths(1,6,1,2,3)",
+      "question_sha256": "8c4ebd18206245a9358ff33eb40d5e87709fb90baf10d2988f06f0c3bb9635d0"
+    }
+  },
+  "inf-5-s9": {
+    "check": {
+      "reference_expression": "paths(5,5,1,2)",
+      "question_sha256": "2e2cc12e43c072e356ece95aee775a0d805f67d03c8d907e99125d0a9fbf25ae"
+    },
+    "transfer": {
+      "reference_expression": "paths(7,7,1,2)+paths(8,7,1,2)",
+      "question_sha256": "913d7a41750275f6a8ffe2a55b01c1949c11c8d9f0e21f3d69de4ebdbea831a0"
+    }
+  },
+  "inf-5-s10": {
+    "check": {
+      "reference_expression": "paths(1,4,1,2)",
+      "question_sha256": "8ee284bb0bbd56fc7835564355539200a649f4efbfeb1446a8ffc1a1a3e83068"
+    },
+    "transfer": {
+      "reference_expression": "paths(1,6,1,2)",
+      "question_sha256": "9305838d249461073ad37d54c77b18275493aa2de7c92a06160910868c795370"
+    }
+  },
+  "inf-5-ex1": {
+    "check": {
+      "reference_expression": "3+sum(2*n-1 for n in range(2,6))",
+      "question_sha256": "fa736401daceb4123881e08c1e091db425408a25df6ed6dc41026106f639e9f3"
+    },
+    "transfer": {
+      "reference_expression": "recurrence([2],lambda a,n:3*a[-1]-1,4,1)",
+      "question_sha256": "e04052b169ee93c9176c4c1022819f7211269749d58553244e6ce704dd68729b"
+    }
+  },
+  "inf-5-ex2": {
+    "check": {
+      "reference_expression": "recurrence([2,4],lambda a,n:a[-1]+(2 if n%2==0 else 1)*a[-2],6,0)",
+      "question_sha256": "8def4df136855cf4adf34a2a2dab2fa4b0022a31cd2c57af8c1c4189bcc0adf2"
+    },
+    "transfer": {
+      "reference_expression": "recurrence([1,3],lambda a,n:a[-1]+a[-2] if n%2==0 else 2*a[-1]-a[-2],5,0)",
+      "question_sha256": "65ce28b808468c92cc3b62fd663fba162eb14172bce2ff333367cb1f9702a313"
+    }
+  },
+  "inf-5-ex3": {
+    "check": {
+      "reference_expression": "paths(2,9,2,3)*paths(9,27,2,3)",
+      "question_sha256": "6ffbfb21b6d7fc18eccc429c1de69512746b3f288b208beb0050a9171b414e06"
+    },
+    "transfer": {
+      "reference_expression": "paths(2,5,1,2,8)*paths(5,14,1,2,8)",
+      "question_sha256": "87ba57246f6b029e31fc0a48ab7fd45391832c7aea2b8bba2fbd5a9e206851c4"
+    }
+  },
+  "inf-6-s1": {
+    "check": {
+      "reference_expression": "10/2",
+      "question_sha256": "04edf1b7fdfe0699cb0eca74fb7442f33cc8678d893ba1674501e8cb06d7de2c"
+    },
+    "transfer": {
+      "reference_expression": "7*2",
+      "question_sha256": "f92ec81c3b636518cb6ea899afa4bd6a3300a890e11838cdf388485358f59fce"
+    }
+  },
+  "inf-6-s2": {
+    "check": {
+      "reference_expression": "min(2+3,7)",
+      "question_sha256": "b8dfa9941def23d2bf8587a2e1f9cfc7a0b1b7dbb94f23dbf225d17886f26d79"
+    },
+    "transfer": {
+      "reference_expression": "shortest('AB4 BC2 AC9 CD3 BD8','A','D')",
+      "question_sha256": "e3218d94b84edf96f965299fa00f24caef3ed1f73c85376a9f149424e17a96c6"
+    }
+  },
+  "inf-6-s3": {
+    "check": {
+      "reference_expression": "3+4",
+      "question_sha256": "d6c83aa1c6e0dd2e054be0b409c51d8cbef021de0e9715765162a6f12b5a2900"
+    },
+    "transfer": {
+      "reference_expression": "2+5+3",
+      "question_sha256": "4b868c976ca5c60368b9931650e1decbb255e2288c74f7e0b1b2245b7af034ac"
+    }
+  },
+  "inf-6-s4": {
+    "check": {
+      "reference_expression": "2*3",
+      "question_sha256": "18b6422abacb1db5f07aba778b55f9fb130aab1697b72abb1c9090d15a3e90b2"
+    },
+    "transfer": {
+      "reference_expression": "3*4",
+      "question_sha256": "19015df7c15abbb8349013e3281ea1dcbabf3c2382f514e361dfafd0f42673e3"
+    }
+  },
+  "inf-6-s5": {
+    "check": {
+      "reference_expression": "0",
+      "question_sha256": "60f5ae0190acb7ba29c2914d6b296eb55abc290762c0342cf5b5d1dcb6a60be3"
+    },
+    "transfer": {
+      "reference_expression": "'П2'",
+      "question_sha256": "0a4c8a0ec4a44a40c7139fac5c81479164e307d4bb78bafe8ba48ee96f707088"
+    }
+  },
+  "inf-6-s6": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "b63fcc15348e02d82104eefa3572660c8ae907de68786955d9ddb4df5fe59bb0"
+    },
+    "transfer": {
+      "reference_expression": "graph_paths('A:BC B:CD C:D','A','D')",
+      "question_sha256": "0af94ed1519e37bb315fba6e63761dd421340aec659d8812ef8f13168f99ba3c"
+    }
+  },
+  "inf-6-ex1": {
+    "check": {
+      "reference_expression": "shortest('AB10 AC12 BC7 BD5 CD6 CE2 CK6 DE3 DK12 EK7','A','K')",
+      "question_sha256": "c2a5b401b33929ad53e97864019b2f86f65adf1c7f91b482384227b9c5e126b9"
+    },
+    "transfer": {
+      "reference_expression": "shortest('AB4 AC9 BC3 BD8 CD2 CE6 DE3 DK7 EK2','A','K')",
+      "question_sha256": "d3efa2aba047f11733c7ceed845dde9a315b643f6b2367edfbd753997068cd1b"
+    }
+  },
+  "inf-6-ex2": {
+    "check": {
+      "reference_expression": "graph_paths('A:BC B:CDE C:DEF D:EF E:F','A','F')",
+      "question_sha256": "3a3da6021d800df7732d488948844c17948a7e14984da264d84c5c0a0816a39f"
+    },
+    "transfer": {
+      "reference_expression": "graph_paths('A:BCD B:CDE C:DEF D:EF E:F','A','F')",
+      "question_sha256": "4d3fa9950a40126a8f994f782e28d5b8330e328e54eec00c3f0d30c3971eb002"
+    }
+  },
+  "inf-6-ex3": {
+    "check": {
+      "reference_expression": "graph_paths('A:BCDE B:CE C:DEF D:EF E:F','A','F','D')",
+      "question_sha256": "bcf0dd636f24d07a4d608696148f9e8416686adfc922c595a7bda2226f38eefd"
+    },
+    "transfer": {
+      "reference_expression": "graph_paths('A:BCD B:CDE C:DE D:EF E:F','A','C')*graph_paths('A:BCD B:CDE C:DE D:EF E:F','C','F')",
+      "question_sha256": "bf7c9dbce8d6f7b54e158e327ede14915bcb23442ce557a88e7f002fd12da517"
+    }
+  },
+  "inf-7-s1": {
+    "check": {
+      "reference_expression": "-1",
+      "question_sha256": "7e7d7ddaf107b979e4dfe5ebbeb8d8a00cd280a1e67ea7512d6a58346ffc70a3"
+    },
+    "transfer": {
+      "reference_expression": "2",
+      "question_sha256": "9f24020fc68bb4280de146037aba5dc587a60adccefdf9700fd5db77e25cafcd"
+    }
+  },
+  "inf-7-s2": {
+    "check": {
+      "reference_expression": "'>='",
+      "question_sha256": "c28ed4a226e3d24b678fc40f0638d86a25a078097e678146e88e912fa56f01a4"
+    },
+    "transfer": {
+      "reference_expression": "'>'",
+      "question_sha256": "ffef628abde6c41a83351ac5f75d2c1be129f123e32a8ec64dcb36b07be09a9f"
+    }
+  },
+  "inf-7-s3": {
+    "check": {
+      "reference_expression": "'any'",
+      "question_sha256": "1be76a7bd75de8a3b096a2bb7c7c393b706f02dbcea24bb105fecc7504b931cb"
+    },
+    "transfer": {
+      "reference_expression": "'all'",
+      "question_sha256": "69749804647f3733a0d29d1adda2d03a27b2a999942855dc08c5c62d79881b46"
+    }
+  },
+  "inf-7-s4": {
+    "check": {
+      "reference_expression": "'any'",
+      "question_sha256": "0b442556a82d2a32061c7366b49738f20baebe69383da4d66805c1d2f2849d46"
+    },
+    "transfer": {
+      "reference_expression": "'all'",
+      "question_sha256": "120d182cb71b069b8a35106a9809ed72b1aeb54947d7e024eed5cd487080e820"
+    }
+  },
+  "inf-7-s5": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "8fbbe6e5d15d6573bf5d80931803813a986ccd55413ed8c8fa3bd28881c69e6b"
+    },
+    "transfer": {
+      "reference_expression": "min(s for s in range(1,40) if game(s,40,1,2)==2)",
+      "question_sha256": "14fbd17b6d6f8d9ba1939a502620091d04424bba3afea624b5f85941fd89b2b4"
+    }
+  },
+  "inf-7-s6": {
+    "check": {
+      "reference_expression": "-2",
+      "question_sha256": "dfa6c175ca44a2f6e7affa3f8fa475befbf0b127f23b33e0cbf79c844af79751"
+    },
+    "transfer": {
+      "reference_expression": "min(s for s in range(1,35) if game(s,35,1,2)==-2)",
+      "question_sha256": "2b1731b1d5aa724b94c1a12ea8428e5f8d7b30e4bf04f5ce27ca722cec75f124"
+    }
+  },
+  "inf-7-s7": {
+    "check": {
+      "reference_expression": "len((1,-1,2,-2))",
+      "question_sha256": "55f3a7ca50db686c9d8ab3092b9d1b81e289e0e96fe5ebc471c7e7d6c2f4dafc"
+    },
+    "transfer": {
+      "reference_expression": "game(10,30,1,2)",
+      "question_sha256": "0ff9d3dc0f370fdf09228a7ca3a67f1cc604fbc974e6678e2af55a82a4f4a2b0"
+    }
+  },
+  "inf-7-s8": {
+    "check": {
+      "reference_expression": "2*2",
+      "question_sha256": "3a66bc45744b353201f3b409c2470d66399e90b8f597399f73a66a22b0e3e65a"
+    },
+    "transfer": {
+      "reference_expression": "2*3",
+      "question_sha256": "c3fe30630b9cf18c6a87419777f307d1292225e64a64cb1180de38dc7cf11dbe"
+    }
+  },
+  "inf-7-s9": {
+    "check": {
+      "reference_expression": "3",
+      "question_sha256": "38d8fa391c56771d6b8cf3120cb5584a7f8eafef6daebe341b3517520cf01e24"
+    },
+    "transfer": {
+      "reference_expression": "3",
+      "question_sha256": "1de409b525eacbff769b490c3c9b7e21d4536aa61449fef1deb4a856a16cfa03"
+    }
+  },
+  "inf-7-s10": {
+    "check": {
+      "reference_expression": "min(s for s in range(1,30) if max(s+1,s*2)>=30)",
+      "question_sha256": "e9ea51dade74352d529e3dfe8433f3b90d997fc893f7988f38fb3355d1b31b0e"
+    },
+    "transfer": {
+      "reference_expression": "min(s for s in range(1,61) if max(s+1,s*3)>=61)",
+      "question_sha256": "86d8bc441c5058e6b5171a06475879b77a59ddd6284dcdb7f6ae7a2c1fdd025b"
+    }
+  },
+  "inf-7-ex1": {
+    "check": {
+      "reference_expression": "min(s for s in range(1,57) if max(s+2,s*2)>=57)",
+      "question_sha256": "e1d4ef7760a209b61d92705f1d3ba58324c0f931e4b8f81f1c07af9ff1dcf874"
+    },
+    "transfer": {
+      "reference_expression": "min(s for s in range(1,46) if max(s+2,s*2)>=46)",
+      "question_sha256": "30092ec2dbc83e91370899b696cce438c582dcf6aa117f6bd24d52415ec17b54"
+    }
+  },
+  "inf-7-ex2": {
+    "check": {
+      "reference_expression": "max(s for s in range(1,32) if game(s,32,2,2)==-1)",
+      "question_sha256": "b3f8f12411291dab538b7e936c12b953f5d002aed7e72aa690045a112ed6ab58"
+    },
+    "transfer": {
+      "reference_expression": "max(s for s in range(1,50) if game(s,50,2,2)==-1)",
+      "question_sha256": "c2bbda1b63dc7dd78c3d416d3e2b0814c9070bb45cb16e19eaddbaf8e1a0da19"
+    }
+  },
+  "inf-7-ex3": {
+    "check": {
+      "reference_expression": "min(s for s in range(1,45) if game(s,45,1,2)==2)",
+      "question_sha256": "1c914ac0401a2afeaa8520412c9146405b23df7c2908d3e67a536b97c8b2593a"
+    },
+    "transfer": {
+      "reference_expression": "min(s for s in range(1,65) if game(s,65,1,2)==2)",
+      "question_sha256": "4b88d3a6c5021a30e69f6bbd1cb8741f962c989fc71c55b6c4203b7de686089f"
+    }
+  },
+  "inf-7-ex4": {
+    "check": {
+      "reference_expression": "two_heap_bad_first(5,61)",
+      "question_sha256": "981f0de08a62c1b08b0136ffab4811483b3f9817f5888cf927b37aa83d5260ad"
+    },
+    "transfer": {
+      "reference_expression": "two_heap_bad_first(6,59)",
+      "question_sha256": "5b5476c22ec8f184657d20a79fd5751b5e89a83c92d202cba629e60c98fd5db4"
+    }
+  },
+  "inf-8-s1": {
+    "check": {
+      "reference_expression": "3**2",
+      "question_sha256": "f2ef5a2c6ad5aa90d2f8929973c05515ed3593b81e6ea8a09283d8f42b837bf8"
+    },
+    "transfer": {
+      "reference_expression": "4*5",
+      "question_sha256": "db534c48491be27f077d36a96c0409c31d6eec0b040e3abbbc0ea434b172e92a"
+    }
+  },
+  "inf-8-s2": {
+    "check": {
+      "reference_expression": "4**3",
+      "question_sha256": "b293e9f4f07ae1167aaa3e73a4607f5882202302c0425c2492ea0ec65ba7e3b4"
+    },
+    "transfer": {
+      "reference_expression": "3**4",
+      "question_sha256": "52a059fda858efcf1a272d2e749fa322a1bbe088bd294e91d8c6d989491e224f"
+    }
+  },
+  "inf-8-s3": {
+    "check": {
+      "reference_expression": "4*3*2",
+      "question_sha256": "c63ff0d1f7bb4b945e9e02a27bad0cfa86c9bf42cdbc6208ca2e4673c71c7713"
+    },
+    "transfer": {
+      "reference_expression": "5*4*3",
+      "question_sha256": "745a742a2f464943b0023e0fcb3d9b9debb4f60bc58fbe85f77bdc33c79d6dda"
+    }
+  },
+  "inf-8-s4": {
+    "check": {
+      "reference_expression": "(4-1)*4**2",
+      "question_sha256": "0352d23a6794f17351ad2ef52250547a3a7168c03eaaabcc2d1ea62936e52198"
+    },
+    "transfer": {
+      "reference_expression": "(5-1)*5**2",
+      "question_sha256": "ebd023c361248d0e71338a86c78c641de6a3a8a0c87af3659bce23ad2cdc1d33"
+    }
+  },
+  "inf-8-s5": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "ea37649b2041d4ac2e3bbb8e526b20de67df16ebe87326319e636703a1609735"
+    },
+    "transfer": {
+      "reference_expression": "1*3+2+1",
+      "question_sha256": "24cc0622ab3048c1de8067255c7d208cdb694763344b828fa9097ab1a6ffffef"
+    }
+  },
+  "inf-8-s6": {
+    "check": {
+      "reference_expression": "factorial(3)",
+      "question_sha256": "0fb914bba4d850c20b1b6e31179cf185c3be295821dc17518e49c1567361483a"
+    },
+    "transfer": {
+      "reference_expression": "factorial(4)",
+      "question_sha256": "acc8685eabf0e9fb1649c2393b8ce24da6bca1b386fb733c515de6504e6427d1"
+    }
+  },
+  "inf-8-ex1": {
+    "check": {
+      "reference_expression": "5**4",
+      "question_sha256": "cc8cb2be00ad23fa383f42ed51f9f0353fadd19c41199f92fdece9c61508df74"
+    },
+    "transfer": {
+      "reference_expression": "4**4",
+      "question_sha256": "dfd3a515722fbbfc6976d1993b0f99b5cd326385a834330447be5f07937b6afe"
+    }
+  },
+  "inf-8-ex2": {
+    "check": {
+      "reference_expression": "6*5*4",
+      "question_sha256": "6d26af9d276432a76bb69ed0d5012da66ec5b577d9e46b6c1c5097ac3ec9829a"
+    },
+    "transfer": {
+      "reference_expression": "5*4*3",
+      "question_sha256": "e273428a30256e843db722dfbf01b21a52f63c609d52504c134faf61665b0d70"
+    }
+  },
+  "inf-8-ex3": {
+    "check": {
+      "reference_expression": "comb(4,1)*2*2**3",
+      "question_sha256": "d80351ebcad9ba7c6fcb3e9576b035653ba8e5cddb2ee05392fca09fa444ca7e"
+    },
+    "transfer": {
+      "reference_expression": "comb(4,1)*2*3**3",
+      "question_sha256": "6b44779dd9b2bf4f184aec0dbca26bfbc3dfada3c2daade09d4d0f24ac19c8b4"
+    }
+  },
+  "inf-9-s1": {
+    "check": {
+      "reference_expression": "lcm(4,6)",
+      "question_sha256": "7883acc7b328b18b76c478d620896e64a8c27dc6e17e56423c2f0d590e350eb0"
+    },
+    "transfer": {
+      "reference_expression": "lcm(8,12)",
+      "question_sha256": "f0803e5685e9b760a8aab7df12fc82daaa008cc48e9b5698c7b08c749a7a8705"
+    }
+  },
+  "inf-9-s2": {
+    "check": {
+      "reference_expression": "6&5",
+      "question_sha256": "dc748f4ca83ca0588c08185d311ce1c76e46964c6fb063d95a0b4e0e3b0d81f3"
+    },
+    "transfer": {
+      "reference_expression": "10&12",
+      "question_sha256": "991e162d48d94bba9c6c6f61589afa1fb31c8b237c72245363768dbf4a88301b"
+    }
+  },
+  "inf-9-s3": {
+    "check": {
+      "reference_expression": "int(True<=False)",
+      "question_sha256": "d338e0adf62d7f46217acbe819e98892c2f31dac22b62bd72b70fb349f187b6f"
+    },
+    "transfer": {
+      "reference_expression": "int(False<=False)",
+      "question_sha256": "4fc7a94b8737baf41162807c0e33679e2b8f2ac2f2bf79479fd14283e75012d4"
+    }
+  },
+  "inf-9-s4": {
+    "check": {
+      "reference_expression": "'all'",
+      "question_sha256": "c1b68d280fd85504894a67a512b0d909e4d62d4e82198315a0dbdaa968f58919"
+    },
+    "transfer": {
+      "reference_expression": "'any'",
+      "question_sha256": "a2f087913bb8d71c8ab906c35f067eedb1f92df4f58c82250fc1c26eaa3eefeb"
+    }
+  },
+  "inf-9-s5": {
+    "check": {
+      "reference_expression": "int(0>=0)",
+      "question_sha256": "845cf65c038f0feb513c4f910ee4aef103a84139e18a96198fda23a008a136f3"
+    },
+    "transfer": {
+      "reference_expression": "1",
+      "question_sha256": "74048560916e71aaa4d194c0e5912256451aab08b1f08164676b5e41b3f88e16"
+    }
+  },
+  "inf-9-s6": {
+    "check": {
+      "reference_expression": "int(10%5==0)",
+      "question_sha256": "e84ed4cf012bee7faa81ea0c918e5d8934c6485df35a59dfd238a46686405ed0"
+    },
+    "transfer": {
+      "reference_expression": "int(14%4==0)",
+      "question_sha256": "617c2a62d54dc83f9bb34fae3946566619af833bc465f201aede35772f3b95c1"
+    }
+  },
+  "inf-9-ex1": {
+    "check": {
+      "reference_expression": "lcm(9,6)",
+      "question_sha256": "b0ff434de00a5dc3d812a81b84dfae63fc6bcb253e5caf5786ea7f832745fdb2"
+    },
+    "transfer": {
+      "reference_expression": "lcm(10,15)",
+      "question_sha256": "f2b52493bc18315bd608aa621a41dfda7617c835eb147a411853b4d5f15d231e"
+    }
+  },
+  "inf-9-ex2": {
+    "check": {
+      "reference_expression": "29&~12",
+      "question_sha256": "885f1e005b615686c21eb22bd4b46ed8ad6dc30837619d8b0a0b79e3ce3ba7a4"
+    },
+    "transfer": {
+      "reference_expression": "45&~12",
+      "question_sha256": "b66f4f1627cce2ad2997d69443ece19d71c5beb2274552b42626e0f67c054714"
+    }
+  },
+  "inf-9-ex3": {
+    "check": {
+      "reference_expression": "min(a for a in range(1,100) if lcm(a,18)%21==0)",
+      "question_sha256": "5e21f59d1aa17dcb257dac8469963ea7e349561719cca9609dbcfcf4988d1816"
+    },
+    "transfer": {
+      "reference_expression": "min(a for a in range(1,100) if lcm(a,12)%20==0)",
+      "question_sha256": "51d3f141f686246ede28684206938831ef8cca2ec05f3fec0cd15fbb4a0544db"
+    }
+  },
+  "inf-10-s1": {
+    "check": {
+      "reference_expression": "int(prefix_free(['0','10','11']))",
+      "question_sha256": "f8e7d1bab22096b61582f59be356f65e3e7ed4c6af9ea2e6a62e6538dd323588"
+    },
+    "transfer": {
+      "reference_expression": "int(prefix_free(['0','01','11']))",
+      "question_sha256": "f9fb9c006cfd1c6a3ccdb8563a65af654da48afc261274404dce6b0b757f4eda"
+    }
+  },
+  "inf-10-s2": {
+    "check": {
+      "reference_expression": "int(prefix_free(['0','01']))",
+      "question_sha256": "218d56ef3d9ef19510cde20c588f596d92e6177ea597250806d75694bd96b7b2"
+    },
+    "transfer": {
+      "reference_expression": "int(prefix_free(['1','100']))",
+      "question_sha256": "4e1d851f3c6f96067e5db90093c993e98ef1fe28acdb4c835c60319dcf4352a7"
+    }
+  },
+  "inf-10-s3": {
+    "check": {
+      "reference_expression": "sum(Fraction(1,2**len(s)) for s in ['0','10','11'])",
+      "question_sha256": "17fd21223c7ef309225615c8034a3b076580b61f762a3a12d41aee11053c97d4"
+    },
+    "transfer": {
+      "reference_expression": "sum(Fraction(1,2**len(s)) for s in ['00','01','10','11'])",
+      "question_sha256": "e3ee25fe75caba2de2031da6edee4f2e85301c0a688a6c5019989efe8d91c37f"
+    }
+  },
+  "inf-10-s4": {
+    "check": {
+      "reference_expression": "shortest_code(['00','01','10'])",
+      "question_sha256": "d89bb3bee83fd3a00a0051418b60ecdf1f5979383d02c988be6df2c346988c76"
+    },
+    "transfer": {
+      "reference_expression": "shortest_code(['0','100','101'])",
+      "question_sha256": "ebc515ff542f4a73a0ed6835ad7d86b76510f2820f168ec291dcde0f028be433"
+    }
+  },
+  "inf-10-s5": {
+    "check": {
+      "reference_expression": "4*3",
+      "question_sha256": "98d146bdcdd7f54914203f193619d131cfbc444ec8ad27290973b30fffcd7bad"
+    },
+    "transfer": {
+      "reference_expression": "7*2",
+      "question_sha256": "97e6ad03e9423d607c5c767012cae682b1a969b942cc2fa7477b3a38cdb4cf67"
+    }
+  },
+  "inf-10-s6": {
+    "check": {
+      "reference_expression": "len('1101')",
+      "question_sha256": "c11d5ac678cbaac932d158c538765bb9d80327fdfef6836983460f44453e2bc0"
+    },
+    "transfer": {
+      "reference_expression": "len('10110')",
+      "question_sha256": "bf60b1478a74b69908c65f5b64b730f096f71ce02b5077d72632e9443b492d12"
+    }
+  },
+  "inf-10-ex1": {
+    "check": {
+      "reference_expression": "shortest_code(['1','011','0101'])",
+      "question_sha256": "61c89d1573ebe4f541cf0edaa1c7ac9340e6faecf2829db2e10fddf345d653bf"
+    },
+    "transfer": {
+      "reference_expression": "shortest_code(['0','101','1001'])",
+      "question_sha256": "966c8e7c1926da3aad4674c6a9601c5366fc5e15d3148424b657d91cf62f72db"
+    }
+  },
+  "inf-10-ex2": {
+    "check": {
+      "reference_expression": "optimal_two_codes(['00','01','11'],4,3)",
+      "question_sha256": "5b28d56dc73d55e8cdc7fc8e6db3b9e87c6dbf277fd1c1650856785daba1a9e0"
+    },
+    "transfer": {
+      "reference_expression": "optimal_two_codes(['1','0010','0011'],7,3)",
+      "question_sha256": "0eb24af5637097223a762a030b1b1ad96219ac6492bdbcd942a619f7e9095b2a"
+    }
+  },
+  "inf-11-s1": {
+    "check": {
+      "reference_expression": "len(bin(8)[2:])",
+      "question_sha256": "6354d31330a9c5255baf463a2f9b9434e767959b6f78954b55e93b2a1553ad14"
+    },
+    "transfer": {
+      "reference_expression": "len(bin(19)[2:])",
+      "question_sha256": "76ee12945e4fdf50766cd55a2fc0cf4a4b18ff65d3a227caf7610f7c1bebe168"
+    }
+  },
+  "inf-11-s2": {
+    "check": {
+      "reference_expression": "2**2",
+      "question_sha256": "e86133596cfbd2650fe254590e617a22ba6b6e5c24ba3ea7b625630ce75d63e6"
+    },
+    "transfer": {
+      "reference_expression": "2**3",
+      "question_sha256": "b495f3bfcf16c7eb51353885c3b745d6c7bba07d15d51dbe9d7ae90df973e545"
+    }
+  },
+  "inf-11-s3": {
+    "check": {
+      "reference_expression": "int('10'+'1',2)",
+      "question_sha256": "e0b2eb52beede571fea2896bccb2dc77a8fe5ffdc956102cda2420c18e4deb97"
+    },
+    "transfer": {
+      "reference_expression": "int('10'+'110',2)",
+      "question_sha256": "ff0c9e72d9fd03552c667f86ff6ab9f5ed89116f6e3dd038e6dffc3f1cdc7e9d"
+    }
+  },
+  "inf-11-s4": {
+    "check": {
+      "reference_expression": "'min'",
+      "question_sha256": "b95cc1b20952a56d655e5fae80122938c8ae80ca3e99d1aa8aa89addeb20f4fe"
+    },
+    "transfer": {
+      "reference_expression": "'max'",
+      "question_sha256": "8f05dc91ab66e8ecd61fd9852e535b436a8baa5d3dea0064511111c5fbbcb1b2"
+    }
+  },
+  "inf-11-s5": {
+    "check": {
+      "reference_expression": "int('10',3)",
+      "question_sha256": "d869729acb0ad4bdce63adb54a603b0d0e844a876bc2882c2cf9bc572286f2b6"
+    },
+    "transfer": {
+      "reference_expression": "int('21',3)",
+      "question_sha256": "b78b16853095404974bccf38025c758dd97e8857b5e4b1e95cda175666c45b14"
+    }
+  },
+  "inf-11-s6": {
+    "check": {
+      "reference_expression": "int('1010',2)",
+      "question_sha256": "e10037b5ef3bf582765975ae7d2ff398e649e76cb15278b80dff5b94aef047ff"
+    },
+    "transfer": {
+      "reference_expression": "int('11010',2)",
+      "question_sha256": "79210d54032ea187c9bba2917c247ca607c38f24526d8430733a5d788c1c2b72"
+    }
+  },
+  "inf-11-ex1": {
+    "check": {
+      "reference_expression": "append_parity(11,2)",
+      "question_sha256": "2aea52f60c0c1b3d53e75511ac15c52de46bb17346e24fa67ebb5419ef1a1abb"
+    },
+    "transfer": {
+      "reference_expression": "append_parity(13,2)",
+      "question_sha256": "7f78748b8d0845f1e5eda990164b7576f990e05e1ecfe93230c4b62853e4dbb4"
+    }
+  },
+  "inf-11-ex2": {
+    "check": {
+      "reference_expression": "min(4*n+(1 if n%2==0 else 2) for n in range(1,1000) if 4*n+(1 if n%2==0 else 2)>136)",
+      "question_sha256": "4dc78593e8bc0e938b886b660344c27da90139ec662bc388ed7695d5069c1a02"
+    },
+    "transfer": {
+      "reference_expression": "min(4*n+(1 if n%2==0 else 2) for n in range(1,1000) if 4*n+(1 if n%2==0 else 2)>100)",
+      "question_sha256": "1dd1ab284cd7c4c5985db0ae4ac17cdf74acdcec59fb53d405593ae71c02d2d3"
+    }
+  },
+  "inf-11-ex3": {
+    "check": {
+      "reference_expression": "min(n for n in range(1,1000) if int('1'+bin(n)[2:]+'0' if bin(n).count('1')%2==0 else '11'+bin(n)[2:]+'1',2)>177)",
+      "question_sha256": "031fd9545409c32be5bf8b4834e26ee57ac61f4463aa1da6dfc22a3003e3dbf3"
+    },
+    "transfer": {
+      "reference_expression": "min(n for n in range(1,1000) if int('1'+bin(n)[2:]+'0' if bin(n).count('1')%2==0 else '11'+bin(n)[2:]+'1',2)>120)",
+      "question_sha256": "f327295c0dc7686d5c313ca364b34fb903467fb326950648ad8f62f4b2205fa9"
+    }
+  },
+  "inf-12-s1": {
+    "check": {
+      "reference_expression": "10-3+1",
+      "question_sha256": "e081f213b7600347f2f9b750a7c08f0494eee29d1abc876c4d1f2ae6727f5928"
+    },
+    "transfer": {
+      "reference_expression": "15-3+1",
+      "question_sha256": "289bd928a0b9a1facdd8967d66206bced2cbed49e607406f47ab10654853db19"
+    }
+  },
+  "inf-12-s2": {
+    "check": {
+      "reference_expression": "abs(-27)%10",
+      "question_sha256": "098575b5e00d4d34351f5ab9e15e31ad0d5a09271afe18d97c605800a6ddfbe7"
+    },
+    "transfer": {
+      "reference_expression": "abs(-38)%10",
+      "question_sha256": "5907129d034e70433565a33b07a49c838bac1f55622fceffa528cef972214309"
+    }
+  },
+  "inf-12-s3": {
+    "check": {
+      "reference_expression": "len({8,8})",
+      "question_sha256": "37928484793a32f033e2626fbf5edd04abaa3eac3c90a0aa5221894be35e669e"
+    },
+    "transfer": {
+      "reference_expression": "len(divisors(64))",
+      "question_sha256": "bef7c7dcbeb076d92eda70ea13875e834f110b92fe66a94b19d158c107dbe8d0"
+    }
+  },
+  "inf-12-s4": {
+    "check": {
+      "reference_expression": "int(is_prime(1))",
+      "question_sha256": "47f85e9263fea056232c0d9b1c69b9467be66734bb5dc4c77733ae84004dd9f3"
+    },
+    "transfer": {
+      "reference_expression": "int(is_prime(17))",
+      "question_sha256": "d726b09d94dfb1e1705aa54eb153cacf87079ca4124b8d00494c7d7adebfec46"
+    }
+  },
+  "inf-12-s5": {
+    "check": {
+      "reference_expression": "'fnmatch'",
+      "question_sha256": "ed6e9f92db52307e11dda28123d7a4d301fa57b9fd208db867ba9de8a106582f"
+    },
+    "transfer": {
+      "reference_expression": "sum(int('2'+str(i)+'5')%15==0 for i in range(10))",
+      "question_sha256": "01abaeca2a554a271f703b4f835a6cedf7c0e2dd682cd3855b0d4e04f9fb2613"
+    }
+  },
+  "inf-12-s6": {
+    "check": {
+      "reference_expression": "abs(-45)%10",
+      "question_sha256": "d4756d24ef6dfbe61880850925d57f5690a9dfb05d77d818422b22e4cd223b02"
+    },
+    "transfer": {
+      "reference_expression": "abs(-102)%10",
+      "question_sha256": "5e2c5d073aa74f6790529293afb92cbf6d47a1e4b3d6b2fbbc37a1668e83ed0b"
+    }
+  },
+  "inf-12-ex1": {
+    "check": {
+      "reference_expression": "len(divisors(40))",
+      "question_sha256": "7829f8961f8418a58a4c9c294284433506c9dd560c66a5a864e5d17825556c69"
+    },
+    "transfer": {
+      "reference_expression": "len(divisors(196))",
+      "question_sha256": "ab9896f0723ecc243b637bbecbc9fc32a58e2f7e433768cf9396387e16c712e2"
+    }
+  },
+  "inf-12-ex2": {
+    "check": {
+      "reference_expression": "adjacent_pairs([6,13,19,8,17,9,3],3)",
+      "question_sha256": "3c430a5d7d2d960178702c11a7a0d2603ef02161b2f80dfc404b58c918602233"
+    },
+    "transfer": {
+      "reference_expression": "adjacent_pairs([8,12,5,11,4,16,9],5)",
+      "question_sha256": "a807c67ea89b45e744f3fe911f543f6cae11350dc472a9f54b5f4429f7c4a9a4"
+    }
+  },
+  "inf-12-ex3": {
+    "check": {
+      "reference_expression": "min(divisors(1771))+max(divisors(1771))",
+      "question_sha256": "59f3703c9fe42367f27185546bf944fa568fda253c2f0d8eeca76a4aeba5260d"
+    },
+    "transfer": {
+      "reference_expression": "min(divisors(1001))+max(divisors(1001))",
+      "question_sha256": "e0c35d837e37b9f56aa660fb4f68a42f40bb982859008f8204f8821eb8638e6e"
+    }
+  },
+  "inf-13-s1": {
+    "check": {
+      "reference_expression": "max_run('ABBBAAB','B')",
+      "question_sha256": "17a97a218d48c2f65f62f5b12e11d3ff4d108b89923c48d478c61f07f9fed4dd"
+    },
+    "transfer": {
+      "reference_expression": "max_run('ABCCCBCCACCCC','C')",
+      "question_sha256": "2742200af3bb60279e091ba1f4b86a002b4bdeb0e519fa0c6a463cdf456e2617"
+    }
+  },
+  "inf-13-s2": {
+    "check": {
+      "reference_expression": "len('A_B'.replace('_',' ').split())",
+      "question_sha256": "d636dddd662517ecdcb9c1493d87a63a63f40b89b95aeb48e8279b08ef68d965"
+    },
+    "transfer": {
+      "reference_expression": "len('XY__Z_W'.replace('_',' ').split())",
+      "question_sha256": "2f203bb41a59c922ecf17ad4593bf50b07abe8d35f41b94439e0ab9d999f76cb"
+    }
+  },
+  "inf-13-s3": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "33f6bb5922b2f3e68769460152ae0c1e927891c34422e0e067845747f8fcc098"
+    },
+    "transfer": {
+      "reference_expression": "longest_without('CABABA','AB')",
+      "question_sha256": "6246d649cf090789e17c1e85e2de96dafbd3b5b12bc9f2a2d4688dc0979dbaae"
+    }
+  },
+  "inf-13-s4": {
+    "check": {
+      "reference_expression": "overlapping('AAAA','AA')",
+      "question_sha256": "e3beef173c1b258206f912beffccca69c88599c2e0f4fc820d86cb93657df9f5"
+    },
+    "transfer": {
+      "reference_expression": "overlapping('ABABABA','ABA')",
+      "question_sha256": "d60fc295fb2e51be06f995eb6fad3f2afa00405c84f6357d5f24b2d83ee9dddc"
+    }
+  },
+  "inf-13-s5": {
+    "check": {
+      "reference_expression": "5-2+1",
+      "question_sha256": "63603973764065304f494b9cf9853b4f40d39d95a82f531b78221fd5a99f5745"
+    },
+    "transfer": {
+      "reference_expression": "11-4+1",
+      "question_sha256": "259fb533e6ceb2581316d91da945c827bba096839d1cca5814df01e81d9f6b30"
+    }
+  },
+  "inf-13-s6": {
+    "check": {
+      "reference_expression": "overlapping('ABAB','AB')",
+      "question_sha256": "83219c88445a4f3f955272076c966f982d69852a09b83e4cdaca57560202076a"
+    },
+    "transfer": {
+      "reference_expression": "max_allowed('AXYYBZXYXXA','XY')",
+      "question_sha256": "c58a86be3d861d791d703a2836d2d8b32e83cf376717b36be75f89d2331bfafe"
+    }
+  },
+  "inf-13-ex1": {
+    "check": {
+      "reference_expression": "max_run('AACBACAACABBBACA','A')",
+      "question_sha256": "cf80381cf9eff01a75a65f232e57eeb05e7396dde9a6f447b577f47729420f84"
+    },
+    "transfer": {
+      "reference_expression": "max_run('BCCACCCCBCACCBC','C')",
+      "question_sha256": "163a7c2e93a84ec6c91ec7e8c273074162611bbc53747320d6f3cf20b1340bc6"
+    }
+  },
+  "inf-13-ex2": {
+    "check": {
+      "reference_expression": "overlapping('BBACCCBAACAAACCCAC','AB')",
+      "question_sha256": "17b7f463a8ad558c122efbceb86293b2af9b3d1327c69a9bb851ff4f793ff8bb"
+    },
+    "transfer": {
+      "reference_expression": "overlapping('ABCBCCABABCBCA','BC')",
+      "question_sha256": "aaae4fa4e4a433bf54c2225ab8862656cdcdc1eb8f244377b019c5875db76374"
+    }
+  },
+  "inf-13-ex3": {
+    "check": {
+      "reference_expression": "longest_without('CABAABCCCBBBBCBC','CC')",
+      "question_sha256": "3f3b26a505fa14adad12e06578a7f099bf92f9962c24251b07ad63a9f537334d"
+    },
+    "transfer": {
+      "reference_expression": "longest_without('BAABAAABCBAA','AA')",
+      "question_sha256": "4c55a4f1d881c767f865f36eb5c3bcd5732547ec096ddd759311b97af35d5ba6"
+    }
+  },
+  "inf-14-s1": {
+    "check": {
+      "reference_expression": "max_files([5,2,3,9],10)",
+      "question_sha256": "cadf4430415362b680cf50783de77e37e9358ac8b4fbc870c3fe4e611aab6a63"
+    },
+    "transfer": {
+      "reference_expression": "max_files([9,4,3,6,8],15)",
+      "question_sha256": "aafe80ff09b50a7473350c837559001c0ca7db6fbc3c6f2e0f89d0e8302ee167"
+    }
+  },
+  "inf-14-s2": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "82cc75d9988d0d19ebbf8af4c285ff8064376ccd438a614aa1015e3932779b69"
+    },
+    "transfer": {
+      "reference_expression": "max_intervals([(1,5),(2,3),(4,6),(3,5),(6,8)])",
+      "question_sha256": "51d2d45d22abc57f39f0b0de1b553b75801c62d6fdfc1859fb779b26dc5c90d5"
+    }
+  },
+  "inf-14-s3": {
+    "check": {
+      "reference_expression": "9-2",
+      "question_sha256": "e44a494a84dbb721b02bf125068a0421325a74a12d2ce9f9d30821c2124d1c0f"
+    },
+    "transfer": {
+      "reference_expression": "19-4",
+      "question_sha256": "a1d456ff2406313e540d43ebf9e8d619b0956ad47e34b637ba12d74018326a1f"
+    }
+  },
+  "inf-14-s4": {
+    "check": {
+      "reference_expression": "(-2)%5",
+      "question_sha256": "4f2b4c07ee4fa3322dd6fd181dc37a83d7005bf5b0c4f660ad353533e8575624"
+    },
+    "transfer": {
+      "reference_expression": "(-4)%11",
+      "question_sha256": "219bacbbc4f863911df6a142bd55db7a0c9022116a2715ccf0533fb1a4502ed6"
+    }
+  },
+  "inf-14-s5": {
+    "check": {
+      "reference_expression": "'O(N)'",
+      "question_sha256": "a5599b4d55fe35c9435e325c3fb6810b12755443f084940a93f0cb20d2e9fd59"
+    },
+    "transfer": {
+      "reference_expression": "100000**2//100000",
+      "question_sha256": "33d84ab8aa1dd3d3c923572bdea61ef709f28b19d7c19d71e498e1bd3a0c2f11"
+    }
+  },
+  "inf-14-s6": {
+    "check": {
+      "reference_expression": "'l-1'",
+      "question_sha256": "3c503c0d04c03f3416ae0e15a2124bd6542c472acb23199e86d9788505ba7dd8"
+    },
+    "transfer": {
+      "reference_expression": "30-11",
+      "question_sha256": "6c1c3ec8ab3e55de8db8887d73db44d523d98e8a9e67feb83890ad86387db058"
+    }
+  },
+  "inf-14-ex1": {
+    "check": {
+      "reference_expression": "max_files([21,12,10,34,6,34,16],36)",
+      "question_sha256": "14ff999d71f67933419946d870c49638957c2971b93fed6ec7f5a2c2102b0ad0"
+    },
+    "transfer": {
+      "reference_expression": "max_files([18,9,14,7,25,11,30],40)",
+      "question_sha256": "a797e8bfc740f1309cb783685ac163bb946c80b54118bf5689b76e381ff1dc64"
+    }
+  },
+  "inf-14-ex2": {
+    "check": {
+      "reference_expression": "sum([7,5,-3,11,11,9,3][1:5])",
+      "question_sha256": "c687bd83c0aa64b760f7cdde9a420bdf81ed780a2af2e65a4ede9dfb2cf45dc8"
+    },
+    "transfer": {
+      "reference_expression": "sum([6,-2,8,5,-1,10,4][2:6])",
+      "question_sha256": "fe0fd76fa8d0f95b044a0e05a6bc5458ee9cfd362211924340f41da3f8914f72"
+    }
+  },
+  "inf-14-ex3": {
+    "check": {
+      "reference_expression": "pair_count([11,19,6,19,32,36,21,9],7)",
+      "question_sha256": "cac4b3f744c7f0dafe5ad02939164dd7705a38c5eec1d187626040b7739b8f47"
+    },
+    "transfer": {
+      "reference_expression": "pair_count([10,15,22,8,17,25,14,5],5)",
+      "question_sha256": "d11c5dac93f1f5464ab1aa73dad228c0f48060fb6774b4368c9de6d324de72ff"
+    }
+  },
+  "inf-14-ex4": {
+    "check": {
+      "reference_expression": "max_pair_sum([19,13,42,16,31,45,11,45],3)",
+      "question_sha256": "87232f79d659a85df06d8eab97c235223d3d18317c6184ba8683ccbee049be4f"
+    },
+    "transfer": {
+      "reference_expression": "max_pair_sum([21,17,34,28,13,39,34,15],4)",
+      "question_sha256": "08d724a5a2029e67624eee43efd7566e28e55dc9a21b1eaea56e08deb848411d"
+    }
+  },
+  "oge-inf-1-s1": {
+    "check": {
+      "reference_expression": "48//8",
+      "question_sha256": "c6b752480999a76eb48a9fbb963c190e487ff0be5577f4caed4bcfca51bf2e46"
+    },
+    "transfer": {
+      "reference_expression": "96//8",
+      "question_sha256": "b13ec15a8b2a89584d8ebe2c5f972e9a5e675a33f612ea7b49c08d7f2d8dc09e"
+    }
+  },
+  "oge-inf-1-s2": {
+    "check": {
+      "reference_expression": "32//8",
+      "question_sha256": "f5877cb9e3e0ffd45ae56d134602e733f31433b89c6b23fdac7fcd7faccb4202"
+    },
+    "transfer": {
+      "reference_expression": "len('ИНФОРМ'.encode('utf-32-le'))",
+      "question_sha256": "0318574f3f7239924a89d8b465914ebd39c6069a2f3b9aea471fc6e6c4cce27b"
+    }
+  },
+  "oge-inf-1-s3": {
+    "check": {
+      "reference_expression": "9-2",
+      "question_sha256": "009981a5681e4a2889f161d55e262a09948bbf97494bee9bc3121cf9e027822e"
+    },
+    "transfer": {
+      "reference_expression": "11-2",
+      "question_sha256": "28c78d849fd321c8167cce65c37242772428ae07cfc57c3dada6bcd5d8798db1"
+    }
+  },
+  "oge-inf-1-s4": {
+    "check": {
+      "reference_expression": "18//2-2",
+      "question_sha256": "0dca7048f03addebe60e08f3837d0ece156631b4057ec5599af9c1dce2bc4cec"
+    },
+    "transfer": {
+      "reference_expression": "28//4-2",
+      "question_sha256": "4a0b3c5e0269474331e283fad2daf1a98fddc12c9648ecf8f1f34651ad7e1314"
+    }
+  },
+  "oge-inf-1-s5": {
+    "check": {
+      "reference_expression": "2048//1024",
+      "question_sha256": "f7e642243819c1bacf69866bee47891f09c9d16f7f0e2f308311f070f8d77171"
+    },
+    "transfer": {
+      "reference_expression": "4*32*64*8//8//1024",
+      "question_sha256": "0054ae884d665c4e422835c7cea739de0c3ec616593b6202f90accaa01af123d"
+    }
+  },
+  "oge-inf-1-s6": {
+    "check": {
+      "reference_expression": "16//8",
+      "question_sha256": "499476ffed17fc7c470b7c10150513525f8ab3382ae2a88ac5c127a5b3aefff9"
+    },
+    "transfer": {
+      "reference_expression": "24//2",
+      "question_sha256": "08033f375f4b8bec6157cf76e30b2d37364ee45b3546dbf04fbaba8e8c95cf2f"
+    }
+  },
+  "oge-inf-1-ex1": {
+    "check": {
+      "reference_expression": "len('ЛЁД И СНЕГ')*2",
+      "question_sha256": "84b3010e30c5b4e008b312a7b7cfd89e6f6e9bd8b7e3be201ce07a1caba402b0"
+    },
+    "transfer": {
+      "reference_expression": "2*2",
+      "question_sha256": "bfa4a1d1226930a9b4d6ddbf98dcc7587c03b6620a0250ecd69bae552439ed26"
+    }
+  },
+  "oge-inf-1-ex2": {
+    "check": {
+      "reference_expression": "32*32*32*16//8//1024",
+      "question_sha256": "149cdab7bda7ae28375a6ed2a5cc79141efc5ed46272bc0c44886a12de1c4880"
+    },
+    "transfer": {
+      "reference_expression": "16*1024//(32*64*2)",
+      "question_sha256": "d3a29ed86d6e7fb144029ab74636173f4afcc5f97e363b2e248f144e9a9fa5c7"
+    }
+  },
+  "oge-inf-2-s1": {
+    "check": {
+      "reference_expression": "min(x for x in range(-20,50) if not x<7)",
+      "question_sha256": "d3411bd4eedba6836b110f897b1092c6ab8665bbd085dd93677891281830d5b0"
+    },
+    "transfer": {
+      "reference_expression": "max(x for x in range(-20,50) if not x>14)",
+      "question_sha256": "5c7ebab64e13bca217d0ddf1a4705f6493b1cae9872b5fefa018fe38cb125dd8"
+    }
+  },
+  "oge-inf-2-s2": {
+    "check": {
+      "reference_expression": "'И'",
+      "question_sha256": "bba650e2d55eb3278daf9b3c54a10c57a006f321f6a384c758140e80d73ce84d"
+    },
+    "transfer": {
+      "reference_expression": "'ИЛИ'",
+      "question_sha256": "e5ceb365288d42b02e3f0ee4c97f84c06dc96b20e2de43f36f8b19af004fb9b4"
+    }
+  },
+  "oge-inf-2-s3": {
+    "check": {
+      "reference_expression": "max(x for x in range(-20,50) if not (x>8 or x<3))",
+      "question_sha256": "a18ec66bbed23129a0efc05589423e4aaf6a6f5c2953caa83419b1dab2b03fc5"
+    },
+    "transfer": {
+      "reference_expression": "min(x for x in range(-20,50) if not(x<5 or x>12))",
+      "question_sha256": "02d0d54a24904fcdda617315769c8937216970eebece29e436793201090a476d"
+    }
+  },
+  "oge-inf-2-s4": {
+    "check": {
+      "reference_expression": "max(x for x in range(-20,50) if 10<=x<18)",
+      "question_sha256": "a6a9e3c332cc1970801ceed28e36cc57bd0ddb423334a7a275a99496b599a1f4"
+    },
+    "transfer": {
+      "reference_expression": "max(x for x in range(-20,50) if 10<=x<18 and x%2==0)",
+      "question_sha256": "b2d4ba159ec67b2de1e89aae867d47aca1ad74dc3b6583423a20cd767d944a7e"
+    }
+  },
+  "oge-inf-2-s5": {
+    "check": {
+      "reference_expression": "len(range(10,16))",
+      "question_sha256": "d19c14b4dd26167693da5aa819689ffc9a9e96b164d6ac79ce25adf81ba9dd25"
+    },
+    "transfer": {
+      "reference_expression": "len(range(13,21))",
+      "question_sha256": "c32e8cbe04aa0aa34696a1b3683bd2130c24849038204b7da12f9e4d24664c31"
+    }
+  },
+  "oge-inf-2-s6": {
+    "check": {
+      "reference_expression": "sum(x%3==0 for x in range(1,11))",
+      "question_sha256": "c9378e685ce1dc9601da4f1a39e975b6973d408e5bfaf477193113115d186c91"
+    },
+    "transfer": {
+      "reference_expression": "sum(x%4==0 for x in range(5,21))",
+      "question_sha256": "b530c1cf984e070070fd7548d132ead9cb9748f2ea20ce83e11b71478f48287b"
+    }
+  },
+  "oge-inf-2-ex1": {
+    "check": {
+      "reference_expression": "min(x for x in range(50) if not(x<=27) and x<35)",
+      "question_sha256": "a32d379cbb1be93eb13471128013188546e52b38b7c43994aea3f12ff1b6d119"
+    },
+    "transfer": {
+      "reference_expression": "min(x for x in range(50) if not(x<=19) and x<30)",
+      "question_sha256": "2e8e3c51ef3b35ac5d43a3023c3eae9ea9d0d6748e87682f220889548afe6764"
+    }
+  },
+  "oge-inf-2-ex2": {
+    "check": {
+      "reference_expression": "max(x for x in range(50) if not(x<17) and not(x>38) and x%4==0)",
+      "question_sha256": "184185fdc645443fe5b23b214b02c4d7ed24cba8e9ac1b40c8f11b3a22438303"
+    },
+    "transfer": {
+      "reference_expression": "max(x for x in range(50) if not(x<14) and not(x>47) and x%5==0)",
+      "question_sha256": "0e7c95ee23346d04340c482c19c3cd5b173739108ba76c3a9dcb7b861b61a3e0"
+    }
+  },
+  "oge-inf-3-s1": {
+    "check": {
+      "reference_expression": "int('1F',16)",
+      "question_sha256": "0e55b58f96e7c20a962ad269d57cfec52a45dd1852f52af9dd38cd3249916446"
+    },
+    "transfer": {
+      "reference_expression": "int('2D',16)",
+      "question_sha256": "e7a59229daf6f80fc4233b6231de3f3c6f0eac6079e0d1cddb64c817be4c3b9b"
+    }
+  },
+  "oge-inf-3-s2": {
+    "check": {
+      "reference_expression": "bin(14).count('1')",
+      "question_sha256": "b18a15b610f262f31de2eec3a105d6c2ddd7733813ca832c706a7f434e5a1628"
+    },
+    "transfer": {
+      "reference_expression": "bin(23).count('1')",
+      "question_sha256": "0fff45bcbb7a022266ac66b983007ebcd3e3c1d73157701c98b327b0b497b2c4"
+    }
+  },
+  "oge-inf-3-s3": {
+    "check": {
+      "reference_expression": "int('1011',2)",
+      "question_sha256": "28f9832985bed31bab0c5841743807f27ced532e503eabda602fb22d2e948008"
+    },
+    "transfer": {
+      "reference_expression": "int('10110',2)",
+      "question_sha256": "a15948d122d5fc801218e0da16501689e4fb5606bb8964aa7f654374cf3e4ecd"
+    }
+  },
+  "oge-inf-3-s4": {
+    "check": {
+      "reference_expression": "sum(s>5 or t>5 for s,t in [(5,4),(6,2),(4,6)])",
+      "question_sha256": "7f56b7a7b699862c67babd1bf4a17728e9c07e0eea8d3ca2c3e28d69abb77401"
+    },
+    "transfer": {
+      "reference_expression": "sum(s>5 or t>6 for s,t in [(5,6),(6,6),(7,5),(8,9)])",
+      "question_sha256": "44bd835dd7c2370a1a1fdf9f9f966e3a58f1c733d3e9081c20f2eec57a9307c5"
+    }
+  },
+  "oge-inf-3-s5": {
+    "check": {
+      "reference_expression": "max(a for a in range(-10,30) if sum(s>a for s in [2,5,8,11])==2)",
+      "question_sha256": "1318b3f3c2a8d33c5ac008be25678903d1df7d21ad8041afceb6f3ddd34dfa37"
+    },
+    "transfer": {
+      "reference_expression": "max(a for a in range(-10,30) if sum(s>a for s in [1,4,9,12,15])==2)",
+      "question_sha256": "47301da8e12a6366b0ee93acd5303c344447099c432d061e915512a6d77a31f0"
+    }
+  },
+  "oge-inf-3-s6": {
+    "check": {
+      "reference_expression": "sum(s>4 and t>4 for s,t in [(1,10),(5,2),(6,6)])",
+      "question_sha256": "0a968efd8af2b1b4194d9d76e0eb06208db7c4347ef21265d3ffe1d10482d636"
+    },
+    "transfer": {
+      "reference_expression": "min(a for a in range(-10,30) if sum(s>a for s in [3,6,10,14])==2)",
+      "question_sha256": "695a7352b6f62c347ad1a0fe77069a77dbb25aa2919f24e7c426177a21fa443c"
+    }
+  },
+  "oge-inf-3-ex1": {
+    "check": {
+      "reference_expression": "max(int('1111001',2),int('64',8),int('78',16))",
+      "question_sha256": "4f20a172fa9bf7e7ea37ffe6d9495ad11c66616b5efee7f7842778183875ad74"
+    },
+    "transfer": {
+      "reference_expression": "max(int('1010101',2),int('126',8),int('54',16))",
+      "question_sha256": "be52e5333485de0ce85ce71c6f77b90f0aa59b71a321c27b63372acbc1f82196"
+    }
+  },
+  "oge-inf-3-ex2": {
+    "check": {
+      "reference_expression": "sum(i*2 for i in range(5,13))",
+      "question_sha256": "de31be9350fef6875ce91610acf93acfcc0ad78bc05ba0b16efffc8cf1b24b3a"
+    },
+    "transfer": {
+      "reference_expression": "5+sum(i*2 for i in range(3,9) if i%2==1)",
+      "question_sha256": "803c87081200967a098bf993d12ddcf1276e2aeda083b1c35d2ab47e6ca6abfd"
+    }
+  },
+  "oge-inf-3-ex3": {
+    "check": {
+      "reference_expression": "sum(s>4 and t>8 for s,t in [(7,12),(6,7),(6,6),(12,-2),(3,12),(1,4),(9,-2),(-2,3),(3,10)])",
+      "question_sha256": "c08ab26651e0ea8d9d5e7cba51924c086d462c89c3c71baa40aee906fba9f61c"
+    },
+    "transfer": {
+      "reference_expression": "sum(s>4 and t>7 for s,t in [(8,6),(4,9),(5,7),(7,8),(2,10),(6,9)])",
+      "question_sha256": "0a9b4adb100f36617450357d6c886314631c7168f7f2d0e9559ae653226d46d7"
+    }
+  },
+  "oge-inf-4-s1": {
+    "check": {
+      "reference_expression": "5",
+      "question_sha256": "b4a4faa79a5524ac1ae86994754cfe64e3556a9e760f681de5f8e873450d1fdf"
+    },
+    "transfer": {
+      "reference_expression": "12//2",
+      "question_sha256": "0bea9cf5cb0465c2f64cb99b835071024189109196da96c6f4ddd1e653d652b3"
+    }
+  },
+  "oge-inf-4-s2": {
+    "check": {
+      "reference_expression": "shortest('AB2 BC3 AC7','A','C')",
+      "question_sha256": "a059572f59c157043b8cc556133e3654d8c2a7eb873f55648e4ce5be081c783c"
+    },
+    "transfer": {
+      "reference_expression": "shortest('AB2 BC2 CD2 AD9 AC6','A','D')",
+      "question_sha256": "82c30fa74e2152ef67815ed680f43ca6d880918aaabe3e87f1dfc8745c100ae8"
+    }
+  },
+  "oge-inf-4-s3": {
+    "check": {
+      "reference_expression": "4+6",
+      "question_sha256": "134e9410fd3dabc33f49385dd8e9fced924dbec2af3962011c788cdbd18c290f"
+    },
+    "transfer": {
+      "reference_expression": "shortest('AB3 AC8 BC2 CD4 CE9 DE2','A','C')+shortest('AB3 AC8 BC2 CD4 CE9 DE2','C','E')",
+      "question_sha256": "f783d65abd2cbdaa2838fea2940c9c0625e7af9347822e05a3a01d33be4a9fad"
+    }
+  },
+  "oge-inf-4-s4": {
+    "check": {
+      "reference_expression": "3+5",
+      "question_sha256": "e1226ff3dac878acd5bae8d775092f435655b4ed5541df3f614bc366e8c89b19"
+    },
+    "transfer": {
+      "reference_expression": "graph_paths('A:BC B:CD C:D','A','D')",
+      "question_sha256": "99b8adfc8cf7ead53cb3c1e44d178b20f0bd929e525343599ad1b0fc88227b4d"
+    }
+  },
+  "oge-inf-4-s5": {
+    "check": {
+      "reference_expression": "3*4",
+      "question_sha256": "ebaa8101d9f263be188bd40f1b69f3f4f27b2912af20ce084e6c962b8c383243"
+    },
+    "transfer": {
+      "reference_expression": "2*3*5",
+      "question_sha256": "8b12a31687fc58895ca5d855494d044d1f8ae026995f40e2947abbb617306847"
+    }
+  },
+  "oge-inf-4-s6": {
+    "check": {
+      "reference_expression": "1+(1+1)",
+      "question_sha256": "594c32024881d851d5d3285d2f84b9cc5e5867a0dd77078dbd4bedbf1849425b"
+    },
+    "transfer": {
+      "reference_expression": "1+(1+1)+(1+(1+1))",
+      "question_sha256": "4a4b1da7bdb4e260846454e9f5f30d354c8dafba330d65b7f2954a68677247d6"
+    }
+  },
+  "oge-inf-4-ex1": {
+    "check": {
+      "reference_expression": "shortest('AB7 AC4 AD15 BC3 BD6 CD3','A','D')",
+      "question_sha256": "bfcfa69f21b691111d83c31a3fea429006265c7f2cda5ff03f2c6ab8e273b1b3"
+    },
+    "transfer": {
+      "reference_expression": "shortest('AB5 AC9 AD14 BC2 BD10 CD3','A','D')",
+      "question_sha256": "ad2a619605255ff1529f73a61d43914609ea8140f51c85de9b8d57522158ad90"
+    }
+  },
+  "oge-inf-4-ex2": {
+    "check": {
+      "reference_expression": "shortest('AB4 AC5 BC3 BD3 CD4 CE10 DE1','A','E')",
+      "question_sha256": "ba75bd3a80eaa76c9a41dbbcfa9bded258ecca159049677a14c1cab3e18bf9d5"
+    },
+    "transfer": {
+      "reference_expression": "shortest('AB2 AC6 BC3 BD7 CD1 CE9 DE3','A','E')",
+      "question_sha256": "e039bd6b48c3097a34f027a02457b89af3c44dac4b3c569764ae6828354ca53f"
+    }
+  },
+  "oge-inf-5-s1": {
+    "check": {
+      "reference_expression": "(2+3)*2",
+      "question_sha256": "2207f11526e0f3704f079ee6a2d4ef3ccc7b09758978f99c374bcf792485afa4"
+    },
+    "transfer": {
+      "reference_expression": "(3+4)*2+4",
+      "question_sha256": "3dd734171f32a6b80434e5f285ad0d722a1652bbb35318e3591d9416b1dc6d3c"
+    }
+  },
+  "oge-inf-5-s2": {
+    "check": {
+      "reference_expression": "Fraction(20-2,4+2)",
+      "question_sha256": "3d5eb5e4dca3ad21bd9999e8ad74f47d9f86374bfb42f793860a035ff3c27a4b"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(43-1,5+1+1)",
+      "question_sha256": "bed74a05df437142df83bf52535a7f90136eb215b1cb518b0d4179d9f939b943"
+    }
+  },
+  "oge-inf-5-s3": {
+    "check": {
+      "reference_expression": "Fraction(14,2)-3",
+      "question_sha256": "cfbcd1eaccb1b7b4722766cb114b1e20f1264ae7c21eb562c8bbf5511eed03dd"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(26-6,4)",
+      "question_sha256": "6320a2c956a9b26dd2f8e30f0c568297cd906864de7a9895d6a182b8796895be"
+    }
+  },
+  "oge-inf-5-s4": {
+    "check": {
+      "reference_expression": "15//3",
+      "question_sha256": "d8784a69680b9ecfbc69f107bd604f9b358f5fd643bce645d4ba506f2dcb817b"
+    },
+    "transfer": {
+      "reference_expression": "24//3",
+      "question_sha256": "67b2d6c16c397a5857a67780a113d9818271dc02f2cbcc92d7a1d229bd409651"
+    }
+  },
+  "oge-inf-5-s5": {
+    "check": {
+      "reference_expression": "min_commands(1,8,1,2)",
+      "question_sha256": "fb5c1784b04debf2e0ffc3dbbf02de052814294873d7720b2a9fd98eee0d784b"
+    },
+    "transfer": {
+      "reference_expression": "min_commands(1,13,1,2)",
+      "question_sha256": "41434e3357842995065cf18dcec88909acae3ad57090a636db815a7271ed3983"
+    }
+  },
+  "oge-inf-5-s6": {
+    "check": {
+      "reference_expression": "(1+2)*3+2",
+      "question_sha256": "4a064fa9849621ec3abc35f51bd56727ca26ca5c2300515a7aee4561f0239d2a"
+    },
+    "transfer": {
+      "reference_expression": "(2*2+3)*2",
+      "question_sha256": "dbf57474d4c8bd4fa90e0bcdd395e3495909eaad7496e69ee6ede70f92f89692"
+    }
+  },
+  "oge-inf-5-ex1": {
+    "check": {
+      "reference_expression": "4*2**4+2",
+      "question_sha256": "094f5265d75f7b34b6a18686f4e6314208d2253ae8f61fde18d354ef23b164f6"
+    },
+    "transfer": {
+      "reference_expression": "((3+3)*2+3)*2*2",
+      "question_sha256": "edb1a8b1afefed6be5d0495915954675d7d86dacda92cc9de13b392821bd4351"
+    }
+  },
+  "oge-inf-5-ex2": {
+    "check": {
+      "reference_expression": "min_commands(2,35,1,3)",
+      "question_sha256": "0d8a2d89640c0b2bc4b251e03334c731c16ac3ee99b3998272e46a1c40afff91"
+    },
+    "transfer": {
+      "reference_expression": "min_commands(3,40,1,3)",
+      "question_sha256": "c7191dd71763d8bf467a95b0362e1e7a86ce9cb779b0f42d6b3e527c0d4467f6"
+    }
+  },
+  "oge-inf-6-s1": {
+    "check": {
+      "reference_expression": "'://'",
+      "question_sha256": "e70c2ac203e3ac349c991c9b188716d0c302ad354b033c5b74bb3e118f7a3e34"
+    },
+    "transfer": {
+      "reference_expression": "'/'",
+      "question_sha256": "65001eb949f0aa4a17a5964c8016a6b355d2a1ea3221ac99b754e52cd23335a2"
+    }
+  },
+  "oge-inf-6-s2": {
+    "check": {
+      "reference_expression": "'https://a.ru/b.html'.count('/')",
+      "question_sha256": "501f6201b0f3d12e40aa7795e0f16cc8bbe16d5169c0e799ef1e44a45aac4425"
+    },
+    "transfer": {
+      "reference_expression": "'http://lib.org/books/math/plan.pdf'.count('/')",
+      "question_sha256": "397c90335063047467858b7e349bd9abc3fe6963dd23a37fea5f6467c36ecc7f"
+    }
+  },
+  "oge-inf-6-s3": {
+    "check": {
+      "reference_expression": "2**8-1",
+      "question_sha256": "b25254c4af33ee2330ac598aeb4b28b7ce83b8f1fbd26f99428607b101899a6f"
+    },
+    "transfer": {
+      "reference_expression": "4*8",
+      "question_sha256": "76fe258350d2b0c656fad269c2c50ae6cd399f4b1cb6bb95344bb1ff99fa3582"
+    }
+  },
+  "oge-inf-6-s4": {
+    "check": {
+      "reference_expression": "int(valid_ipv4('10.260.1.5'))",
+      "question_sha256": "64f6a37aa958ab95e7b84e416fc1d337f7782a4f624919224c1064b478fc505d"
+    },
+    "transfer": {
+      "reference_expression": "int(valid_ipv4('192.168.0.255'))",
+      "question_sha256": "137defd2423d76baa079e17d337cbaa40781b4e36c773d0c27566717263db38a"
+    }
+  },
+  "oge-inf-6-s5": {
+    "check": {
+      "reference_expression": "4-1",
+      "question_sha256": "1e8ad6d663647d84e6b627473e5a9af4862a75fdcd463c05571b574faa1a8b26"
+    },
+    "transfer": {
+      "reference_expression": "4",
+      "question_sha256": "63c9316e084d46ff19ac8fd377c60c6e93b2fedb6ad923f5c36286a3eb005d3f"
+    }
+  },
+  "oge-inf-6-s6": {
+    "check": {
+      "reference_expression": "'@'",
+      "question_sha256": "847dbdbce8ef09b1e4e9dab61aaf45be61e484a12265dd2a8b42464250f3b03e"
+    },
+    "transfer": {
+      "reference_expression": "chr(92)",
+      "question_sha256": "e39fff66327c4854e433ffc08bf640b768a43109f0bdcffe204389fe0e6b6a1e"
+    }
+  },
+  "oge-inf-6-ex1": {
+    "check": {
+      "reference_expression": "'4213'",
+      "question_sha256": "542e3942f8105ee541e13c2cf28667e8149e7068d87d99771d501fa778b7b850"
+    },
+    "transfer": {
+      "reference_expression": "'3241'",
+      "question_sha256": "400eeea2e59af2e54d7c5f70d986c7e57947c4b8b0f3c31286a36021e0c06214"
+    }
+  },
+  "oge-inf-6-ex2": {
+    "check": {
+      "reference_expression": "sum(valid_ipv4(s) for s in ['13.292.11.21','145.334.80.28','225.140.178.13','221.48.0.201'])",
+      "question_sha256": "c302c743df58b435688659ce00f37db57515b2f142d568ea4680d76475f9477b"
+    },
+    "transfer": {
+      "reference_expression": "sum(valid_ipv4(s) for s in ['192.168.0.255','256.10.20.30','172.16.254.1','10.0.260.5','88.199.4.0'])",
+      "question_sha256": "d12efaf52838a86b7820acbaeff2933766c213ce8662bb9c7f2e6332e688b78a"
+    }
+  },
+  "oge-inf-7-s1": {
+    "check": {
+      "reference_expression": "int(120<=min(100,80))",
+      "question_sha256": "5ef5abd312420f15b98be7e1c2005bb2456e1912ddffc51e7ef7c2b87bb4dc77"
+    },
+    "transfer": {
+      "reference_expression": "int(110>=max(140,90))",
+      "question_sha256": "1cab6ac4eff1d71e5a3213279c6f75c39f2e9df6165ddf3546ebf2f941dddf8f"
+    }
+  },
+  "oge-inf-7-s2": {
+    "check": {
+      "reference_expression": "200+150-50",
+      "question_sha256": "d265d4aba0f442d0c9f27ed67ed2b0c3db945f82b4e90167fcde3b0c4454d981"
+    },
+    "transfer": {
+      "reference_expression": "320+240-90",
+      "question_sha256": "6de12578b66862b005f24abcf3aa6ac0f218febf17eb6dd31277e7cadf632cee"
+    }
+  },
+  "oge-inf-7-s3": {
+    "check": {
+      "reference_expression": "250+230-420",
+      "question_sha256": "96659371f7cb946b5ac55ef530d0624a408f73ac223f454a2324b40b27c52d77"
+    },
+    "transfer": {
+      "reference_expression": "310+350-540",
+      "question_sha256": "54341f8889bbd98908537563570da9f7cfd8a21fad7bf05834bcecba6118b983"
+    }
+  },
+  "oge-inf-7-s4": {
+    "check": {
+      "reference_expression": "100+120-40",
+      "question_sha256": "053dcdf4abec043a8db6528ba1448dde52fe6f9d58182bf6b90deabc5d4c2eac"
+    },
+    "transfer": {
+      "reference_expression": "140+110-35",
+      "question_sha256": "bd7986c053936c1242d58d7914b5480d74af7bfb8635a24394f015a436c9da08"
+    }
+  },
+  "oge-inf-7-s5": {
+    "check": {
+      "reference_expression": "10+15+10-4-5",
+      "question_sha256": "cf2711107c71f29519a6451dd4df8840521a114391514826ce684c83ce4042b0"
+    },
+    "transfer": {
+      "reference_expression": "80+130+90-25-40",
+      "question_sha256": "3fb1c71f06705c6ad0332dcc29af3b65faff341cf4ca278f884e0f3e175854ad"
+    }
+  },
+  "oge-inf-7-s6": {
+    "check": {
+      "reference_expression": "120+90-30",
+      "question_sha256": "8f60a56faa60255ea08027db0abcddb564a4ad9b960252d78ed5f560a61d737b"
+    },
+    "transfer": {
+      "reference_expression": "160+140-210",
+      "question_sha256": "edadd7e8a79f89c49b4e81618bfea440c7aaf3328e9836448679c1cc6d9977a0"
+    }
+  },
+  "oge-inf-7-ex1": {
+    "check": {
+      "reference_expression": "483+222-535",
+      "question_sha256": "260906df7bf463cca1591965b673dfb3d426663604518144b899dd5aeb730db3"
+    },
+    "transfer": {
+      "reference_expression": "415+390-640",
+      "question_sha256": "b74e424a17b711bfc62d5db64c5afa398683caf68b49599205226008d188a746"
+    }
+  },
+  "oge-inf-7-ex2": {
+    "check": {
+      "reference_expression": "165+397+150-52-609",
+      "question_sha256": "f8fe42d040996ef31847db97866b107d4071434128559d4a817543b89d378423"
+    },
+    "transfer": {
+      "reference_expression": "210+340+180-48-625",
+      "question_sha256": "bf740a7851b318dd6922470ed3d4ad4faab9faacb780c5ad3a993fee7c29fb5e"
+    }
+  },
+  "oge-inf-8-s1": {
+    "check": {
+      "reference_expression": "decode_unique('10011',{'А':'0','Б':'10','В':'11'})",
+      "question_sha256": "b5ee951d81d68b1e7f2bc9a74f6b0e9b99544956e054b14e5ff7ab5bbbdf2813"
+    },
+    "transfer": {
+      "reference_expression": "decode_unique('110100',{'А':'0','Б':'10','В':'11'})",
+      "question_sha256": "ca8d248a4a4468ada5c32860b8c34b4d9cdd673000bdf391fe5ea76f6d9e1181"
+    }
+  },
+  "oge-inf-8-s2": {
+    "check": {
+      "reference_expression": "len(decode_unique('011110',{'А':'01','Б':'10','В':'11'}))",
+      "question_sha256": "ca0888c2751b307f5e0c20250ebdd16aef28fba7c1aaf265eeb3ef5a87f680db"
+    },
+    "transfer": {
+      "reference_expression": "decode_unique('01011001',{'А':'01','Б':'010','В':'11','Г':'001'})",
+      "question_sha256": "a5cf9adbb2b62a378676297022dc7f57c7c8de12612f0aceab7a1f99547af258"
+    }
+  },
+  "oge-inf-8-s3": {
+    "check": {
+      "reference_expression": "len(decode_unique('001',{'А':'00','Б':'01','В':'1'}))",
+      "question_sha256": "beee55aaae73d92692b0039c8ef72da48977f988d27cd575855d1d1d8ac9cb95"
+    },
+    "transfer": {
+      "reference_expression": "decode_unique('0010',{'А':'00','Б':'01','В':'10','Г':'1'})",
+      "question_sha256": "5423e1016651c85a645b25e2a197d0f2008129712dca908940b0cd5d370a46d2"
+    }
+  },
+  "oge-inf-8-s4": {
+    "check": {
+      "reference_expression": "int(prefix_free(['0','01','10']))",
+      "question_sha256": "78ce1a7e9a63655e299fe1b5fc1596b1d30407fb312b01c099bcf597d1bba12c"
+    },
+    "transfer": {
+      "reference_expression": "int(prefix_free(['00','01','100','101','11']))",
+      "question_sha256": "aee77576cb6cf06ab16f96b1a4f3d73a703c737e9e63e54e0afb3eb20c5a17ce"
+    }
+  },
+  "oge-inf-8-s5": {
+    "check": {
+      "reference_expression": "decode_unique('110010',{'А':'0','Б':'10','В':'110'})",
+      "question_sha256": "e6aeb1c795ab086d3f8ad0ef9c92bb8db877c5cb6cf89150f3b951ab8ed21f95"
+    },
+    "transfer": {
+      "reference_expression": "decode_unique('111100',{'А':'0','Б':'10','В':'110','Г':'111'})",
+      "question_sha256": "16a799c991d76a6ceeb45b1cbfc3d21a3d9d4896f527feb8be0d9c19728676a6"
+    }
+  },
+  "oge-inf-8-s6": {
+    "check": {
+      "reference_expression": "len('01'+'100'+'01')",
+      "question_sha256": "da9603e790cc956f9d629c0d6e7aa63ff0c79f2043dedbd3ab4a533a72f68209"
+    },
+    "transfer": {
+      "reference_expression": "len('10'+'0'+'10'+'111')",
+      "question_sha256": "766d30385befdebc7cb38e2649e88808f05bd4c5db0767fb9dc5ae3071de6d0b"
+    }
+  },
+  "oge-inf-8-ex1": {
+    "check": {
+      "reference_expression": "decode_unique('11001110111',{'А':'01','Б':'10','В':'001','Г':'110','Д':'111'})",
+      "question_sha256": "967c1ca9b7c94f1818d2f97b4c1bd00b2b32c7c4e8716dc201f785772c32687d"
+    },
+    "transfer": {
+      "reference_expression": "decode_unique('0010111110',{'А':'01','Б':'10','В':'001','Г':'110','Д':'111'})",
+      "question_sha256": "bd6659a805cddaef05f6a8fecf45c9d3eeeb5da5075396938d216f990caa8c99"
+    }
+  },
+  "oge-inf-8-ex2": {
+    "check": {
+      "reference_expression": "decode_unique('10010101101101',{'С':'01','Т':'010','У':'101','Ф':'11','Х':'100'})",
+      "question_sha256": "d71d29aae6eef26e6d6bda9998af337eaba914f45d4d0dabd3020c06b7ada726"
+    },
+    "transfer": {
+      "reference_expression": "decode_unique('0101100101',{'А':'01','Б':'010','В':'101','Г':'11','Д':'100'})",
+      "question_sha256": "8c576a5c8cae397825a6be6d42ad7a2b05ed40869cfa6c91108742224ebaab8d"
+    }
+  },
+  "oge-inf-9-s1": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "44e77abffba152b6c39e51737bc216db298fecdd4079c89914021eefadcd44e5"
+    },
+    "transfer": {
+      "reference_expression": "sum(fnmatchcase(s,'doc?.txt') for s in ['doc1.txt','doc12.txt','doc.txt','docA.txt','note.txt'])",
+      "question_sha256": "4a33dff102bcaae948bb369eaafc1c7675401aeb175115e4eacddb298e602b8f"
+    }
+  },
+  "oge-inf-9-s2": {
+    "check": {
+      "reference_expression": "int(fnmatchcase('cat.txt','?a*.t?t'))",
+      "question_sha256": "6a124b8093c11d7f3450e4b0499be26bb89396530ec529e50014ab8b3b6d2a65"
+    },
+    "transfer": {
+      "reference_expression": "int(fnmatchcase('plan.docx','p?a*.d?x'))",
+      "question_sha256": "02e48510eb0331d5190de70bcc6e47af58c03b33a0e02177694de9be3e13bf42"
+    }
+  },
+  "oge-inf-9-s3": {
+    "check": {
+      "reference_expression": "3-1+1",
+      "question_sha256": "45c093e0bdc9e7c72d5bb86ad3a94e1695a1744bffa5d634c7a7a1dae3c20c28"
+    },
+    "transfer": {
+      "reference_expression": "4-2+2",
+      "question_sha256": "55874ca6c38b0f2da6520561b5c52c16313de12dc52964e3fbefac3523e8efc3"
+    }
+  },
+  "oge-inf-9-s4": {
+    "check": {
+      "reference_expression": "['A','B','C'][-3]",
+      "question_sha256": "058ff796e47817283d087110d118fe5bc228dc83d41ca98c307c41ae3cd82947"
+    },
+    "transfer": {
+      "reference_expression": "['W','X','Y','Z'][-4]",
+      "question_sha256": "a7bb7110cbe703a92bb0620e6d15a3962648fc8e70239214be502d1208204657"
+    }
+  },
+  "oge-inf-9-s5": {
+    "check": {
+      "reference_expression": "'*'",
+      "question_sha256": "c7d5371d6ea7461d55dab3153366c37cd7ba2ea8614caf3ffa97ec91bc921f66"
+    },
+    "transfer": {
+      "reference_expression": "sum(fnmatchcase(s,'a*.txt') for s in ['a.txt','ab.txt','abc.txt','abcd.txt','b.txt'])",
+      "question_sha256": "c277e455e4427774d17a9ffd500738a657ce335d70b3e07e7eeeddde9d072623"
+    }
+  },
+  "oge-inf-9-s6": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "81641a9f3b53da10b0bc5536fb6b4dd6e2490036f5d0f4351d82dedbef992d77"
+    },
+    "transfer": {
+      "reference_expression": "3+1",
+      "question_sha256": "71aec1b8aae4b16270a9fad030dc24e5f924e341675fac20b42047dba5ed0c49"
+    }
+  },
+  "oge-inf-9-ex1": {
+    "check": {
+      "reference_expression": "4",
+      "question_sha256": "661be7965e8498e28cb8373171fea9c9ee9eb8ead53081a89263ddb4418c108e"
+    },
+    "transfer": {
+      "reference_expression": "9",
+      "question_sha256": "c08b201ce87b13a9c862c6b498ca4e0a71ed1a5f3cf22970fdcc8f66ddea8513"
+    }
+  },
+  "oge-inf-9-ex2": {
+    "check": {
+      "reference_expression": "sum(fnmatchcase(s,'???.txt') for s in ['m4k.txt','q0w.txt','a12b.txt','c2d.txt','a1b.txt','ab.txt','xy.txt','c3de.txt','z7p.txt','x9y.txt'])",
+      "question_sha256": "8cc6d55df2d6299b87b68982d1216355fa66aafcf94c4da6780e79fe758ab2e2"
+    },
+    "transfer": {
+      "reference_expression": "sum(fnmatchcase(s,'????.csv') for s in ['k7.csv','p1q2.csv','m3n.csv','a8b.csv','r5t6.csv','x1.csv','d4f.csv','z9y0.csv','w2v.csv'])",
+      "question_sha256": "3f9654cf57d3203688bc781d51a35e9dd40ff0021d5960f2e63e08745348fa39"
+    }
+  },
+  "oge-inf-10-s1": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "1cb59624e3cab775235d5b357724642d10a7246c2d68c608a0398fecd469ecf7"
+    },
+    "transfer": {
+      "reference_expression": "2+(7-2)",
+      "question_sha256": "280b05f9fd9c89550b63e7aa10d4ccbb9c7a251ad974f4364092bd761feac6ba"
+    }
+  },
+  "oge-inf-10-s2": {
+    "check": {
+      "reference_expression": "'СЧЁТЕСЛИ'",
+      "question_sha256": "1dd70fa045758ced98b1342e16ef940e8666f99bbe6bb05c271292bdcc60f889"
+    },
+    "transfer": {
+      "reference_expression": "'СУММЕСЛИ'",
+      "question_sha256": "7ce7473a05c7a67e6a3bc2f9431f6f1e901d71e1e51e8faffa20b18b9c299a55"
+    }
+  },
+  "oge-inf-10-s3": {
+    "check": {
+      "reference_expression": "101-2+1",
+      "question_sha256": "767201e90ab52c391aa96c3b319e369eda782ec77b374f5159806d075a0569ac"
+    },
+    "transfer": {
+      "reference_expression": "251-2+1",
+      "question_sha256": "309a24d7ffb85fc5b4d4ab405fb77c95aa664e1441097e8a90466c0dbcb3475f"
+    }
+  },
+  "oge-inf-10-s4": {
+    "check": {
+      "reference_expression": "Fraction(50*100,20+30+50)",
+      "question_sha256": "e844f44bc956417fa836db064a935d32ff1928b420d17fd920a7e17e159fe1be"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(28*100,12+28+10)",
+      "question_sha256": "bfa32fa5dc6514781aa11f8a19b57d6c498b092940a739bbb9de2e35ad6b393f"
+    }
+  },
+  "oge-inf-10-s5": {
+    "check": {
+      "reference_expression": "sum(x for x in [2,5,8,3] if x>=5)",
+      "question_sha256": "3043241254505bcd9426d0846953b2bf72d696634955a8692c7025db895096fe"
+    },
+    "transfer": {
+      "reference_expression": "sum(x for x in [4,7,10,6,3] if x>=6)",
+      "question_sha256": "6ca6747c4a6d859f4c239f160a718085d9b5a38a0fb48020f527ce1b4001b20e"
+    }
+  },
+  "oge-inf-10-s6": {
+    "check": {
+      "reference_expression": "3",
+      "question_sha256": "61ab18ff1938ffa2e861a8d66df8c21a2c05f81db2938ea888485675eee17aaf"
+    },
+    "transfer": {
+      "reference_expression": "2",
+      "question_sha256": "0f7a9e3024eb21b2f13b70b46bd0859bd4804724abb5dffef118d037c20c3d00"
+    }
+  },
+  "oge-inf-10-ex1": {
+    "check": {
+      "reference_expression": "translate_formula('=B$2+$A4','C4','F8')",
+      "question_sha256": "a0630f15177c9198549acae0a6d13aff1aeb62dc051b9540b74a1016b214f15f"
+    },
+    "transfer": {
+      "reference_expression": "translate_formula('=$C5+E$1','D3','B6')",
+      "question_sha256": "a85c27c1b9a6015dbd9ac0680c87edb8514cb96fbbee8d560e62eca45b7c38b2"
+    }
+  },
+  "oge-inf-10-ex2": {
+    "check": {
+      "reference_expression": "(3*2+4)+(3*2+2)",
+      "question_sha256": "8c5feb4a80340a76db047bcf69168c80d0bf8f35c7b4ef5f1561018f88ed8368"
+    },
+    "transfer": {
+      "reference_expression": "(5+2*2)+(4+2*2)",
+      "question_sha256": "243840863a80a35733db6d36847fd6fdc98627106cf949f4174333383a009a8f"
+    }
+  },
+  "oge-inf-11-s1": {
+    "check": {
+      "reference_expression": "'while'",
+      "question_sha256": "e73889ee0486fbe000eceb283166d181b2a4b9014af74c8a5dec5816423d55dd"
+    },
+    "transfer": {
+      "reference_expression": "'for'",
+      "question_sha256": "edc41ac73d87817d373f2096adba9bb1b72ed9e30dc8df65e5da1251d1559bb8"
+    }
+  },
+  "oge-inf-11-s2": {
+    "check": {
+      "reference_expression": "24%10",
+      "question_sha256": "fc09e553bb30af9c7d932080758de3fd10da6db09d089ce01923c35f0d34f629"
+    },
+    "transfer": {
+      "reference_expression": "57%8",
+      "question_sha256": "5c06dd4dd0502d2870d1f01be60065f8e066a410359370cf2f04c376212a2c6e"
+    }
+  },
+  "oge-inf-11-s3": {
+    "check": {
+      "reference_expression": "int(15%3==0 and 15%10==4)",
+      "question_sha256": "b235ab05920cb002445f1cd48f780d35bf8082a4a4f507caee01ded6ba267f1b"
+    },
+    "transfer": {
+      "reference_expression": "int(36%5==0 or 36%10==6)",
+      "question_sha256": "1e54d18afacbd81701d5f7dfc7cc88ce012e4d440e4a8aba6332dfd3c5171a92"
+    }
+  },
+  "oge-inf-11-s4": {
+    "check": {
+      "reference_expression": "min([1000,15,7,20])",
+      "question_sha256": "d071e18539d4c571e1bd34ddc72123cfdfa4e587fe0a55d71801daddc2a44db2"
+    },
+    "transfer": {
+      "reference_expression": "max([-1000]+[x for x in [13,8,21,14,5] if x%2==0])",
+      "question_sha256": "dbe922db690e7c38dbfafe69e76d226c518a451ce6c127770a095f217b91860b"
+    }
+  },
+  "oge-inf-11-s5": {
+    "check": {
+      "reference_expression": "Fraction(30,4)",
+      "question_sha256": "9f1fb8c71a3f870d0d84973774546864bee8d73b995681c8db27fb950fd11ff9"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(27,6)",
+      "question_sha256": "92c2b87fb5e8ddaeb5044ef06389611db1e419f8ce1af99761807fc0cb904fa3"
+    }
+  },
+  "oge-inf-11-s6": {
+    "check": {
+      "reference_expression": "int(18%6==0)",
+      "question_sha256": "f0b9402ea0d97d1c5c39fe2a59ecafc4583758c74f0f623aa73526304574e0c0"
+    },
+    "transfer": {
+      "reference_expression": "int(25%4==0)",
+      "question_sha256": "dc3a69fdbc7a5ea71ab2c0f03b3b8a1a18a80eff13e0e7e4515c207e58c50275"
+    }
+  },
+  "oge-inf-11-ex1": {
+    "check": {
+      "reference_expression": "min(x for x in [19,21,60,30,67,46,67] if x%4==0)",
+      "question_sha256": "997ec9c7c6363732d19b140b1d275699bc7319e49283a76e539ac788b94d2d60"
+    },
+    "transfer": {
+      "reference_expression": "min(x for x in [27,42,35,18,56,49,21] if x%7==0)",
+      "question_sha256": "f189a273b84e9ed7f18cbbff1acea7f6de4a18f6c6aadf76a66858917d71797f"
+    }
+  },
+  "oge-inf-11-ex2": {
+    "check": {
+      "reference_expression": "sum(x for x in [19,77,92,44,16,17,72,10] if x%10==2)",
+      "question_sha256": "70f2926e5bef668df9a9811c741887a0ed8bd156ede3ae0ac3d1ff683add1e5e"
+    },
+    "transfer": {
+      "reference_expression": "sum(x for x in [14,28,34,51,64,72,19] if x%10==4)",
+      "question_sha256": "627b74aa96ce8831ea26edf09063487308017de33eb4ea768ce6464639fcd54c"
+    }
+  },
+  "oge-inf-11-ex3": {
+    "check": {
+      "reference_expression": "sum(x%2==0 or x%7==0 for x in [38,37,46,20,32,27,47,33])",
+      "question_sha256": "d172659c43d5d9a59406fb75e8b26ef1a4f83961ad54c7015e85f5d5d235e4c4"
+    },
+    "transfer": {
+      "reference_expression": "sum(x%5==0 or x%2==0 for x in [15,17,20,21,12,35,9,23,14])",
+      "question_sha256": "5c1ce33a7189fb53d6176d4026e85660228868773e350365d0b78de41b32fd71"
+    }
+  },
+  "oge-inf-12-s1": {
+    "check": {
+      "reference_expression": "0",
+      "question_sha256": "8ff8f95c6e71f692fe216fcc7829365f165b5ed19856d28a5c92d9555ecf6b26"
+    },
+    "transfer": {
+      "reference_expression": "2",
+      "question_sha256": "1fab36575d02401bf771665d7e2db7c7a928bcb2e5207f1f4d42a7da146990c7"
+    }
+  },
+  "oge-inf-12-s2": {
+    "check": {
+      "reference_expression": "1",
+      "question_sha256": "7ed91548428254d01d703437cf41f0f14ca493e26f3ea74b4475ea235ff952fa"
+    },
+    "transfer": {
+      "reference_expression": "5",
+      "question_sha256": "3b443a6bed02a7fe00087d646652b930c819dbcb433b3479f507b20edb7f73ae"
+    }
+  },
+  "oge-inf-12-s3": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "ebaf7f2ac66ed673933d4bee331f901f951ca68bfa9d17236396fc13f81604f2"
+    },
+    "transfer": {
+      "reference_expression": "3",
+      "question_sha256": "175a875cb2050f6a42a5624b3cbb18a97937999737f40ee56a4bf85d4ed9d612"
+    }
+  },
+  "oge-inf-12-s4": {
+    "check": {
+      "reference_expression": "2",
+      "question_sha256": "cc4c12df68a4155308db6e154b193101b1a103c3b350be5f95d47ed012533f63"
+    },
+    "transfer": {
+      "reference_expression": "2+2",
+      "question_sha256": "f27ddb0614236a565f69461a9189a0e10d771f0ed16e66fc08f75b44e1a8a6ff"
+    }
+  },
+  "oge-inf-12-s5": {
+    "check": {
+      "reference_expression": "max([4,11,7,19])-min([4,11,7,19])",
+      "question_sha256": "799f46da3da45fa86c5411794eaf0755e8f913c11f15a4a2154589d4d21b0180"
+    },
+    "transfer": {
+      "reference_expression": "max([12,5,29,8,17])-min([12,5,29,8,17])",
+      "question_sha256": "a6f4a07e5eedd7758ce9153f757e90d6e3bdd832cddf2b95758312cbd783f717"
+    }
+  },
+  "oge-inf-12-s6": {
+    "check": {
+      "reference_expression": "Fraction(sum([5,10,15]),len([5,10,15]))",
+      "question_sha256": "af6a5431fe0b5e0291eae026a37bbea8fee61c10d456e962a3a04d1638dffa89"
+    },
+    "transfer": {
+      "reference_expression": "Fraction(sum([8,12,20,16]),len([8,12,20,16]))",
+      "question_sha256": "a2b2a57991c971de33f7a48f47fa647027b30a62c562656238843148824390e7"
+    }
+  },
+  "oge-inf-12-ex1": {
+    "check": {
+      "reference_expression": "1+6+3",
+      "question_sha256": "8246bf8cc38b9712cc6af04c294ff54b9be17b2d605bad514752538b578a4813"
+    },
+    "transfer": {
+      "reference_expression": "len(robot_trace([('R',5),('D',4),('L',2)]))",
+      "question_sha256": "51fc957e5661503065aebfb9891097c95c4be77608402628493ffe7809128f3c"
+    }
+  },
+  "oge-inf-12-ex2": {
+    "check": {
+      "reference_expression": "min([66,70,89,25,46])",
+      "question_sha256": "6328b1e434e4901c67b68f2d44d611b977d59870dabf1bce3e39708abb053445"
+    },
+    "transfer": {
+      "reference_expression": "max([54,19,83,42,76,31])",
+      "question_sha256": "d94ac40f15807680b814f5046a2f5cafcc1a311f23d7902791142644691e1920"
+    }
+  },
+  "oge-inf-12-ex3": {
+    "check": {
+      "reference_expression": "sum(x>22 for x in [51,39,35,16,25,12])",
+      "question_sha256": "39b2c1a370c3c54d155f27d7b366a90e951645d204ce9cb2998923fc84057076"
+    },
+    "transfer": {
+      "reference_expression": "sum(x>30 for x in [18,30,25,38,30,41,29])",
+      "question_sha256": "ba7bc18ab5eac0ffb2642570b132ed1016ca7f7a50de9eca0a492f0d4e0a88fa"
+    }
+  },
+  "oge-inf-12-ex4": {
+    "check": {
+      "reference_expression": "sum(x>40 for x in [57,13,45,33,34,33])",
+      "question_sha256": "a0e21d28575abad1b3545567d7b47587ba9cc20816e5483e6b7ff1cba0c0f93e"
+    },
+    "transfer": {
+      "reference_expression": "sum(x<=20 for x in [12,20,15,20,8,25,19])",
+      "question_sha256": "fea191a8b25467d6bd8ee4a0a94bab7afbc91e6cf848136920b346a575bdef9d"
+    }
+  }
+}

@@ -1608,7 +1608,7 @@ def test_tts_normalization_and_52_lecture_sync():
 
             lc = seg.get("line_cues") or []
             foc = str(seg.get("formula_or_code") or "").strip()
-            lines = [ln for ln in foc.splitlines() if ln.strip()][:10]
+            lines = [ln for ln in foc.splitlines() if ln.strip()]
             if lines:
                 assert len(lc) == len(lines), f"{lid}/{seg['id']} line_cues len mismatch"
                 assert all(lc[i] >= lc[i - 1] for i in range(1, len(lc))), f"{lid}/{seg['id']} non-monotonic line_cues"

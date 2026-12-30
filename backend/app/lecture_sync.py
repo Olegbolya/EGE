@@ -801,7 +801,7 @@ def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
     seg["subtitle_cues"] = _build_subtitle_cues(speech, cum, total, mascot=mascot)
 
     raw_board = str(seg.get("formula_or_code") or seg.get("formula") or seg.get("code") or "").strip()
-    lines = [ln.rstrip() for ln in raw_board.splitlines() if ln.strip()][:10]
+    lines = [ln.rstrip() for ln in raw_board.splitlines() if ln.strip()]
     if not lines:
         return
 
@@ -875,6 +875,7 @@ def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
             _char_to_pct(h, cum, total) if h is not None else None for h in hits[1:]
         ]
         prev = max(intro_end_pct, 0.0)
+        gap = min(1.5, (97.0 - prev) / max(1, n_lines - 1))
         for li in range(1, n_lines):
             val = hit_pcts[li]
             if val is None:
@@ -882,7 +883,8 @@ def _compute_segment_sync(seg: dict[str, Any], mascot: str) -> None:
                 next_p = float(hit_pcts[next_i]) if next_i >= 0 else 94.0
                 steps = (next_i - li + 1) if next_i >= 0 else (n_lines - li + 1)
                 val = prev + max(2.0, (max(prev + 2.0, next_p) - prev) / steps)
-            val = round(max(prev + 1.5, min(97.0, float(val))), 1)
+            ceiling = 97.0 - gap * (n_lines - 1 - li)
+            val = round(min(ceiling, max(prev + gap, float(val))), 2)
             prev = val
             raw_cues.append(val)
             line_anchors.append({

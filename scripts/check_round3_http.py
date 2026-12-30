@@ -99,6 +99,44 @@ def main():
             with SessionLocal() as db:
                 # The actual saved actor survives server shutdown/restart.
                 assert db.get(m.User,uid).email=='http-student@example.invalid'
+            # Optional finite local load rehearsal. No real families or providers.
+            if os.environ.get('BETA_QA_LOAD') == 'true':
+                from concurrent.futures import ThreadPoolExecutor
+                import httpx
+                users=[]
+                with SessionLocal() as db:
+                    shared_hash=hash_password('Synthetic-Load-Password-123')
+                    for i in range(10):
+                        email=f'load-{i}@example.invalid';users.append(email)
+                        db.add(m.User(name=f'Synthetic Load {i}',email=email,role='student',
+                            password_hash=shared_hash,referral_code=f'LOAD-{i}',invite_code=f'LOAD-{i}',
+                            beta_cohort='test',beta_access_until=m.utcnow()+timedelta(days=2),
+                            consent_pdn=True,offer_accepted=True,age_category='adult_18_plus',
+                            docs_accepted_version=settings.LEGAL_DOCS_VERSION,subjects=['math','inf']))
+                    db.commit()
+                tokens=[request('/api/auth/login','POST',{'email':email,'password':'Synthetic-Load-Password-123'})['token'] for email in users]
+                def load_actor(actor):
+                    observations=[]
+                    with httpx.Client(base_url=base,headers={'Authorization':'Bearer '+tokens[actor]},trust_env=False,timeout=20) as client:
+                        for n in range(30):
+                            path=('/api/topics','/api/exams/history','/api/exams/active')[n%3]
+                            start_at=time.perf_counter();response=client.get(path)
+                            observations.append({'actor':actor,'path':path,'status':response.status_code,'milliseconds':round((time.perf_counter()-start_at)*1000,3)})
+                    return observations
+                start_at=time.perf_counter()
+                with ThreadPoolExecutor(max_workers=10) as pool:
+                    observations=[row for batch in pool.map(load_actor,range(10)) for row in batch]
+                elapsed=time.perf_counter()-start_at
+                timings=sorted(r['milliseconds'] for r in observations)
+                failures=[r for r in observations if r['status']!=200]
+                load_report={'scope':'Local loopback SQLite, 10 synthetic users, authenticated reads only; not production capacity or real voice/LLM concurrency',
+                    'users':10,'requests':len(observations),'failures':len(failures),'duration_seconds':round(elapsed,3),
+                    'requests_per_second':round(len(observations)/elapsed,2),'p50_ms':timings[len(timings)//2],
+                    'p95_ms':timings[int(len(timings)*.95)-1],'max_ms':max(timings),'observations':observations,
+                    'production_load_approved':False,'audio_load':False,'llm_load':False}
+                (EVIDENCE/'local-load-10-users.json').write_text(json.dumps(load_report,indent=2))
+                assert not failures,failures
+                print('PASS 300 authenticated reads, 10 synthetic concurrent users; local only',flush=True)
             report={'scope':'real loopback HTTP to uvicorn, temporary SQLite, actual process restart',
                     'modes':reports,'history_count':len(history),'guest_denied':True,
                     'browser_navigation':False,'tls':False,'real_devices':False,'live_release':False}
