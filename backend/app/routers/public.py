@@ -271,10 +271,14 @@ def track_event(
     if settings.BETA_MODE:
         if not user:
             raise HTTPException(401, "Требуется аккаунт.")
-        if payload.event not in {"lecture_open", "lecture_complete", "task_attempt", "diagnostic_open", "exam_open", "feedback_open", "session_start"}:
+        # Completion/attempt/start counts come from server transactions, not client claims.
+        if user.role != 'student' or payload.event not in {'lecture_unclear', 'feedback_open', 'session_start'}:
             return {"ok": True}
         check_rate_limit(f"beta_events:{user.id}", 60, 60)
-        db.add(AnalyticsEvent(user_id=user.id, event=payload.event, meta={"cohort": user.beta_cohort}))
+        raw = payload.meta or {}
+        topic = db.get(Topic, raw.get('topic_id')) if isinstance(raw.get('topic_id'), str) else None
+        from app.beta_analytics import record_event
+        record_event(db, user, payload.event, topic=topic)
         db.commit()
         return {"ok": True}
     ev = AnalyticsEvent(

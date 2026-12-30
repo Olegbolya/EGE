@@ -24,23 +24,26 @@ def test_practice_cardinality_keys_and_rights():
 def test_seed_idempotence_and_scope(monkeypatch):
     monkeypatch.setattr("app.skill_bank.get_publication_mode", lambda: "development")
     engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        topics = TOPICS_SEED[:1]
-        db.add(Topic(**topics[0]))
-        db.flush()
-        seed_skills(db, topics)
-        row = db.scalar(select(Task))
-        assert row.content_version_id
-        assert is_task_publishable(db, row, channel="free_practice", mode="development")[0]
-        for channel in ("assessment", "exam", "external_ai"):
-            assert not is_task_publishable(db, row, channel=channel, mode="development")[0]
-        assert not is_task_publishable(db, row, channel="free_practice", mode="commercial")[0]
-        row.publish_status = "withdrawn"
-        db.flush()
-        seed_skills(db, topics)
-        assert len(list(db.scalars(select(Task)))) == 12
-        assert row.publish_status == "withdrawn"
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            topics = TOPICS_SEED[:1]
+            db.add(Topic(**topics[0]))
+            db.flush()
+            seed_skills(db, topics)
+            row = db.scalar(select(Task))
+            assert row.content_version_id
+            assert is_task_publishable(db, row, channel="free_practice", mode="development")[0]
+            for channel in ("assessment", "exam", "external_ai"):
+                assert not is_task_publishable(db, row, channel=channel, mode="development")[0]
+            assert not is_task_publishable(db, row, channel="free_practice", mode="commercial")[0]
+            row.publish_status = "withdrawn"
+            db.flush()
+            seed_skills(db, topics)
+            assert len(list(db.scalars(select(Task)))) == 12
+            assert row.publish_status == "withdrawn"
+    finally:
+        engine.dispose()
 
 
 def test_oge_stress():

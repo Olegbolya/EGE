@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     BETA_TTS_MAX_KOPEKS: int = 0  # conservative upper bound for ONE provider call
     BETA_DAILY_LIMIT_KOPEKS: int = 0
     BETA_USER_DAILY_LIMIT_KOPEKS: int = 0
+    # Technical retention defaults, NOT an approved legal policy.
+    BETA_MONITOR_TOKEN: str = ""
+    BETA_BACKUP_RETENTION_DAYS: int = 14
+    BETA_LOG_RETENTION_DAYS: int = 7
+    BETA_ERASURE_LEDGER_DIR: str = ""
+    BETA_ERASURE_LEDGER_KEY: str = ""  # Fernet key; a separate protected volume and secret.
+    BETA_ERASURE_POLICY_REF: str = ""  # Filled by the operator after approving the retention policy.
+    BETA_BACKUP_STATUS_FILE: str = ""
+    BETA_BACKUP_MAX_AGE_HOURS: int = 26
+    BETA_MIN_FREE_DISK_MB: int = 512
     ENABLE_DEMO_LOGIN: bool = True
     PUBLICATION_MODE: Literal["development", "commercial"] = "development"  # development | commercial
 

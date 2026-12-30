@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import desc, func, select, text
+from sqlalchemy import desc, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
@@ -234,6 +234,8 @@ def get_dashboard(user: User = Depends(get_current_user), db: Session = Depends(
             "streak_days": summary["streak_days"],
             "bonus_points": summary["bonus_points"],
             "predicted_scores": summary["predicted_scores"],
+            "training_accuracy": summary["training_accuracy"],
+            "score_kind": summary["score_kind"],
             "predicted_untested": summary.get("predicted_untested", {"math": False, "inf": False}),
         },
         "today_plan": today_plan[:6],
@@ -445,6 +447,10 @@ def get_topic_detail(
         if quick:
             safe_lec["quick"] = quick
 
+    if settings.BETA_MODE and user and user.role == 'student':
+        from app.beta_analytics import record_event
+        record_event(db, user, 'lecture_open', topic=topic)
+        db.commit()
     return {
         "topic": {
             "id": topic.id,
@@ -738,6 +744,15 @@ def get_topic_test(
     if not topic:
         raise HTTPException(status_code=404, detail="Тема не найдена.")
     _require_topic_tariff_access(db, user, topic)
+    # Spaced review intentionally revisits approved material. It is not a new,
+    # independent attestation and never grants another first-pass reward.
+    due_review = db.scalar(select(SpacedReview).where(
+        SpacedReview.user_id == user.id, SpacedReview.topic_id == topic_id,
+        SpacedReview.next_review_at <= utcnow())) if user and not practice_only else None
+    prior_pass = db.scalar(select(TestSubmission.id).where(
+        TestSubmission.user_id == user.id, TestSubmission.topic_id == topic_id,
+        TestSubmission.graded.is_(True), TestSubmission.passed.is_(True))) if due_review else None
+    is_review = bool(due_review is not None and prior_pass is not None)
     # R13: Exclude the 3 inline lecture practice tasks (+ student's already solved tasks) from the control test
     practice_ids = set(
         db.scalars(
@@ -746,7 +761,7 @@ def get_topic_test(
             .limit(3)
         )
     )
-    if user:
+    if user and not is_review:
         solved_ids = set(
             db.scalars(
                 select(Attempt.task_id).where(
@@ -773,12 +788,13 @@ def get_topic_test(
             diff_counts[t.difficulty] += 1
     is_complete = len(tasks) == 9 and diff_counts == {1: 4, 2: 3, 3: 2}
     is_graded = bool(is_complete and not practice_only)
-    scope = "practice_test" if practice_only else "control_test"
+    scope = "spaced_review" if is_review else "practice_test" if practice_only else "control_test"
     assessment_id: int | None = None
     if user:
         issued_snapshots = [
             {
                 "task_id": t.id,
+                "review_due_at": due_review.next_review_at.isoformat() if is_review else None,
                 "content_version_id": t.content_version_id,
                 "difficulty": t.difficulty,
                 "statement_md": t.statement_md,
@@ -813,10 +829,15 @@ def get_topic_test(
         if practice_only
         else (None if is_complete else "Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.")
     )
+    if is_review and is_complete:
+        notice = "Интервальное повторение: знакомые задания допустимы. Это не новый независимый зачёт; повторная награда не начисляется."
     return {
         "topic_id": topic_id,
         "title": topic.title,
         "assessment_id": assessment_id,
+        "is_spaced_review": is_review,
+        "new_attestation": is_graded and not is_review,
+        "score_kind": "training_percent",
         "scope": scope,
         "practice_only": practice_only,
         "is_graded": is_graded,
@@ -853,6 +874,32 @@ def submit_topic_test(
             ):
                 return {**session.result_payload, "items": [], "bonus_awarded": 0, "idempotent_replay": True}
             return {**session.result_payload, "bonus_awarded": 0, "idempotent_replay": True}
+
+    if session is not None:
+        # Serialize rewards/review advancement for this pupil on PostgreSQL too.
+        # SQLite serializes the following write transaction automatically.
+        db.execute(select(User.id).where(User.id == user.id).with_for_update())
+        claimed = db.execute(update(AssessmentSession).where(
+            AssessmentSession.id == session.id, AssessmentSession.user_id == user.id,
+            AssessmentSession.state == "in_progress").values(state="grading").execution_options(synchronize_session=False)).rowcount
+        if not claimed:
+            sid = session.id
+            db.rollback()
+            db.expire_all()
+            current = db.get(AssessmentSession, sid)
+            if current and current.state in {"finished", "withdrawn_mid_test"} and current.result_payload:
+                if any(not is_task_publishable(db, db.get(Task, tid), channel="assessment")[0]
+                       for tid in (current.issued_task_ids or [])):
+                    return {**current.result_payload, "items": [], "bonus_awarded": 0, "idempotent_replay": True}
+                return {**current.result_payload, "bonus_awarded": 0, "idempotent_replay": True}
+            raise HTTPException(409, "Результат уже обрабатывается. Обновите страницу.")
+        if session.scope == 'spaced_review':
+            review_now = db.scalar(select(SpacedReview).where(
+                SpacedReview.user_id == user.id, SpacedReview.topic_id == topic_id).with_for_update())
+            expected_due = (session.issued_snapshots or [{}])[0].get('review_due_at')
+            if not review_now or review_now.next_review_at > utcnow() or review_now.next_review_at.isoformat() != expected_due:
+                db.rollback()
+                raise HTTPException(409, "Это повторение уже выполнено или расписание изменилось. Открой актуальное повторение.")
 
     ans_by_id: dict[int, str] = {}
     for ans in payload.answers:
@@ -1096,8 +1143,8 @@ def submit_topic_test(
             db,
             user,
             "test_passed",
-            f"Зачтена контрольная: {user.name}",
-            f"Тема «{topic.title}» сдана на {score_pct}% ({correct_count}/{total}).",
+            f"{'Выполнено повторение' if session and session.scope == 'spaced_review' else 'Зачтена контрольная'}: {user.name}",
+            f"Тема «{topic.title}»: {score_pct}% ({correct_count}/{total}) тренировочных ответов. Это не официальный балл экзамена.",
         )
 
     status_code_lbl, status_label, recommendation_text = _neutral_test_result_meta(
@@ -1114,9 +1161,14 @@ def submit_topic_test(
         notice_text = None
         mascot_summary = recommendation_text
 
+    if session and session.scope == 'spaced_review':
+        notice_text = "Интервальное повторение, не новый независимый зачёт. Повторная награда не начисляется."
     result_payload = {
         "assessment_id": session.id if session else None,
         "graded": is_graded,
+        "assessment_kind": session.scope if session else "practice_test",
+        "new_attestation": bool(is_graded and session and session.scope == "control_test"),
+        "score_kind": "training_percent",
         "ungraded_reason": ungraded_reason,
         "invalidated_by_withdrawal": False,
         "replacement_available": False,
@@ -1662,6 +1714,8 @@ def list_mistakes(
         ordered = [x for x in ordered if x["subject"] == subject]
     if exam_type:
         ordered = [x for x in ordered if x["exam_type"] == exam_type]
+    open_count = sum(not item["resolved"] for item in ordered)
+    resolved_count = sum(item["resolved"] for item in ordered)
     if status == "open":
         ordered = [x for x in ordered if not x["resolved"]]
     elif status == "resolved":

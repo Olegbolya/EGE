@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import models as m
 from app.beta import account_allowed, cohort, digest, make_family_code, normalize_email, purge_child_notifications
+from app.beta_controls import read_controls, controls_key
 from app.config import settings
 from app.content_governance import log_audit_event
 from app.database import get_db
@@ -41,6 +42,8 @@ class InviteIn(BaseModel):
 
 
 def issue_invite(db: Session, actor: m.User, form: InviteIn):
+    from app.beta_controls import require_invitations_open
+    require_invitations_open(db)
     if not (settings.BETA_LOCAL_TEST or settings.BETA_RELEASE_READY):
         raise HTTPException(403, 'До подтверждения готовности приглашения закрыты.')
     if not settings.BETA_LOCAL_TEST:
@@ -88,7 +91,8 @@ def beta_legal(name: str):
 def readiness(actor: m.User = Depends(owner), db: Session = Depends(get_db)):
     from app.beta import content_readiness
     return {'synthetic_only': settings.BETA_LOCAL_TEST, 'release_acknowledged': settings.BETA_RELEASE_READY,
-            'content': content_readiness(db)}
+            'content': content_readiness(db), 'emergency': read_controls(db),
+            'critical_issues': __import__('app.operations', fromlist=['critical_issues']).critical_issues(db)}
 
 
 @router.post('/invitations')
@@ -266,4 +270,101 @@ def spending(user: m.User = Depends(owner), db: Session = Depends(get_db)):
     return {'day_utc': str(m.utcnow().date()), 'daily_limit_kopeks': settings.BETA_DAILY_LIMIT_KOPEKS,
         'user_daily_limit_kopeks': settings.BETA_USER_DAILY_LIMIT_KOPEKS, 'external_llm_enabled': settings.BETA_LLM_ENABLED,
         'tts_enabled': settings.BETA_TTS_ENABLED, 'items': [{'user_id': r.user_id, 'reserved_kopeks': r.reserved_kopeks,
-        'calls': r.calls} for r in rows]}
+        'calls': r.calls, 'llm_reserved_kopeks': r.llm_reserved_kopeks, 'tts_reserved_kopeks': r.tts_reserved_kopeks,
+        'unclassified_reserved_kopeks': r.reserved_kopeks-r.llm_reserved_kopeks-r.tts_reserved_kopeks,
+        'llm_calls': r.llm_calls, 'tts_calls': r.tts_calls} for r in rows], 'cost_kind': 'upper_bound_reservation_not_invoice'}
+
+
+class ControlsIn(BaseModel):
+    invitations_paused: bool = Field(strict=True)
+    external_calls_paused: bool = Field(strict=True)
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+@router.get('/controls')
+def controls(actor: m.User = Depends(owner), db: Session = Depends(get_db)):
+    return read_controls(db)
+
+
+@router.patch('/controls')
+def change_controls(form: ControlsIn, actor: m.User = Depends(owner), db: Session = Depends(get_db)):
+    if len(form.reason.strip()) < 3:
+        raise HTTPException(422, 'A meaningful reason is required.')
+    old = read_controls(db)
+    value = form.model_dump(exclude={'reason'})
+    row = db.get(m.PlatformSetting, controls_key())
+    if row is None:
+        db.add(m.PlatformSetting(key=controls_key(), value=value))
+    else:
+        row.value = value
+        row.updated_at = m.utcnow()
+    log_audit_event(db, actor_id=actor.id, object_type='beta_controls', object_id=controls_key(),
+        old_status=str(old), new_status=str(value), reason=form.reason.strip())
+    db.commit()
+    return read_controls(db)
+
+
+class RecoveryIssueIn(BaseModel):
+    identity_verified: Literal[True]
+    reason: str = Field(min_length=3, max_length=1000)
+    expires_minutes: int = Field(default=30, ge=5, le=60)
+
+
+class RecoveryUseIn(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    code: str = Field(min_length=20, max_length=128)
+    password: str = Field(min_length=12, max_length=128)
+
+
+@router.post('/accounts/{user_id}/password-reset')
+def issue_password_reset(user_id: int, form: RecoveryIssueIn, actor: m.User = Depends(owner), db: Session = Depends(get_db)):
+    check_rate_limit(f'beta_recovery_owner:{actor.id}', 20, 60)
+    user = managed_account(db, user_id)
+    if not account_allowed(user) or len(form.reason.strip()) < 3:
+        raise HTTPException(409, 'Recovery requires an active eligible member and a documented identity check.')
+    # Lock the account so reissuing codes and consuming a code cannot race on PostgreSQL.
+    db.execute(select(m.User.id).where(m.User.id == user.id).with_for_update()).first()
+    now = m.utcnow()
+    db.execute(update(m.BetaPasswordReset).where(m.BetaPasswordReset.user_id == user.id,
+        m.BetaPasswordReset.used_at.is_(None), m.BetaPasswordReset.revoked_at.is_(None)).values(revoked_at=now))
+    token = secrets.token_urlsafe(32)
+    row = m.BetaPasswordReset(user_id=user.id, token_hash=digest(token), created_by=actor.id,
+        cohort=cohort(), session_version=user.session_version, expires_at=now + timedelta(minutes=form.expires_minutes))
+    db.add(row); db.flush()
+    log_audit_event(db, actor_id=actor.id, object_type='beta_recovery', object_id=str(row.id),
+        new_status='issued', reason=form.reason.strip(), meta={'user_id':user.id, 'identity_verified':True})
+    db.commit()
+    return {'code':token, 'expires_at':row.expires_at.isoformat(), 'user_id':user.id}
+
+
+@router.post('/password-reset')
+def use_password_reset(form: RecoveryUseIn, db: Session = Depends(get_db)):
+    if not settings.BETA_MODE:
+        raise HTTPException(404, 'Closed beta is disabled.')
+    email = normalize_email(form.email)
+    check_rate_limit('beta_recovery_global', 120, 60)
+    check_rate_limit('beta_recovery:' + digest(email), 12, 60)
+    user = db.scalar(select(m.User).where(m.User.email == email).with_for_update())
+    now = m.utcnow()
+    row = db.scalar(select(m.BetaPasswordReset).where(m.BetaPasswordReset.token_hash == digest(form.code),
+        m.BetaPasswordReset.cohort == cohort(), m.BetaPasswordReset.used_at.is_(None),
+        m.BetaPasswordReset.revoked_at.is_(None), m.BetaPasswordReset.expires_at > now))
+    if not user or user.is_owner or not account_allowed(user) or not row or row.user_id != user.id or row.session_version != user.session_version:
+        raise HTTPException(403, 'Invalid or expired recovery code. Contact the beta owner.')
+    # Do expensive hashing only after validating the high-entropy code, before consuming it.
+    from app.security import hash_password
+    password_hash = hash_password(form.password)
+    changed = db.execute(update(m.BetaPasswordReset).where(m.BetaPasswordReset.id == row.id,
+        m.BetaPasswordReset.used_at.is_(None), m.BetaPasswordReset.revoked_at.is_(None),
+        m.BetaPasswordReset.expires_at > m.utcnow()).values(used_at=m.utcnow()))
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(403, 'Invalid or expired recovery code. Contact the beta owner.')
+    user.password_hash = password_hash
+    user.session_version += 1
+    db.execute(update(m.BetaPasswordReset).where(m.BetaPasswordReset.user_id == user.id,
+        m.BetaPasswordReset.id != row.id, m.BetaPasswordReset.used_at.is_(None)).values(revoked_at=m.utcnow()))
+    log_audit_event(db, actor_id=user.id, object_type='beta_recovery', object_id=str(row.id),
+        new_status='consumed', reason='One-use recovery completed; previous sessions revoked')
+    db.commit()
+    return {'ok':True, 'sessions_revoked':True}

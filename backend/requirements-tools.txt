@@ -1,0 +1,2 @@
+# Tested version in this delivery; review security updates before deployment.
+Pillow==12.3.0

@@ -260,15 +260,15 @@ def _normalize_token(raw: str) -> str:
 def _parse_numeric_fraction(raw: str) -> Fraction | None:
     s = (raw or "").strip().replace(",", ".").replace(" ", "")
     s = s.replace("−", "-").replace("–", "-").replace("—", "-")
-    if not s:
+    if not s or len(s) > 4096:
         return None
-    if re.fullmatch(r"-?\d+/-?\d+", s):
+    if re.fullmatch(r"[+-]?\d+/[+-]?\d+", s):
         num_s, den_s = s.split("/", 1)
         den = int(den_s)
         if den == 0:
             return None
         return Fraction(int(num_s), den)
-    if re.fullmatch(r"-?\d+(?:\.\d+)?", s):
+    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", s):
         try:
             return Fraction(s)
         except (ValueError, ZeroDivisionError):
@@ -617,6 +617,9 @@ def _build_student_summary(db: Session, user: User) -> dict[str, Any]:
         )
     )
 
+    from app.observed_metrics import training_accuracy
+    observed = training_accuracy(db, user)
+
     user_exam = (user.exam_type or "ege").lower()
     diag = user.diag if isinstance(user.diag, dict) else None
     diag_weak_set = {
@@ -637,6 +640,8 @@ def _build_student_summary(db: Session, user: User) -> dict[str, Any]:
 
     def _pred_score(subj: str) -> tuple[int, bool]:
         """Return (score, untested_flag). Never fabricate 42 points on empty history (R16)."""
+        if settings.BETA_MODE:
+            return int(observed.get(subj) or 0), observed.get(subj) is None
         if not _has_subject_data(subj):
             return 0, True
         sub_topics = [
@@ -691,6 +696,8 @@ def _build_student_summary(db: Session, user: User) -> dict[str, Any]:
         "mock_exams_count": len(finished_mock_exams),
         "streak_days": user.streak_days or 0,
         "bonus_points": user.bonus_points or 0,
+        "training_accuracy": observed,
+        "score_kind": "training_percent" if settings.BETA_MODE else "legacy_heuristic",
         "predicted_scores": {
             "math": math_score,
             "inf": inf_score,
@@ -965,8 +972,7 @@ def _ensure_smart_notifications(db: Session, user: User) -> None:
                 f"Недельная сводка: {child.name}",
                 (
                     f"За 7 дней: {w_att} попыток ({acc}% верных). "
-                    f"Прогноз: Математика {summary['predicted_scores'].get('math', 0)}, "
-                    f"Информатика {summary['predicted_scores'].get('inf', 0)}. "
+                    "Это статистика учебных ответов, а не официальный экзаменационный балл. "
                     f"Приоритет: {weak_name}."
                 ),
                 action_tab="parent",

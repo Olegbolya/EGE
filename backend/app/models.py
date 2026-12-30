@@ -125,6 +125,10 @@ class BetaDailySpend(Base):
     cohort: Mapped[str] = mapped_column(String(12), primary_key=True)
     reserved_kopeks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    llm_reserved_kopeks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tts_reserved_kopeks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    llm_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tts_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class Subscription(Base):
@@ -294,6 +298,7 @@ class Attempt(Base):
 
 
 class TestSubmission(Base):
+    __test__ = False  # SQLAlchemy model, not a pytest test class.
     __tablename__ = "test_submissions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -378,6 +383,10 @@ class MockExam(Base):
     exam_type: Mapped[str] = mapped_column(String(10), index=True, nullable=False)  # ege | oge
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="in_progress")  # in_progress | finished
     task_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list)
+    mode: Mapped[str] = mapped_column(String(12), nullable=False, default="quick")
+    answer_draft: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
+    draft_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    issued_snapshots: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     time_limit_sec: Mapped[int] = mapped_column(Integer, nullable=False, default=1800)
     correct_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
@@ -703,3 +712,42 @@ class LoginFlow(Base):
     verifier: Mapped[str] = mapped_column(String(100))
     expires: Mapped[datetime] = mapped_column(DateTime, index=True)
     identity: Mapped[str | None] = mapped_column(String(64))
+
+
+class BetaPasswordReset(Base):
+    """Owner-verified, one-use recovery. Never stores the bearer code or password."""
+    __tablename__ = 'beta_password_resets'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True, nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
+    cohort: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class DataErasureRequest(Base):
+    """Contains a subject id only until application data has been erased."""
+    __tablename__ = "data_erasure_requests"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), unique=True, nullable=True)
+    cohort: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    state: Mapped[str] = mapped_column(String(24), nullable=False, default="requested")
+    requested_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    backup_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    receipt: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class OperationalCounter(Base):
+    """Hourly aggregate health counters; no identity, URL, payload or IP."""
+    __tablename__ = "operational_counters"
+    hour: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    cohort: Mapped[str] = mapped_column(String(12), primary_key=True)
+    requests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    errors_5xx: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    slow_requests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

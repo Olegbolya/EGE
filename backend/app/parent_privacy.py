@@ -67,6 +67,8 @@ def build_parent_child_view(
                 "tests_passed": 0,
                 "streak_days": 0,
                 "predicted_scores": {"math": 0, "inf": 0},
+                "training_accuracy": {"math": None, "inf": None},
+                "score_kind": "training_percent",
             },
             "weak_topics": [],
         }
@@ -100,6 +102,8 @@ def build_parent_child_view(
             "tests_passed": summary["tests_passed"],
             "streak_days": summary["streak_days"],
             "predicted_scores": summary["predicted_scores"],
+            "training_accuracy": summary["training_accuracy"],
+            "score_kind": "training_percent",
         },
         "weak_topics": summary["weak_topics"],
     }
@@ -148,6 +152,7 @@ def build_parent_child_view(
             "correct_count": e.correct_count,
             "total": e.total,
             "scaled_score": e.scaled_score,
+            "training_percent": round(100 * e.correct_count / e.total) if e.total else 0,
             "score_kind": "training_percent",
             "grade_oge": e.grade_oge,
             "weak_topics": [
@@ -176,67 +181,8 @@ def build_parent_child_view(
         )
     )
 
-    cur_math = int(summary["predicted_scores"].get("math", 45))
-    cur_inf = int(summary["predicted_scores"].get("inf", 45))
-    raw_buckets: list[dict[str, Any]] = []
-    for idx in range(3, -1, -1):
-        w_end = now - timedelta(days=idx * 7)
-        w_start = w_end - timedelta(days=7)
-        b_att = [a for a in recent_attempts if w_start <= a.created_at < w_end]
-        b_ok = sum(1 for a in b_att if a.correct)
-        b_tests = sum(
-            1 for ts in recent_tests
-            if w_start <= ts.created_at < w_end and ts.passed
-        )
-        b_exams_math = [
-            e.scaled_score for e in child_exams
-            if e.finished_at and w_start <= e.finished_at < w_end
-            and e.subject == "math" and e.exam_type == "ege"
-        ]
-        b_exams_inf = [
-            e.scaled_score for e in child_exams
-            if e.finished_at and w_start <= e.finished_at < w_end
-            and e.subject == "inf" and e.exam_type == "ege"
-        ]
-        end_lbl = w_end.strftime("%d.%m")
-        start_lbl = w_start.strftime("%d.%m")
-        raw_buckets.append({
-            "label": "Эта нед." if idx == 0 else f"{start_lbl}–{end_lbl}",
-            "attempts": len(b_att),
-            "correct": b_ok,
-            "accuracy_pct": round(b_ok / len(b_att) * 100) if b_att else 0,
-            "tests_passed": b_tests,
-            "exam_math": round(sum(b_exams_math) / len(b_exams_math)) if b_exams_math else None,
-            "exam_inf": round(sum(b_exams_inf) / len(b_exams_inf)) if b_exams_inf else None,
-        })
-
-    m_val = cur_math
-    i_val = cur_inf
-    scored_rev: list[tuple[int, int]] = []
-    for idx_rev in range(3, -1, -1):
-        b = raw_buckets[idx_rev]
-        if idx_rev == 3:
-            scored_rev.append((cur_math, cur_inf))
-        else:
-            next_b = raw_buckets[idx_rev + 1]
-            step_m = 2 + (2 if next_b["tests_passed"] > 0 else 0) + (1 if next_b["attempts"] >= 5 else 0)
-            step_i = 2 + (2 if next_b["tests_passed"] > 0 else 0) + (1 if next_b["attempts"] >= 5 else 0)
-            m_val = b["exam_math"] if b["exam_math"] is not None else (0 if cur_math == 0 else max(35, min(98, m_val - step_m)))
-            i_val = b["exam_inf"] if b["exam_inf"] is not None else (0 if cur_inf == 0 else max(35, min(98, i_val - step_i)))
-            scored_rev.append((m_val, i_val))
-    scored_fwd = list(reversed(scored_rev))
-    weekly_dynamics = [
-        {
-            "label": b["label"],
-            "attempts": b["attempts"],
-            "correct": b["correct"],
-            "accuracy_pct": b["accuracy_pct"],
-            "tests_passed": b["tests_passed"],
-            "score_math": scored_fwd[idx_b][0],
-            "score_inf": scored_fwd[idx_b][1],
-        }
-        for idx_b, b in enumerate(raw_buckets)
-    ]
+    from app.observed_metrics import weekly_observations
+    weekly_dynamics = weekly_observations(db, child, now)
 
     child_lectures = list(
         db.scalars(

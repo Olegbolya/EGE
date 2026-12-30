@@ -797,40 +797,8 @@ def build_progress_insights(
     current_score = max(cur_math, cur_inf) if user_subjects else max(cur_math, cur_inf)
     target_score = int(user.target_score or (5 if exam_type == "oge" else 80))
 
-    # 4 weekly dynamics buckets (oldest -> newest)
-    since_28 = now - timedelta(days=28)
-    attempts_28 = list(
-        db.scalars(
-            select(Attempt).where(Attempt.user_id == user.id, Attempt.created_at >= since_28)
-        )
-    )
-    tests_28 = list(
-        db.scalars(
-            select(TestSubmission).where(TestSubmission.user_id == user.id, TestSubmission.created_at >= since_28)
-        )
-    )
-    labels = ["Нед −3", "Нед −2", "Прошлая", "Эта неделя"]
-    weekly_dynamics: list[dict[str, Any]] = []
-    for idx in range(4):
-        w_start = today_date - timedelta(days=(3 - idx) * 7 + 6)
-        w_end = today_date - timedelta(days=(3 - idx) * 7)
-        w_att = [a for a in attempts_28 if w_start <= a.created_at.date() <= w_end]
-        w_tst = [t for t in tests_28 if w_start <= t.created_at.date() <= w_end]
-        w_correct = sum(1 for a in w_att if a.correct)
-        w_acc = round(w_correct / len(w_att) * 100) if w_att else 0
-        w_passed = sum(1 for t in w_tst if t.passed)
-        # Approximate historical score progression
-        est_math = min(100, max(0, round(cur_math * (0.62 + idx * 0.12) if (idx < 3 and (cur_math > 0)) else cur_math)))
-        est_inf = min(100, max(0, round(cur_inf * (0.62 + idx * 0.12) if (idx < 3 and (cur_inf > 0)) else cur_inf)))
-        weekly_dynamics.append({
-            "label": labels[idx],
-            "attempts": len(w_att),
-            "correct": w_correct,
-            "accuracy_pct": w_acc,
-            "tests_passed": w_passed,
-            "score_math": est_math,
-            "score_inf": est_inf,
-        })
+    from app.observed_metrics import weekly_observations
+    weekly_dynamics = weekly_observations(db, user, now)
 
     # KIM heatmap across topics of student's exam_type
     diag = user.diag if isinstance(user.diag, dict) else None
@@ -926,6 +894,16 @@ def build_progress_insights(
             "top_boosters": subj_top,
             "summary_text": s_summary,
         }
+
+    if settings.BETA_MODE:
+        for entry in kim_heatmap:
+            entry["potential_gain"] = 0
+        for entry in by_subject.values():
+            entry.update(projected_score=None, total_gain=None,
+                         summary_text="Рекомендуемые темы для закрепления. Прирост экзаменационного балла не рассчитывается.")
+        projected_score = None
+        total_gain = None
+        summary_text = "Рекомендации по темам, не прогноз экзаменационного результата."
 
     return {
         "exam_type": exam_type,

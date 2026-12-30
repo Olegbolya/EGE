@@ -418,7 +418,7 @@ def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
         headers=_auth(other_token),
         json={"answers": []},
     )
-    assert forbid.status_code == 403
+    assert forbid.status_code == 404  # Do not disclose another account's exam.
 
     # Look up real answers from DB to submit 6 correct, 4 wrong
     with SessionLocal() as db:
@@ -441,7 +441,7 @@ def test_mock_exam_lifecycle_ege_and_oge(client: TestClient):
     assert mr["scaled_score"] == 60
     assert mr["grade_oge"] is None
     assert mr["bonus_awarded"] == 15
-    assert mr["elapsed_sec"] == 740
+    assert 0 <= mr["elapsed_sec"] < 740  # Browser elapsed_sec cannot override the server clock.
     assert len(mr["weak_topics"]) >= 1
     assert len(mr["items"]) == 10
     assert all("solution_md" in it and "expected_answer" in it for it in mr["items"])
@@ -538,7 +538,7 @@ def test_python_code_sandbox(client: TestClient):
     r_ok = client.post("/api/code/run", headers=headers, json={"code": ok_code})
     assert r_ok.status_code == 200
     d_ok = r_ok.json()
-    assert d_ok["ok"] is True
+    assert d_ok["ok"] is True, d_ok
     assert d_ok["stdout"].strip() == "55 6"
     assert d_ok["timed_out"] is False
 
@@ -857,7 +857,11 @@ def test_sprint_exam_memo_and_parent_pace(client: TestClient):
         json={"subject": "math", "kim_number": "13", "image_base64": "data:image/gif;base64,R0lGODlhAQABAAAAACw="},
     )
     assert bad_photo.status_code == 200
-    assert bad_photo.json()["provider"] == "ocr-validation"
+    assert bad_photo.json()["provider"] == "ocr-preview"
+    assert bad_photo.json()["score"] is None
+    assert bad_photo.json()["verification_status"] == "unavailable"
+    assert bad_photo.json()["requires_confirmation"] is False
+    assert bad_photo.json()["ocr_provider"] == "ocr-invalid-format"
 
     # 6. Achievements progress bars
     gam = client.get("/api/gamification", headers=s_headers).json()
@@ -983,13 +987,14 @@ def test_alembic_upgrade_head_on_fresh_sqlite(tmp_path):
             "notifications",
             "rate_limit_events",
             "bookmarks",
+            "beta_password_resets",
         ):
             assert required in tables, f"Missing table: {required}"
         user_cols = {c["name"] for c in inspect(engine).get_columns("users")}
         assert "route_prefs" in user_cols
         with engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert ver == "0005_closed_beta"
+        assert ver == "0010_cost_categories"
     finally:
         engine.dispose()
 

@@ -344,7 +344,7 @@ def test_deepseek_pii_and_photo_firewall():
             "Моё решение x = 3 и x = -3",
             has_image_or_document=True,
         )
-        assert res_p2["verification_status"] == "verified"
+        assert res_p2["verification_status"] == "model_feedback"
 
     assert called_urls
     assert all("deepseek.com" not in u for u in called_urls), called_urls

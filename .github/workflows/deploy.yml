@@ -59,6 +59,7 @@ jobs:
 
   deploy:
     name: Deploy to server
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[beta-only]')
     needs: test
     runs-on: ubuntu-latest
     env:
@@ -104,7 +105,7 @@ jobs:
         run: |
           tar -czf /tmp/ege-site.tgz -C site .
           tar -czf /tmp/ege-api.tgz --exclude="__pycache__" --exclude="*.pyc" --exclude="*.db" \
-            docker-compose.yml backend deploy scripts/vps-migrate.sh scripts/backup_db.sh
+            docker-compose.yml backend deploy scripts/vps-migrate.sh scripts/backup_db.sh scripts/beta_snapshot.py scripts/check_round3_recovery.py scripts/run_beta_local.py scripts/beta_watchdog.py
           scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -q /tmp/ege-site.tgz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/ege-site.tgz"
           scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -q /tmp/ege-api.tgz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/ege-api.tgz"
 
@@ -257,7 +258,7 @@ jobs:
           curl -fsS 'http://127.0.0.1:8089/api/tasks?limit=20' | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("public practice smoke",len(rows)); assert all("answer" not in t and "solution_md" not in t for t in rows)'
           # Only the isolated pytest process uses the same fixtures as CI.
           # The live service retains its own publication mode.
-          docker compose exec -T -e PUBLICATION_MODE=development api python -m pytest -q </dev/null
+          docker run --rm --network none -v /opt/ege/scripts:/scripts:ro -e PUBLICATION_MODE=development "$(docker compose images -q api | head -n1)" python -m pytest -q </dev/null
           EOF
 
       - name: External smoke check

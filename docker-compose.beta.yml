@@ -36,13 +36,17 @@ services:
       ENABLE_DEMO_LOGIN: 'false'
       BETA_LEGAL_DIR: /app/approved-legal
       UVICORN_WORKERS: '1'
-      APP_VERSION: closed-beta-c5e1263-1
+      APP_VERSION: closed-beta-round2
+      BETA_ERASURE_LEDGER_DIR: /app/erasure-ledger
+      BETA_BACKUP_STATUS_FILE: /app/monitor/backup-status.json
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - beta_media:/app/media
       - ./approved-legal:/app/approved-legal:ro
+      - ${BETA_ERASURE_LEDGER_HOST_DIR:?Set independent ledger host directory}:/app/erasure-ledger
+      - ${BETA_MONITOR_HOST_DIR:?Set monitor host directory}:/app/monitor:ro
     ports:
       - '127.0.0.1:8091:8000'
     healthcheck:

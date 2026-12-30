@@ -72,31 +72,8 @@ def legal_document(name: str) -> str:
 
 
 def content_readiness(db: Session) -> dict:
-    from app.models import Topic, Task
-    from app.lectures import get_lecture
-    from app.content_governance import is_task_publishable, lecture_version
-    tracks = {}
-    blocked = []
-    for topic in db.scalars(select(Topic).order_by(Topic.id)):
-        key = f'{topic.exam_type}:{topic.subject}'
-        tracks[key] = tracks.get(key, 0) + 1
-        segments = (get_lecture(topic.id) or {}).get('segments', [])
-        bad = sum(not bool(lecture_version(db, seg, 'free_practice')) for seg in segments)
-        audio_bad = sum(not bool(lecture_version(db, seg, 'audio')) for seg in segments) if settings.BETA_TTS_ENABLED else 0
-        practice = 0
-        checks = {1: 0, 2: 0, 3: 0}
-        exams = 0
-        for t in db.scalars(select(Task).where(Task.topic_id == topic.id, Task.is_active.is_(True), Task.publish_status == 'live')):
-            if is_task_publishable(db, t, mode='commercial', channel='free_practice')[0]:
-                practice += 1
-            if t.difficulty in checks and is_task_publishable(db, t, mode='commercial', channel='assessment')[0]:
-                checks[t.difficulty] += 1
-            if is_task_publishable(db, t, mode='commercial', channel='exam')[0]:
-                exams += 1
-        if not segments or bad or audio_bad or practice < 3 or any(checks[k] < n for k,n in ((1,4),(2,3),(3,2))) or not exams:
-            blocked.append({'topic_id': topic.id, 'segments': len(segments), 'unreleased_segments': bad,
-                            'unreleased_audio': audio_bad, 'practice': practice, 'assessment': checks, 'exam': exams})
-    return {'ready': not blocked and set(tracks) == {'ege:math','ege:inf','oge:math','oge:inf'}, 'tracks': tracks, 'blocked_topics': blocked}
+    from app.beta_readiness import content_readiness as strict_readiness
+    return strict_readiness(db)
 
 
 def validate_beta_settings() -> None:
@@ -129,6 +106,21 @@ def validate_beta_settings() -> None:
             settings.LEGAL_EXECUTOR_INN, settings.LEGAL_POSTAL_ADDRESS))):
         raise RuntimeError('Release requires confirmed operator and current non-draft documents.')
     if settings.BETA_RELEASE_READY:
+        from cryptography.fernet import Fernet
+        try:
+            Fernet(settings.BETA_ERASURE_LEDGER_KEY.encode())
+        except (ValueError, TypeError) as exc:
+            raise RuntimeError('Release requires an independent valid encrypted erasure-ledger key.') from exc
+        if not settings.BETA_ERASURE_LEDGER_DIR or not settings.BETA_ERASURE_POLICY_REF.strip():
+            raise RuntimeError('Release requires an independent erasure ledger and approved retention-policy reference.')
+        ledger = Path(settings.BETA_ERASURE_LEDGER_DIR).absolute()
+        media = Path(settings.MEDIA_DIR).absolute()
+        if ledger == media or media in ledger.parents or ledger in media.parents:
+            raise RuntimeError('The erasure ledger and media must have independent roots.')
+        if not 1 <= settings.BETA_BACKUP_RETENTION_DAYS <= 30 or not 1 <= settings.BETA_LOG_RETENTION_DAYS <= 30:
+            raise RuntimeError('Release requires bounded configured technical retention periods (1..30 days).')
+        if len(settings.BETA_MONITOR_TOKEN.encode()) < 32 or not settings.BETA_BACKUP_STATUS_FILE:
+            raise RuntimeError('Release requires a scoped monitor token and independent backup-status path.')
         for name in LEGAL_FILES:
             try:
                 legal_document(name)
@@ -148,6 +140,8 @@ def make_family_code() -> str:
 
 
 def claim_invitation(db: Session, payload) -> BetaInvitation:
+    from app.beta_controls import require_invitations_open
+    require_invitations_open(db)
     if not (settings.BETA_LOCAL_TEST or settings.BETA_RELEASE_READY):
         raise HTTPException(403, 'Приглашения пока закрыты.')
     email = normalize_email(payload.email)
@@ -192,15 +186,23 @@ def purge_child_notifications(db: Session, child_id: int, parent_id: int | None 
         (Notification.child_id.is_(None) & (Notification.action_tab == 'parent')))))
 
 
-def reserve_tts(db: Session, user: User, calls: int = 1) -> None:
+def reserve_tts(db: Session, user: User, calls: int = 1, *, topic_id: str | None = None) -> None:
     if not settings.BETA_MODE:
         return
     if not settings.BETA_TTS_ENABLED or settings.BETA_LOCAL_TEST:
         raise HTTPException(503, 'Серверная озвучка в бете отключена. Доступен текст лекции.')
-    reserve_calls(db, user, settings.BETA_TTS_MAX_KOPEKS, calls)
+    reserve_calls(db, user, settings.BETA_TTS_MAX_KOPEKS, calls, kind="tts", topic_id=topic_id)
 
 
-def reserve_calls(db: Session, user: User, cost: int, calls: int = 1) -> None:
+def reserve_calls(db: Session, user: User, cost: int, calls: int = 1, *, kind: str = "unspecified", topic_id: str | None = None) -> None:
+    if kind not in {"llm", "tts", "unspecified"} or type(cost) is not int or type(calls) is not int:
+        raise HTTPException(422, "Invalid cost reservation category or integer amount.")
+    active = db.scalar(select(User.id).where(User.id == user.id, User.is_active.is_(True)))
+    if active is None:
+        raise HTTPException(403, "Аккаунт отключён или удалён; внешние вызовы запрещены.")
+    if settings.BETA_MODE:
+        from app.beta_controls import require_external_calls_open
+        require_external_calls_open(db)
     if not 0 < cost <= settings.BETA_USER_DAILY_LIMIT_KOPEKS <= settings.BETA_DAILY_LIMIT_KOPEKS:
         raise HTTPException(503, 'Лимит расходов не настроен.')
     from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -211,12 +213,21 @@ def reserve_calls(db: Session, user: User, cost: int, calls: int = 1) -> None:
         raise HTTPException(429, 'Дневной лимит расходов исчерпан.')
     # Atomic global + per-user upper-bound reservation, including failed provider attempts.
     for uid, limit in ((0, settings.BETA_DAILY_LIMIT_KOPEKS), (user.id, settings.BETA_USER_DAILY_LIMIT_KOPEKS)):
+        typed = ({kind + '_reserved_kopeks': cost, kind + '_calls': calls} if kind != 'unspecified' else {})
+        updates = {'reserved_kopeks': BetaDailySpend.reserved_kopeks + cost, 'calls': BetaDailySpend.calls + calls}
+        updates.update({key: getattr(BetaDailySpend, key) + value for key, value in typed.items()})
         stmt = insert(BetaDailySpend).values(day=utcnow().date(), user_id=uid, cohort=cohort(),
-                                            reserved_kopeks=cost, calls=calls)
-        stmt = stmt.on_conflict_do_update(index_elements=['day', 'user_id', 'cohort'], set_={
-            'reserved_kopeks': BetaDailySpend.reserved_kopeks + cost, 'calls': BetaDailySpend.calls + calls,
-        }, where=BetaDailySpend.reserved_kopeks <= limit - cost)
+                                            reserved_kopeks=cost, calls=calls, **typed)
+        stmt = stmt.on_conflict_do_update(index_elements=['day', 'user_id', 'cohort'], set_=updates,
+                                         where=BetaDailySpend.reserved_kopeks <= limit - cost)
         if db.execute(stmt).rowcount != 1:
             db.rollback()
             raise HTTPException(429, 'Дневной лимит расходов озвучки исчерпан. Доступен текст лекции.')
+    from app.models import AnalyticsEvent, Topic
+    topic = db.get(Topic, topic_id) if topic_id else None
+    db.add(AnalyticsEvent(user_id=user.id, event='cost_reserved', meta={
+        'cohort': cohort(), 'source': 'server_budget_v1', 'kind': kind, 'reserved_kopeks': cost, 'calls': calls,
+        'exam_type': topic.exam_type if topic else None,
+        'subject': topic.subject if topic else None,
+    }))
     db.commit()

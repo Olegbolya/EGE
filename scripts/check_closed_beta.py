@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Isolated closed-beta integration check. Synthetic data only, no network providers."""
+from contextlib import closing
 import os
 import sys
 import tempfile
@@ -127,14 +128,79 @@ with tempfile.TemporaryDirectory(prefix='ege-beta-') as tmp:
             assert review is not None
             review.next_review_at=m.utcnow()-timedelta(days=1);db.commit()
         assert any(p['kind']=='review' for p in get('/api/dashboard',s1)['today_plan'])
+        # Full synthetic educational cycle in every direction. Expected answers
+        # come from the synthetic bank: this tests the workflow, not subject acceptance.
+        cycle_evidence=[]
         for exam_type,subject in sorted(tracks):
-            exam=post('/api/exams/start',{'exam_type':exam_type,'subject':subject,'mode':'quick'},s1)
-            assert exam['score_kind']=='training_percent' and exam['tasks']
-            result=post(f'/api/exams/{exam["exam_id"]}/submit',{'answers':answers(exam['tasks'])},s1)
-            assert result['score_kind']=='training_percent'
+            topic_id=('oge-' if exam_type=='oge' else '')+subject+'-2'
+            check(c.patch('/api/profile',headers=auth(s1),json={'exam_type':exam_type,'subjects':[subject],
+                        'grade':9 if exam_type=='oge' else 11,'target_score':5 if exam_type=='oge' else 80}))
+            diag=get(f'/api/diagnostic/start?exam_type={exam_type}&subjects={subject}',s1)
+            assert len(diag['tasks'])==6 and all(t['subject']==subject for t in diag['tasks'])
+            aa=answers(diag['tasks']);aa[0]['answer']='__synthetic_wrong__'
+            dr=post('/api/diagnostic/submit',{'exam_type':exam_type,'answers':aa},s1)
+            assert dr['correct_count']==5 and get('/api/route',s1)
+            detail=get('/api/topics/'+topic_id,s1)
+            assert detail['lecture']['segments'] and len(detail['practice_tasks'])==3
+            post('/api/topics/'+topic_id+'/lecture-complete',{},s1)
+            practice=detail['practice_tasks'][0];task_id=practice['id']
+            post(f'/api/tasks/{task_id}/attempt',{'answer':'__synthetic_wrong__'},s1)
+            mistakes=get(f'/api/mistakes?exam_type={exam_type}&subject={subject}&status=open',s1)
+            assert any(t['task_id']==task_id for t in mistakes['items'])
+            post(f'/api/tasks/{task_id}/attempt',{'answer':answers([practice])[0]['answer']},s1)
+            resolved=get(f'/api/mistakes?exam_type={exam_type}&subject={subject}&status=resolved',s1)
+            assert any(t['task_id']==task_id for t in resolved['items'])
+            control=get('/api/topics/'+topic_id+'/test',s1)
+            assert len(control['tasks'])==9
+            failed=post('/api/topics/'+topic_id+'/test/submit',{'assessment_id':control['assessment_id'],
+                'answers':[{'task_id':t['id'],'answer':'__synthetic_wrong__'} for t in control['tasks']]},s1)
+            assert failed['graded'] and not failed['passed'] and failed['score_pct']==0
+            retake=get('/api/topics/'+topic_id+'/test',s1)
+            assert retake['assessment_id']!=control['assessment_id']
+            passed=post('/api/topics/'+topic_id+'/test/submit',{'assessment_id':retake['assessment_id'],
+                        'answers':answers(retake['tasks'])},s1)
+            assert passed['graded'] and passed['passed'] and passed['score_pct']==100
+            with SessionLocal() as db:
+                rev=db.scalar(select(m.SpacedReview).where(m.SpacedReview.user_id==u1['id'],m.SpacedReview.topic_id==topic_id))
+                old_interval=rev.interval_days
+                rev.next_review_at=m.utcnow()-timedelta(days=2);db.commit()
+            dash=get('/api/dashboard',s1)
+            assert any(r['topic_id']==topic_id and r['due_now'] for r in dash['spaced_reviews'])
+            review=get('/api/topics/'+topic_id+'/test',s1)
+            repeated=post('/api/topics/'+topic_id+'/test/submit',{'assessment_id':review['assessment_id'],
+                         'answers':answers(review['tasks'])},s1)
+            assert repeated['passed'] and repeated['bonus_awarded']==0, {'topic':topic_id,'review':review,'result':repeated}
+            assert repeated['next_review_days']>old_interval
+            parent_view=get('/api/parent/children',p1)['children'][0]
+            assert parent_view['id']==u1['id'] and parent_view['stats']['training_accuracy'][subject] is not None
+            assert any(t['topic_id']==topic_id and t['test_passed'] for t in parent_view['topics_progress'])
+            assert get('/api/parent/children',p2)['children'][0]['id']==u2['id']
+            cycle_evidence.append({'track':exam_type+'-'+subject,'topic_id':topic_id,
+                'diagnostic_correct':5,'control_failed_then_passed':True,'practice_mistake_resolved':True,
+                'review_interval_before':old_interval,'review_interval_after':repeated['next_review_days'],
+                'parent_report':True,'time_advance':'synthetic DB date change; not real elapsed days',
+                'subject_acceptance':False})
+            print('PASS full learning cycle '+exam_type+'-'+subject,flush=True)
+        check(c.patch('/api/profile',headers=auth(s1),json={'exam_type':'ege','subjects':['math','inf'],'grade':11,'target_score':80}))
+        if os.environ.get('BETA_QA_EVIDENCE_DIR'):
+            import json
+            out=Path(os.environ['BETA_QA_EVIDENCE_DIR']);out.mkdir(parents=True,exist_ok=True)
+            (out/'four-learning-cycles.json').write_text(json.dumps(cycle_evidence,ensure_ascii=False,indent=2))
+        for exam_type,subject in sorted(tracks):
+            for mode in ('quick', 'full'):
+                exam=post('/api/exams/start',{'exam_type':exam_type,'subject':subject,'mode':mode},s1)
+                assert exam['score_kind']=='training_percent' and exam['tasks']
+                assert len({t['id'] for t in exam['tasks']}) == len(exam['tasks'])
+                assert exam['time_limit_sec'] == (5400 if mode == 'full' else 1800)
+                assert exam['started_at']
+                result=post(f'/api/exams/{exam["exam_id"]}/submit',{'answers':answers(exam['tasks'])},s1)
+                assert result['score_kind']=='training_percent'
+                repeated=post(f'/api/exams/{exam["exam_id"]}/submit',{'answers':answers(exam['tasks'])},s1)
+                assert repeated['bonus_awarded']==0
+        assert len(get('/api/exams/history',s1)) == 8
         assert get('/api/admin/overview',ot)['cohort']=='test'
         assert get('/api/admin/funnel',ot)['students_total']==2
-        print('PASS diagnostic, route, control, spaced review, 4 training mock tracks, cohort analytics',flush=True)
+        print('PASS diagnostic, route, control, spaced review, 8 training mock modes across 4 tracks, cohort analytics',flush=True)
         print(f'PASS {len(topics)} topics, {segments} segments, four tracks, independent progress',flush=True)
         # Notification privacy: inject a stale report to exercise filtering after revocation.
         with SessionLocal() as db:
@@ -152,7 +218,12 @@ with tempfile.TemporaryDirectory(prefix='ege-beta-') as tmp:
         post('/api/feedback',dict(area='tasks',rating=3,message='Test mismatch',topic_id='bad',task_id=tid),s1,400)
         post('/api/tts',dict(mascot='pifagor',text='synthetic'),s1,503)
         get('/api/beta/spend',ot)
-        print('PASS contextual feedback, withdrawal, TTS unavailable fallback',flush=True)
+        task_feedback=post('/api/feedback',dict(area='tasks',rating=3,message='Synthetic task issue',topic_id='math-1',task_id=tid),s1)
+        for ticket in (feedback, task_feedback):
+            base={'reason':'Synthetic fix workflow','priority':'normal','reproduction_steps':'Open the referenced topic and repeat the synthetic report action'}
+            for status,extra in [('in_progress',{}),('fixed',{'fix_ref':'SYNTHETIC-FIX'}),('verified',{'verification':'SYNTHETIC-RETEST'})]:
+                check(c.patch(f'/api/admin/feedback/{ticket["id"]}',headers=auth(ot),json=dict(base,status=status,**extra)))
+        print('PASS contextual lecture/task feedback with fix/retest workflow, withdrawal, TTS unavailable fallback',flush=True)
         # Check atomic reservations without contacting any provider.
         settings.BETA_LOCAL_TEST=False;settings.BETA_TTS_ENABLED=True;settings.BETA_TTS_MAX_KOPEKS=5
         settings.BETA_USER_DAILY_LIMIT_KOPEKS=10;settings.BETA_DAILY_LIMIT_KOPEKS=15
@@ -179,9 +250,20 @@ with tempfile.TemporaryDirectory(prefix='ege-beta-') as tmp:
         assert next(x for x in get('/api/topics',new) if x['topic_id']=='math-1')['attempts_total']==0
         assert next(x for x in get('/api/topics',s2) if x['topic_id']=='math-1')['attempts_total']==1
         post(f'/api/beta/accounts/{u1["id"]}/revoke-sessions',{},ot);get('/api/auth/me',new,401)
-        print('PASS budget, strict content readiness, disable/reset/re-enable/revoke isolation',flush=True)
+        recovery=post(f'/api/beta/accounts/{u1["id"]}/password-reset',{'identity_verified':True,'reason':'Synthetic identity recovery'},ot)
+        request={'email':'student1@example.invalid','code':recovery['code'],'password':'Recovered-Synthetic-Password-123'}
+        post('/api/beta/password-reset',request)
+        post('/api/beta/password-reset',request,status=403)
+        get('/api/auth/me',new,401)
+        recovered=post('/api/auth/login',{'email':request['email'],'password':request['password']})['token']
+        get('/api/auth/me',recovered)
+        controls={'invitations_paused':True,'external_calls_paused':True,'reason':'Synthetic shutdown drill'}
+        check(c.patch('/api/beta/controls',headers=auth(ot),json=controls))
+        post('/api/beta/invitations',dict(email='paused@example.invalid',role='student',age_category='adult_18_plus'),ot,503)
+        assert get('/api/beta/readiness',ot)['emergency']['external_calls_paused']
+        print('PASS budget, strict gate, disable/reset/re-enable, one-use recovery, session revocation and emergency stop',flush=True)
     engine.dispose()
-    with sqlite3.connect(tmp+'/beta.db') as source, sqlite3.connect(tmp+'/restore.db') as restored:
+    with closing(sqlite3.connect(tmp+'/beta.db')) as source, source, closing(sqlite3.connect(tmp+'/restore.db')) as restored, restored:
         source.backup(restored)
         assert restored.execute('PRAGMA integrity_check').fetchone()==('ok',)
         for table in ('users','beta_invitations','beta_family_requests','attempts','topics'):

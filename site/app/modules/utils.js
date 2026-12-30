@@ -187,8 +187,8 @@ function _gcdBig(a, b) {
 
 function _parseExactFrac(raw) {
   let s = String(raw ?? '').trim().replace(/,/g, '.').replace(/\s+/g, '').replace(/[−–—]/g, '-');
-  if (!s) return null;
-  const fm = s.match(/^(-?\d+)\/(-?\d+)$/);
+  if (!s || s.length > 4096) return null;
+  const fm = s.match(/^([+-]?\d+)\/([+-]?\d+)$/);
   if (fm) {
     let n = BigInt(fm[1]);
     let d = BigInt(fm[2]);
@@ -197,7 +197,7 @@ function _parseExactFrac(raw) {
     const g = _gcdBig(n, d);
     return { n: n / g, d: d / g };
   }
-  const dm = s.match(/^(-?)(\d+)(?:\.(\d+))?$/);
+  const dm = s.match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
   if (dm) {
     const sign = dm[1] === '-' ? -1n : 1n;
     const intPart = dm[2];

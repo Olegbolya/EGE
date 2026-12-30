@@ -324,23 +324,26 @@ def test_games_upgrade(monkeypatch):
 
     monkeypatch.setattr(settings, "PUBLICATION_MODE", "development")
     engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    topic = next(t for t in TOPICS_SEED if t["id"] == "inf-7")
-    with Session(engine) as db:
-        db.add(Topic(**topic))
-        db.flush()
-        for i, data in enumerate(skill_bank.archived_variants(topic), 888):
-            row = Task(id=i, **data)
-            db.add(row)
+    try:
+        Base.metadata.create_all(engine)
+        topic = next(t for t in TOPICS_SEED if t["id"] == "inf-7")
+        with Session(engine) as db:
+            db.add(Topic(**topic))
             db.flush()
-            register_task_governance(db, row)
-        db.commit()
-        for _ in range(2):
-            skill_bank.seed_skills(db, [topic])
+            for i, data in enumerate(skill_bank.archived_variants(topic), 888):
+                row = Task(id=i, **data)
+                db.add(row)
+                db.flush()
+                register_task_governance(db, row)
             db.commit()
-        rows = list(db.scalars(select(Task).order_by(Task.id)))
-        assert len(rows) == 24
-        assert rows[11].id == 899 and rows[11].answer == "14"
-        for row in rows:
-            assert is_task_publishable(db, row, channel="free_practice")[0] == (row.id > 899)
-            assert not is_task_publishable(db, row, mode="commercial", channel="free_practice")[0]
+            for _ in range(2):
+                skill_bank.seed_skills(db, [topic])
+                db.commit()
+            rows = list(db.scalars(select(Task).order_by(Task.id)))
+            assert len(rows) == 24
+            assert rows[11].id == 899 and rows[11].answer == "14"
+            for row in rows:
+                assert is_task_publishable(db, row, channel="free_practice")[0] == (row.id > 899)
+                assert not is_task_publishable(db, row, mode="commercial", channel="free_practice")[0]
+    finally:
+        engine.dispose()

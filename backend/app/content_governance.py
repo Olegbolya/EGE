@@ -1036,18 +1036,25 @@ def build_content_inventory(db: Session) -> dict[str, Any]:
         "static_demo_sets": ["EXAMQ", "DIAGQ", "MTASKS", "CTASKS", "SAMPLES"],
     }
 
+def preview_leaf_versions(db: Session, tasks: list[Task]) -> frozenset[int]:
+    """Request-scoped fast path ONLY for dependency-free development previews.
+
+    This is not a permission cache. Strict publication still traverses all rights,
+    reviews and releases in is_task_publishable; nothing survives this request.
+    Missing, withdrawn, declared or linked dependencies are never fast-pathed.
+    """
+    ids = {task.content_version_id for task in tasks if task.content_version_id}
+    if not ids:
+        return frozenset()
+    leaves = db.execute(select(ContentVersion.id, ContentVersion.declared_dependencies).where(
+        ContentVersion.id.in_(ids), ContentVersion.withdrawn.is_(False),
+        ~select(ContentDependency.id).where(ContentDependency.version_id == ContentVersion.id).exists(),
+    ))
+    return frozenset(vid for vid, declared in leaves if not declared)
+
+
 def available_practice(db, stmt):
-    """Batch version lookups for a single list request. Complex items use full closure."""
     rows = list(db.scalars(stmt))
-    roots = frozenset()
-    if rows:
-        ids = {t.content_version_id for t in rows if t.content_version_id}
-        leaves = db.execute(
-            select(ContentVersion.id, ContentVersion.declared_dependencies)
-            .where(ContentVersion.id.in_(ids), ContentVersion.withdrawn.is_(False),
-                   ~select(ContentDependency.id).where(
-                       ContentDependency.version_id == ContentVersion.id).exists())
-        )
-        roots = frozenset(vid for vid, declared in leaves if not declared)
-    return [t for t in rows if is_task_publishable(
-        db, t, channel="free_practice", _clean_roots=roots)[0]]
+    roots = preview_leaf_versions(db, rows)
+    return [task for task in rows if is_task_publishable(
+        db, task, channel="free_practice", _clean_roots=roots)[0]]

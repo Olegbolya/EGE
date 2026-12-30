@@ -1,0 +1,7 @@
+{
+  "base_url": "https://beta.example.invalid",
+  "token_file": "/etc/bez-shpor/monitor.token",
+  "state_file": "/var/lib/bez-shpor-monitor-watchdog/state.json",
+  "timeout_seconds": 5,
+  "notify_argv": ["/usr/local/libexec/bez-shpor-notify"]
+}

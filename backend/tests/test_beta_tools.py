@@ -34,12 +34,13 @@ def test_beta_tutor_requires_release_budget_and_clean_question(monkeypatch):
 def test_beta_ocr_only_internal(monkeypatch):
     monkeypatch.setattr(settings, "BETA_MODE", True)
     monkeypatch.setattr(settings, "BETA_LOCAL_TEST", False)
-    image = base64.b64encode(b"sample").decode()
+    data = b"\x89PNG\r\n\x1a\n" + b"synthetic-header-only"
+    image = base64.b64encode(data).decode()
     urls = []
 
     def fake_post(self, url, **kwargs):
         urls.append(url)
-        assert kwargs == {"content": b"sample"}
+        assert kwargs == {"content": data}
         return gateway.httpx.Response(200, request=gateway.httpx.Request("POST", url), json={"text": "129"})
 
     monkeypatch.setattr(gateway.httpx.Client, "post", fake_post)

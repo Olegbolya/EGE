@@ -346,6 +346,11 @@ def diagnostic_start(
                         break
         selected_tasks.extend(picked)
 
+    if settings.BETA_MODE:
+        from app.beta_analytics import record_event
+        for subject in sorted({task.subject for task in selected_tasks}):
+            record_event(db, user, 'diagnostic_open', exam_type=ex, subject=subject)
+        db.commit()
     return {
         "exam_type": ex,
         "subjects": subj_list,
@@ -382,8 +387,14 @@ def diagnostic_submit(
     wrong_topics: set[str] = set()
     right_topics: set[str] = set()
 
+    seen_task_ids = set()
     for ans in payload.answers:
+        if ans.task_id in seen_task_ids:
+            raise HTTPException(422, "Задача диагностики не может быть отправлена дважды.")
+        seen_task_ids.add(ans.task_id)
         task = db.get(Task, ans.task_id)
+        if task and task.exam_type != payload.exam_type:
+            raise HTTPException(422, "Задача относится к другому экзамену.")
         if not task or not is_task_publishable(db, task, channel="assessment")[0]:
             continue
         is_ok = bool(evaluate_task_answer(ans.answer, task)["ok"]) if ans.answer.strip() else False
@@ -516,6 +527,7 @@ def diagnostic_submit(
                 "exam_type": payload.exam_type,
                 "accuracy_pct": accuracy_pct,
                 "weak_count": len(weak_set),
+                "subjects": sorted({d['subject'] for d in details}),
             },
         )
     )

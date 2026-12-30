@@ -17,7 +17,7 @@ from app.content_governance import (
 )
 from app.database import Base, SessionLocal, engine
 from app.models import Task
-from app.routers import admin, auth, social, beta, billing, exams, learning, parent, public, tutor
+from app.routers import operations, privacy, feedback_review, content, admin, auth, social, beta, billing, exams, learning, parent, public, tutor
 from app.seed import seed_database
 
 
@@ -57,6 +57,14 @@ def _apply_schema_migrations(target_engine) -> None:
             ("attribution_text", "TEXT"),
             ("responsible_id", "INTEGER"),
             ("content_version_id", "INTEGER"),
+        ],
+        "beta_daily_spend": [(name, "INTEGER NOT NULL DEFAULT 0") for name in
+                             ("llm_reserved_kopeks", "tts_reserved_kopeks", "llm_calls", "tts_calls")],
+        "mock_exams": [
+            ("mode", "VARCHAR(12) NOT NULL DEFAULT 'quick'"),
+            ("answer_draft", "JSON NOT NULL DEFAULT '{}'"),
+            ("draft_revision", "INTEGER NOT NULL DEFAULT 0"),
+            ("issued_snapshots", "JSON NOT NULL DEFAULT '[]'"),
         ],
         "notifications": [("child_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE")],
         "users": [
@@ -248,7 +256,7 @@ async def closed_beta_gate(request: Request, call_next):
             or path in ("/api/tariffs", "/api/leads", "/api/site-assistant")
             or (path.startswith("/api/auth/id/") and path != "/api/auth/id/options")):
         return deny()
-    public = {"/api/health", "/api/auth/id/options", "/api/auth/login", "/api/auth/register", "/api/legal/operator"}
+    public = {"/api/beta/operations/monitor-check", "/api/health", "/api/auth/id/options", "/api/auth/login", "/api/auth/register", "/api/legal/operator", "/api/beta/password-reset"}
     if path not in public and path not in {"/api/beta/legal/terms", "/api/beta/legal/privacy", "/api/beta/legal/consent"}:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not token:
@@ -261,7 +269,7 @@ async def closed_beta_gate(request: Request, call_next):
         user = await run_in_threadpool(resolve)
         if user is None:
             return deny(401, "Сессия недействительна или доступ отозван.")
-        common = path in ("/api/auth/me", "/api/profile", "/api/notifications", "/api/notifications/read", "/api/feedback", "/api/meta/version", "/api/events")
+        common = path.startswith("/api/privacy/") or path in ("/api/auth/me", "/api/profile", "/api/notifications", "/api/notifications/read", "/api/feedback", "/api/meta/version", "/api/events")
         if user.role == "parent" and not (common or path.startswith(("/api/parent/", "/api/beta/family"))):
             return deny()
         if user.role == "student" and (path.startswith("/api/admin/") or
@@ -273,6 +281,27 @@ async def closed_beta_gate(request: Request, call_next):
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.middleware("http")
+async def operational_metrics(request: Request, call_next):
+    if not settings.BETA_MODE or not request.url.path.startswith('/api/'):
+        return await call_next(request)
+    import time
+    from starlette.concurrency import run_in_threadpool
+    started=time.monotonic();status=500
+    try:
+        response=await call_next(request);status=response.status_code
+        return response
+    finally:
+        elapsed=time.monotonic()-started
+        def record():
+            from app.operations import record_http
+            with SessionLocal() as db:record_http(db,status,elapsed)
+        try:await run_in_threadpool(record)
+        except Exception:
+            import logging
+            logging.getLogger('beta.operations').error('Aggregate metrics write failed; inspect database availability.')
 
 
 app.add_middleware(
@@ -308,6 +337,8 @@ def student_build_metadata(db=Depends(get_db)):
 
 for _r in (
     public_routes,
+    privacy.router,
+    operations.router,
     beta.router,
     auth.router,
     social.router,
@@ -317,5 +348,7 @@ for _r in (
     billing.router,
     parent.router,
     admin.router,
+    content.router,
+    feedback_review.router,
 ):
     app.include_router(_r)

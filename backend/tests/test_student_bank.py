@@ -101,32 +101,35 @@ def test_student_policy(monkeypatch):
     from app.generators import generate_task
     monkeypatch.setattr(settings,"PUBLICATION_MODE","development")
     engine=create_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        db.add_all(Topic(**t) for t in TOPICS_SEED)
-        db.flush()
-        skill_bank.seed_skills(db,TOPICS_SEED)
-        check_bank.seed_checks(db,TOPICS_SEED)
-        legacy=Task(**generate_task("math-1",1,seed=123))
-        db.add(legacy)
-        db.flush()
-        for ch in ("free_practice","assessment","exam"):
-            assert not is_task_publishable(db,legacy,channel=ch)[0]
-        for t in TOPICS_SEED:
-            tid=t["id"]
-            items=_ensure_test_tasks(db,tid,exclude_norm_hashes=_lecture_statement_norm_hashes(tid),
-                                    exclude_family_ids=_lecture_structural_family_ids(tid))
-            assert Counter(x.difficulty for x in items)=={1:4,2:3,3:2}, tid
-            assert not any(is_task_publishable(db,x)[0] for x in items)
-        for sub,exam,mode in product(("inf","math"),("oge","ege"),("full","quick")):
-            chosen,_=_assemble_mock_exam_tasks(db,sub,exam,mode)
-            assert len({r.id for r in chosen})==(18 if mode=="full" else 10)
-            assert all(r.template_version==check_bank.VERSION for r in chosen)
-        row=db.scalar(select(Task).where(Task.template_version==skill_bank.VERSION))
-        assert is_task_publishable(db,row)[0]
-        row.answer="9999999"
-        assert not is_task_publishable(db,row)[0]
-        assert not is_task_publishable(db,row,mode="commercial")[0]
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            db.add_all(Topic(**t) for t in TOPICS_SEED)
+            db.flush()
+            skill_bank.seed_skills(db,TOPICS_SEED)
+            check_bank.seed_checks(db,TOPICS_SEED)
+            legacy=Task(**generate_task("math-1",1,seed=123))
+            db.add(legacy)
+            db.flush()
+            for ch in ("free_practice","assessment","exam"):
+                assert not is_task_publishable(db,legacy,channel=ch)[0]
+            for t in TOPICS_SEED:
+                tid=t["id"]
+                items=_ensure_test_tasks(db,tid,exclude_norm_hashes=_lecture_statement_norm_hashes(tid),
+                                        exclude_family_ids=_lecture_structural_family_ids(tid))
+                assert Counter(x.difficulty for x in items)=={1:4,2:3,3:2}, tid
+                assert not any(is_task_publishable(db,x)[0] for x in items)
+            for sub,exam,mode in product(("inf","math"),("oge","ege"),("full","quick")):
+                chosen,_=_assemble_mock_exam_tasks(db,sub,exam,mode)
+                assert len({r.id for r in chosen})==(18 if mode=="full" else 10)
+                assert all(r.template_version==check_bank.VERSION for r in chosen)
+            row=db.scalar(select(Task).where(Task.template_version==skill_bank.VERSION))
+            assert is_task_publishable(db,row)[0]
+            row.answer="9999999"
+            assert not is_task_publishable(db,row)[0]
+            assert not is_task_publishable(db,row,mode="commercial")[0]
+    finally:
+        engine.dispose()
 
 
 def test_archive_survives_restart_but_never_returns_to_students(monkeypatch):
@@ -137,23 +140,26 @@ def test_archive_survives_restart_but_never_returns_to_students(monkeypatch):
     monkeypatch.setattr(settings, "ENABLE_DEMO_LOGIN", False)
     monkeypatch.setattr(settings, "PUBLICATION_MODE", "development")
     engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        _initialize_bank(db)
-        counts = Counter(db.scalars(select(Task.template_version)))
-        assert counts == {skill_bank.VERSION: 624, check_bank.VERSION: 936}
-        archived = Task(**generate_task("math-1", 1, seed=123))
-        db.add(archived)
-        db.flush()
-        register_task_governance(db, archived)
-        db.commit()
-        archived_id = archived.id
-        _initialize_bank(db)
-        assert Counter(db.scalars(select(Task.template_version))) == counts + Counter([archived.template_version])
-        for mode in ("development", "commercial"):
-            monkeypatch.setattr(settings, "PUBLICATION_MODE", mode)
-            for channel in ("free_practice", "assessment", "exam", "audio", "external_ai"):
-                ok, reason = is_task_publishable(db, db.get(Task, archived_id), channel=channel)
-                assert not ok and "текущий набор" in reason
-                query = select(Task.id).where(Task.id == archived_id)
-                assert db.scalar(apply_task_publishable_sql_filter(query, channel=channel)) is None
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            _initialize_bank(db)
+            counts = Counter(db.scalars(select(Task.template_version)))
+            assert counts == {skill_bank.VERSION: 624, check_bank.VERSION: 936}
+            archived = Task(**generate_task("math-1", 1, seed=123))
+            db.add(archived)
+            db.flush()
+            register_task_governance(db, archived)
+            db.commit()
+            archived_id = archived.id
+            _initialize_bank(db)
+            assert Counter(db.scalars(select(Task.template_version))) == counts + Counter([archived.template_version])
+            for mode in ("development", "commercial"):
+                monkeypatch.setattr(settings, "PUBLICATION_MODE", mode)
+                for channel in ("free_practice", "assessment", "exam", "audio", "external_ai"):
+                    ok, reason = is_task_publishable(db, db.get(Task, archived_id), channel=channel)
+                    assert not ok and "текущий набор" in reason
+                    query = select(Task.id).where(Task.id == archived_id)
+                    assert db.scalar(apply_task_publishable_sql_filter(query, channel=channel)) is None
+    finally:
+        engine.dispose()

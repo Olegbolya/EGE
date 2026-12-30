@@ -1294,14 +1294,8 @@ def admin_funnel(
     db: Session = Depends(get_db),
 ):
     if settings.BETA_MODE:
-        from app.beta import cohort
-        ids = select(User.id).where(User.role == "student", User.beta_cohort == cohort())
-        count = lambda model, *filters: db.scalar(select(func.count(model.id)).where(*filters)) or 0
-        return {"landing_views": 0, "diagnostic_complete": count(AnalyticsEvent, AnalyticsEvent.user_id.in_(ids), AnalyticsEvent.event == "diagnostic_complete"),
-                "students_total": count(User, User.id.in_(ids)), "lectures_completed": count(LectureCompletion, LectureCompletion.user_id.in_(ids)),
-                "tests_passed": count(TestSubmission, TestSubmission.user_id.in_(ids), TestSubmission.passed.is_(True)),
-                "mock_exams_finished": count(MockExam, MockExam.user_id.in_(ids), MockExam.status == "finished"),
-                "orders_paid": 0, "feedback_total": count(Lead, Lead.kind == "beta_feedback", Lead.meta["cohort"].as_string() == cohort()), "cohort": cohort()}
+        from app.beta_analytics import funnel
+        return funnel(db)
     landing_views = db.scalar(
         select(func.count(AnalyticsEvent.id)).where(AnalyticsEvent.event == "landing_view")
     ) or 0
@@ -1343,6 +1337,23 @@ def submit_beta_feedback(
     from app.lectures import get_lecture
     context = {}
     topic_id = payload.topic_id
+    if payload.tutor_message_id is not None:
+        # No guessing other pupils' chats and no automatic full-conversation copy.
+        message = db.get(TutorMessage, payload.tutor_message_id)
+        if not message or message.user_id != user.id or message.role != "assistant":
+            raise HTTPException(404, "\u041e\u0442\u0432\u0435\u0442 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d.")
+        if (payload.task_id is not None or payload.segment_id is not None
+                or payload.content_version_id is not None
+                or (topic_id and topic_id != message.topic_id)):
+            raise HTTPException(400, "\u041d\u0435\u0441\u043e\u0432\u043c\u0435\u0441\u0442\u0438\u043c\u044b\u0435 \u043a\u043e\u043d\u0442\u0435\u043a\u0441\u0442\u044b \u043e\u0442\u0437\u044b\u0432\u0430.")
+        import hashlib
+        topic_id = message.topic_id
+        context["tutor_message_id"] = message.id
+        context["reply_sha256"] = hashlib.sha256(message.content.encode()).hexdigest()
+        # The selected assistant reply is explicitly shared by pressing Send.
+        # No user message, previous reply, photo, or student answer is copied.
+        context["reported_reply"] = anonymize_text(message.content, extra_names=user.name.split())
+        context["report_scope"] = "selected_assistant_reply_only"
     if payload.task_id is not None:
         task = db.get(Task, payload.task_id)
         if not task or (topic_id and task.topic_id != topic_id):
@@ -1382,7 +1393,7 @@ def submit_beta_feedback(
         email="" if settings.BETA_MODE or user.password_hash == "!social" else user.email,
         topic=f"Бета-отзыв ({payload.area}) · {payload.rating}/5",
         message=anonymize_text(payload.message.strip(), extra_names=user.name.split()) if settings.BETA_MODE else payload.message.strip(),
-        meta={"rating": payload.rating, "area": payload.area, "role": user.role, **context,
+        meta={"rating": payload.rating, "area": payload.area, "role": user.role, "user_id": user.id, **context,
               "cohort": user.beta_cohort},
         status="new",
     )

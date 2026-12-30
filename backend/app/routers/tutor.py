@@ -159,16 +159,29 @@ def tutor_chat(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if settings.BETA_MODE and payload.task_id:
-        from app.content_governance import is_task_publishable
-        if not is_task_publishable(db, db.get(Task, payload.task_id), channel="free_practice")[0]:
-            raise HTTPException(403, "Материал недоступен.")
-    if is_commercial_mode() and payload.lecture_segment_id:
-        lecture = get_lecture(payload.topic_id) if payload.topic_id else None
+    # Resolve context on the server. A client cannot invent a fragment, mix
+    # subjects, or use one published segment to transmit a different one.
+    topic_id = payload.topic_id
+    task = db.get(Task, payload.task_id) if payload.task_id else None
+    if payload.task_id and (not task or (topic_id and task.topic_id != topic_id)):
+        raise HTTPException(400, "\u041d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u043a\u043e\u043d\u0442\u0435\u043a\u0441\u0442 \u0437\u0430\u0434\u0430\u043d\u0438\u044f.")
+    topic_id = topic_id or (task.topic_id if task else None)
+    topic = db.get(Topic, topic_id) if topic_id else None
+    if topic_id and (not topic or topic.subject != payload.subject):
+        raise HTTPException(400, "\u0422\u0435\u043c\u0430 \u043d\u0435 \u0441\u043e\u043e\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u043f\u0440\u0435\u0434\u043c\u0435\u0442\u0443.")
+    segment = None
+    if payload.lecture_segment_id:
+        lecture = get_lecture(topic_id) if topic_id else None
         segment = next((s for s in (lecture or {}).get("segments", [])
                         if s.get("id") == payload.lecture_segment_id), None)
-        if not segment or not lecture_version(db, segment, "free_practice"):
-            raise HTTPException(403, "Этот фрагмент лекции пока недоступен.")
+        if not segment:
+            raise HTTPException(400, "\u0424\u0440\u0430\u0433\u043c\u0435\u043d\u0442 \u043d\u0435 \u043f\u0440\u0438\u043d\u0430\u0434\u043b\u0435\u0436\u0438\u0442 \u0442\u0435\u043c\u0435.")
+        if is_commercial_mode() and not lecture_version(db, segment, "free_practice"):
+            raise HTTPException(403, "\u042d\u0442\u043e\u0442 \u0444\u0440\u0430\u0433\u043c\u0435\u043d\u0442 \u043b\u0435\u043a\u0446\u0438\u0438 \u043f\u043e\u043a\u0430 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d.")
+    if settings.BETA_MODE and task:
+        from app.content_governance import is_task_publishable
+        if not is_task_publishable(db, task, channel="free_practice")[0]:
+            raise HTTPException(403, "\u041c\u0430\u0442\u0435\u0440\u0438\u0430\u043b \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d.")
     check_rate_limit(f"tutor_chat:{user.id}", 30, 60)
     sub = _get_active_subscription(db, user.id)
     quota = _get_quota(db, user)
@@ -188,6 +201,17 @@ def tutor_chat(
                 external_ai_allowed = False
                 task_statement = None
 
+    lecture_context = None
+    lecture_local_reply = None
+    if segment:
+        lecture_context = "\n".join(str(segment.get(k) or "") for k in
+                                    ("title", "speech", "formula_or_code"))
+        lecture_local_reply = ("\u041e\u0431\u044a\u044f\u0441\u043d\u0435\u043d\u0438\u0435 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440\u0430 \u043a \u0442\u0435\u043a\u0443\u0449\u0435\u043c\u0443 \u0444\u0440\u0430\u0433\u043c\u0435\u043d\u0442\u0443: "
+                               + str(segment.get("title") or "") + "\n\n"
+                               + str(segment.get("plain_explanation") or segment.get("speech") or ""))
+        if not lecture_version(db, segment, "external_ai"):
+            external_ai_allowed = False
+
     meta = MASCOT_META[payload.subject]
     # Save user message
     db.add(
@@ -197,7 +221,7 @@ def tutor_chat(
             role="user",
             mascot=meta["mascot"],
             content=payload.message.strip(),
-            topic_id=payload.topic_id,
+            topic_id=topic_id,
             task_id=payload.task_id,
             lecture_segment_id=payload.lecture_segment_id,
         )
@@ -210,7 +234,7 @@ def tutor_chat(
             return False
         try:
             with SessionLocal() as budget:
-                reserve_calls(budget, user, settings.BETA_LLM_MAX_KOPEKS)
+                reserve_calls(budget, user, settings.BETA_LLM_MAX_KOPEKS, kind="llm", topic_id=payload.topic_id or (task.topic_id if payload.task_id and task else None))
             return True
         except HTTPException:
             return False
@@ -219,33 +243,34 @@ def tutor_chat(
         reserve_beta_chat=reserve_beta_chat if settings.BETA_MODE else None,
         subject=payload.subject,
         message=payload.message,
-        topic_id=payload.topic_id,
+        topic_id=topic_id,
         task_statement=task_statement,
         lecture_segment_id=payload.lecture_segment_id,
+        lecture_context=lecture_context,
+        lecture_local_reply=lecture_local_reply,
         lite_mode=lite_mode,
         external_ai_allowed=external_ai_allowed,
         user_name=user.name,
     )
 
-    # Save assistant message
-    db.add(
-        TutorMessage(
+    # Save only the screened reply; never retain rejected provider output.
+    assistant_message = TutorMessage(
             user_id=user.id,
             subject=payload.subject,
             role="assistant",
             mascot=result["mascot"],
             content=result["reply"],
-            topic_id=payload.topic_id,
+            topic_id=topic_id,
             task_id=payload.task_id,
             lecture_segment_id=payload.lecture_segment_id,
             cache_hit=result["cache_hit"],
             blocked_cheatsheet=result["blocked_cheatsheet"],
             lite_mode=result["lite_mode"],
         )
-    )
+    db.add(assistant_message)
 
     # Consume Fair Use quota only if not a Level-0 FAQ cache hit and not a blocked cheatsheet
-    if sub and not result["cache_hit"] and not result["blocked_cheatsheet"]:
+    if sub and not result["cache_hit"] and not result["blocked_cheatsheet"] and not result.get("safety_reason"):
         sub.messages_used += 1
 
     _touch_streak(user)
@@ -256,6 +281,8 @@ def tutor_chat(
         "mascot": result["mascot"],
         "mascot_name": result["mascot_name"],
         "reply": result["reply"],
+        "message_id": assistant_message.id,
+        "safety_reason": result.get("safety_reason"),
         "cache_hit": result["cache_hit"],
         "blocked_cheatsheet": result["blocked_cheatsheet"],
         "lite_mode": result["lite_mode"],
@@ -298,49 +325,36 @@ def tutor_check_part2(
     combined_sol = (payload.solution or "").strip()
     ocr_provider: str | None = None
     ocr_note: str | None = None
+    # Recognition is a separate, ungraded step. Even confident OCR must be
+    # corrected/confirmed by the pupil before any solution analysis.
     if payload.image_base64:
         ocr_text, ocr_provider = extract_text_from_image_b64(payload.image_base64)
-        if ocr_text:
-            combined_sol = f"{combined_sol}\n\n[Распознано с фото]:\n{ocr_text}".strip()
-            ocr_note = "Текст решения успешно распознан с фото — проверь ниже и при желании дополни."
-        elif ocr_provider == "ocr-too-large":
-            return {
-                "score": 0,
-                "max_points": payload.max_points,
-                "verdict": "Файл слишком большой",
-                "criteria_md": "Фото должно быть не больше 5 МБ (JPG, PNG или WEBP). Сожми снимок или вставь решение текстом.",
-                "blocked_cheatsheet": False,
-                "provider": "ocr-validation",
-                "ocr_note": "Размер фото превышает 5 МБ.",
-                "free_demo": free_demo,
-                "quota": _get_quota(db, user),
-            }
-        elif ocr_provider in ("ocr-invalid-format", "ocr-invalid-base64"):
-            return {
-                "score": 0,
-                "max_points": payload.max_points,
-                "verdict": "Неподдерживаемый формат фото",
-                "criteria_md": "Загрузи фото решения в формате JPG, PNG или WEBP, либо введи шаги текстом.",
-                "blocked_cheatsheet": False,
-                "provider": "ocr-validation",
-                "ocr_note": "Неподдерживаемый формат изображения.",
-                "free_demo": free_demo,
-                "quota": _get_quota(db, user),
-            }
+        text = (ocr_text or "").strip() if isinstance(ocr_text, str) else ""
+        if len(text) > 4000:
+            text = ""
+            ocr_provider = "ocr-text-too-long"
+        if text:
+            message = "Проверь распознанный текст, исправь числа, знаки и формулы. Затем подтверди его и отправь отдельно."
         else:
-            ocr_note = "Не удалось автоматически распознать рукописный текст с фото — перепиши или поправь ключевые шаги текстом (квота не списана)."
-
+            message = ("Распознанный текст длиннее 4000 символов. Сними меньшую область или введи решение вручную; текст не обрезан для оценки." if ocr_provider == "ocr-text-too-long" else "Фото не удалось распознать. Введи решение вручную или повтори снимок; оценка не выставлена и квота не списана.")
+        return {
+            "score": None, "max_points": payload.max_points,
+            "verification_status": "needs_confirmation" if text else "unavailable",
+            "requires_confirmation": bool(text), "recognized_text": text,
+            "verdict": "Требуется проверка текста" if text else "Распознавание недоступно",
+            "criteria_md": message, "ocr_note": message, "ocr_provider": ocr_provider,
+            "provider": "ocr-preview", "blocked_cheatsheet": False,
+            "free_demo": free_demo, "quota": _get_quota(db, user),
+        }
+    if payload.from_ocr and not payload.ocr_confirmed:
+        raise HTTPException(422, "Сначала проверь и подтверди распознанный текст.")
     if not combined_sol:
         return {
-            "score": 0,
-            "max_points": payload.max_points,
-            "verdict": "Нужен текст или чёткое фото решения",
-            "criteria_md": ocr_note or "Приложи более чёткое фото тетради или впиши свои шаги решения текстом.",
-            "blocked_cheatsheet": False,
-            "provider": ocr_provider or "ocr-empty",
-            "ocr_note": ocr_note,
-            "free_demo": free_demo,
-            "quota": _get_quota(db, user),
+            "score": None, "max_points": payload.max_points,
+            "verification_status": "unavailable", "verdict": "Нужен текст решения",
+            "criteria_md": "Впиши свои шаги решения. Отсутствие текста не считается ошибочным ответом.",
+            "blocked_cheatsheet": False, "provider": "empty-solution",
+            "ocr_note": None, "free_demo": free_demo, "quota": _get_quota(db, user),
         }
 
     result = check_part2_solution(
@@ -350,7 +364,7 @@ def tutor_check_part2(
         student_solution=combined_sol,
         max_points=payload.max_points,
         user_name=user.name,
-        has_image_or_document=bool(payload.image_base64),
+        has_image_or_document=bool(payload.image_base64 or payload.from_ocr),
     )
 
     if not result["blocked_cheatsheet"] and result.get("verification_status") == "verified":
@@ -486,8 +500,16 @@ def tts_synthesize(
     from app.beta import reserve_tts
     if settings.BETA_MODE and (not settings.BETA_TTS_ENABLED or settings.BETA_LOCAL_TEST):
         raise HTTPException(503, "Серверная озвучка в бете отключена. Доступен текст лекции.")
+    cost_topic_id = None
+    if payload.task_id:
+        cost_task = db.get(Task, payload.task_id)
+        cost_topic_id = cost_task.topic_id if cost_task else None
+    if payload.lecture_segment_id:
+        from app.lectures import LECTURES
+        cost_topic_id = next((tid for tid, lecture in LECTURES.items()
+                              if any(s.get('id') == payload.lecture_segment_id for s in lecture['segments'])), None)
     try:
-        kwargs = {"before_provider_calls": lambda n: reserve_tts(db, _current_user, n)} if settings.BETA_MODE else {}
+        kwargs = {"before_provider_calls": lambda n: reserve_tts(db, _current_user, n, topic_id=cost_topic_id)} if settings.BETA_MODE else {}
         audio, media_type, hit, voice, timings = synthesize_speech_with_timings(payload.text, payload.mascot, **kwargs)
     except (RuntimeError, httpx.HTTPError) as exc:
         logger.warning("TTS unavailable (%s): %s", payload.mascot, exc)

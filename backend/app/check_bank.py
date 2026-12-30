@@ -4,7 +4,7 @@ from app.content_governance import is_family_withdrawn, register_task_governance
 from app.generators import _attach_generator_meta
 from app.models import Task
 
-VERSION = "checks-dec28-v1"
+VERSION = "checks-2026-12-v2"
 
 
 def check(t, n, d):
@@ -82,7 +82,7 @@ def check(t, n, d):
                    [2*n+2*k,n,k*(2*n+k)], f"Сложение даёт 2x = {2*n+2*k}. Вычитание даёт 2y = {2*n}. Разность квадратов равна произведению суммы и разности.")
     if t == "oge-math-3":
         return ask(f"Один из острых углов прямоугольного треугольника равен {2*n}°. Ответ дайте в градусах.",
-                   ["Чему равен второй острый угол", "Какова разность большего и меньшего острых углов", "Какой меньший угол образуют при пересечении биссектрисы прямого угла и меньшего острого угла"],
+                   ["Чему равен второй острый угол", "Какова разность большего и меньшего острых углов", "Какой меньший угол образуют при пересечении прямые, содержащие внутренние биссектрисы прямого угла и меньшего острого угла"],
                    [90-2*n,90-4*n,45+n], f"Второй угол {90-2*n}°. Половины прямого и меньшего острого углов равны 45° и {n}°. Их сумма даёт меньший угол как внешний угол треугольника.")
     if t == "oge-math-4":
         return ask(f"Первый член геометрической прогрессии равен {n}, знаменатель 2.",
@@ -250,11 +250,10 @@ def seed_checks(db, topics):
     from app.content_governance import is_commercial_mode
     if is_commercial_mode():
         return
-    existing = set(db.scalars(select(Task.norm_hash)))
-    seeded = set(db.scalars(select(Task.topic_id).where(Task.template_version == VERSION)))
+    # Scope deduplication to this release: unchanged statements in archived
+    # releases must not leave the new release incomplete after an upgrade.
+    existing = set(db.scalars(select(Task.norm_hash).where(Task.template_version == VERSION)))
     for topic in topics:
-        if topic["id"] in seeded:
-            continue
         withdrawn = {f"check:{topic['id']}:{d}" for d in (1,2,3)
                      if is_family_withdrawn(db, topic["id"], f"check:{topic['id']}:{d}")}
         for item in variants(topic):

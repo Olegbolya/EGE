@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any
+from urllib.parse import urlsplit
+from app.tutor_safety import input_decision, output_reason, normalized, SAFE_FALLBACK
 
 import httpx
 
@@ -82,37 +84,36 @@ _HUMAN_RE = re.compile("|".join(_HUMAN_PATTERNS), re.IGNORECASE)
 
 
 def is_cheatsheet_request(message: str) -> bool:
-    return bool(_CHEATSHEET_RE.search(message or ""))
+    return bool(_CHEATSHEET_RE.search(normalized(message or "")))
 
 
 def wants_human_operator(message: str) -> bool:
     return bool(_HUMAN_RE.search(message or ""))
 
 
-_RU_CONTOUR_HOSTS = (
-    ".ru",
-    "yandex.net",
-    "yandex.ru",
-    "yandexcloud.net",
-    "sberdevices.ru",
-    "sberbank.ru",
-    "cloud.ru",
-    "gigachat",
-    "127.0.0.1",
-    "localhost",
-)
+def _provider_host(base_url: str | None) -> str:
+    try:
+        url = urlsplit(str(base_url or "").strip())
+        if url.scheme not in {"https", "http"} or url.username or url.password:
+            return ""
+        # Accessing port also rejects malformed port numbers.
+        _ = url.port
+        return (url.hostname or "").lower().rstrip(".")
+    except (ValueError, TypeError):
+        return ""
 
 
 def is_yandex_cloud_url(base_url: str | None) -> bool:
-    u = str(base_url or "").strip().lower()
-    return any(h in u for h in ("api.cloud.yandex.net", "llm.api.cloud.yandex.net", "ocr.api.cloud.yandex.net"))
+    return _provider_host(base_url) in {
+        "api.cloud.yandex.net", "llm.api.cloud.yandex.net", "ocr.api.cloud.yandex.net"}
 
 
 def is_russian_contour_url(base_url: str | None) -> bool:
-    u = str(base_url or "").strip().lower()
-    if not u:
-        return False
-    return any(h in u for h in _RU_CONTOUR_HOSTS)
+    """Classify configured hosts, not legal data residency. No substring matching."""
+    host = _provider_host(base_url)
+    return bool(host) and (host in {"127.0.0.1", "localhost", "::1"}
+        or any(host == suffix or host.endswith("." + suffix)
+               for suffix in ("ru", "yandex.net", "yandexcloud.net")))
 
 
 def is_foreign_llm_url(base_url: str | None) -> bool:
@@ -185,13 +186,14 @@ def _send_chat(base_url, api_key, model, system_prompt, user_prompt):
         "max_tokens": 450,
     }
     try:
-        with httpx.Client(timeout=settings.LLM_TIMEOUT_SEC) as client:
+        with httpx.Client(timeout=settings.LLM_TIMEOUT_SEC, trust_env=False, follow_redirects=False) as client:
             resp = client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
-            return data["choices"][0]["message"]["content"].strip()
+            reply = data["choices"][0]["message"]["content"]
+            return reply.strip() if isinstance(reply, str) and len(reply) <= 12000 else None
     except Exception as exc:
-        logger.warning("LLM provider call failed (%s): %s", base_url, exc)
+        logger.warning("LLM provider call failed: %s", type(exc).__name__)
         return None
 
 
@@ -263,7 +265,7 @@ def _builtin_mascot_reply(
     if "while" in text or "//" in text or "%" in text or "остаток" in text:
         return (
             "Помни связку в Python:\n"
-            "• `//` — целочисленное деление (дробь отбрасывается),\n"
+            "• `//` — деление с округлением вниз: `-3 // 2 = -2`,\n"
             "• `%` — остаток от деления.\n"
             "В `while x > 0: x //= d` обязательно доведи трассировку до `x = 0` — шаг `1 // d = 0` тоже считается! "
             "На каком значении `x` остановился?"
@@ -304,9 +306,17 @@ def ask_mascot(
     user_name: str | None = None,
     has_image_or_document: bool = False,
     reserve_beta_chat=None,
+    lecture_context: str | None = None,
+    lecture_local_reply: str | None = None,
 ) -> dict[str, Any]:
     subj = subject if subject in MASCOT_META else "math"
     meta = MASCOT_META[subj]
+
+    decision = input_decision(message)
+    if decision:
+        return {"mascot": meta["mascot"], "mascot_name": meta["mascot_name"],
+                "reply": decision.reply, "cache_hit": False, "blocked_cheatsheet": False,
+                "lite_mode": True, "safety_reason": decision.reason}
 
     # 1. Policy check: No cheatsheets!
     if is_cheatsheet_request(message):
@@ -322,7 +332,7 @@ def ask_mascot(
 
     # 2. Level-0 FAQ cache for lecture segment
     faq_answer = find_segment_faq(topic_id, lecture_segment_id, message)
-    if faq_answer:
+    if faq_answer and not output_reason(faq_answer):
         return {
             "mascot": meta["mascot"],
             "mascot_name": meta["mascot_name"],
@@ -337,7 +347,7 @@ def ask_mascot(
         return {
             "mascot": meta["mascot"],
             "mascot_name": meta["mascot_name"],
-            "reply": "Для этого задания доступен разбор редактора. Открыть первый шаг.",
+            "reply": lecture_local_reply if lecture_local_reply and not output_reason(lecture_local_reply) else "Для этого задания доступен разбор редактора. Открыть первый шаг.",
             "cache_hit": False,
             "blocked_cheatsheet": False,
             "lite_mode": True,
@@ -348,7 +358,7 @@ def ask_mascot(
     extra_names = [p for p in str(user_name or "").split() if len(p) >= 3]
     user_prompt, safe_for_foreign, pii_markers = build_anonymized_math_prompt(
         message=message,
-        task_statement=task_statement,
+        task_statement="\n".join(v for v in (task_statement, lecture_context) if v),
         extra_names=extra_names,
         has_image_or_document=has_image_or_document,
     )
@@ -411,6 +421,11 @@ def ask_mascot(
             )
 
     if llm_reply:
+        reason = output_reason(llm_reply)
+        if reason:
+            return {"mascot": meta["mascot"], "mascot_name": meta["mascot_name"],
+                    "reply": SAFE_FALLBACK, "cache_hit": False, "blocked_cheatsheet": False,
+                    "lite_mode": True, "safety_reason": reason}
         return {
             "mascot": meta["mascot"],
             "mascot_name": meta["mascot_name"],
@@ -428,7 +443,7 @@ def ask_mascot(
             subject=subj,
             message=message,
             topic_id=topic_id,
-            task_statement=task_statement,
+            task_statement=task_statement or lecture_context,
             lite_mode=lite_mode,
         ),
         "cache_hit": False,
@@ -589,7 +604,7 @@ def check_part2_solution(
     user_name: str | None = None,
     has_image_or_document: bool = False,
 ) -> dict[str, Any]:
-    """Check an extended part-2 solution against FIPI criteria (with 152-FZ anonymization, foreign-API firewall & anti-cheatsheet guard)."""
+    """Provide preliminary solution feedback, not official scoring or legal certification."""
     extra_names = [p for p in str(user_name or "").split() if len(p) >= 3]
     clean_stmt = anonymize_text((statement or "").strip(), extra_names=extra_names)
     clean_sol = anonymize_text((student_solution or "").strip(), extra_names=extra_names)
@@ -601,10 +616,17 @@ def check_part2_solution(
     )
     max_pts = max(1, min(4, int(max_points or 2)))
 
+    decision = input_decision(f"{statement}\n{student_solution}")
+    if decision:
+        return {"score": None, "max_points": max_pts, "verdict": "\u0411\u0435\u0437 \u043e\u0446\u0435\u043d\u043a\u0438",
+                "criteria_md": decision.reply, "blocked_cheatsheet": False,
+                "verification_status": "unavailable", "provider": "local-safety",
+                "safety_reason": decision.reason}
+
     if is_cheatsheet_request(clean_sol) or is_cheatsheet_request(clean_stmt):
         meta = MASCOT_META.get(subject, MASCOT_META["math"])
         return {
-            "score": 0,
+            "score": None,
             "max_points": max_pts,
             "verdict": "Отклонено («без шпор»)",
             "criteria_md": meta["cheatsheet_refusals"][0],
@@ -615,7 +637,7 @@ def check_part2_solution(
 
     if len(clean_sol) < 12:
         return {
-            "score": 0,
+            "score": None,
             "max_points": max_pts,
             "verdict": "Нужна попытка решения",
             "criteria_md": (
@@ -629,7 +651,7 @@ def check_part2_solution(
 
     subj_label = "информатике" if subject == "inf" else "математике"
     sys_prompt = (
-        f"Ты — строгий, но доброжелательный эксперт ФИПИ по {subj_label} (ЕГЭ/ОГЭ, часть 2). "
+        f"Ты — учебный помощник по {subj_label}, не официальный эксперт. Твой отзыв предварительный и может быть ошибочным. "
         f"Проверь обезличенное решение ученика для задания КИМ №{kim_number} (максимум {max_pts} балл(а)). "
         "Формат ответа строго по пунктам:\n"
         f"1. Первая строка: `ОЦЕНКА: X/{max_pts}`\n"
@@ -678,20 +700,25 @@ def check_part2_solution(
         if raw_reply:
             provider = f"fallback:{settings.LLM_FALLBACK_MODEL}"
 
+    if raw_reply and output_reason(raw_reply):
+        return {"score": None, "max_points": max_pts, "verdict": "\u0411\u0435\u0437 \u043e\u0446\u0435\u043d\u043a\u0438",
+                "criteria_md": SAFE_FALLBACK, "blocked_cheatsheet": False,
+                "verification_status": "unavailable", "provider": "local-safety",
+                "safety_reason": output_reason(raw_reply)}
     if raw_reply:
         m = re.search(r"ОЦЕНКА\s*:\s*(\d+)\s*/\s*\d+", raw_reply, re.IGNORECASE)
         if m:
             score = max(0, min(max_pts, int(m.group(1))))
         else:
-            score = max(0, min(max_pts, 1))
-        verdict = "Зачтено полностью" if score >= max_pts else ("Частично зачтено" if score > 0 else "Нужна доработка")
+            score = None
+        verdict = "Предварительный отзыв модели; не официальная оценка"
         return {
             "score": score,
             "max_points": max_pts,
             "verdict": verdict,
             "criteria_md": raw_reply,
             "blocked_cheatsheet": False,
-            "verification_status": "verified",
+            "verification_status": "model_feedback",
             "provider": provider,
         }
 
@@ -737,6 +764,12 @@ def extract_text_from_image_b64(image_b64: str) -> tuple[str | None, str]:
 
     if len(decoded) > 5 * 1024 * 1024:
         return None, "ocr-too-large"
+    actual = ("PNG" if decoded.startswith(b"\x89PNG\r\n\x1a\n") else
+              "JPEG" if decoded.startswith(b"\xff\xd8\xff") else
+              "WEBP" if decoded.startswith(b"RIFF") and decoded[8:12] == b"WEBP" else None)
+    if actual is None or (raw.startswith("data:") and actual != mime):
+        return None, "ocr-invalid-format"
+    mime = actual
 
     if settings.BETA_MODE:
         if settings.BETA_LOCAL_TEST:
@@ -745,8 +778,11 @@ def extract_text_from_image_b64(image_b64: str) -> tuple[str | None, str]:
             with httpx.Client(timeout=11, trust_env=False) as client:
                 result = client.post("http://tools:8001/ocr", content=decoded)
                 result.raise_for_status()
-                return result.json()["text"] or None, "ocr-local"
-        except (httpx.HTTPError, ValueError, KeyError):
+                text = result.json()["text"]
+                if not isinstance(text, str) or len(text) > 6000:
+                    return None, "ocr-invalid-response"
+                return text.strip() or None, "ocr-local"
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
             return None, "ocr-unavailable"
 
     api_key = settings.YANDEX_TTS_API_KEY or settings.LLM_FALLBACK_API_KEY

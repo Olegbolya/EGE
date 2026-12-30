@@ -7,13 +7,14 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import desc, func, select, text
+from sqlalchemy import desc, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.code_sandbox import run_python_sandbox
 from app.content_governance import (
     apply_task_publishable_sql_filter,
     is_task_publishable,
+    preview_leaf_versions,
 )
 from app.database import get_db
 from app.helpers import (
@@ -84,6 +85,7 @@ from app.schemas import (
     LeadIn,
     LoginIn,
     MockExamStartIn,
+    MockExamDraftIn,
     MockExamSubmitIn,
     NotificationReadIn,
     OrderCreateIn,
@@ -114,6 +116,10 @@ from app.security import (
 )
 from app.tts_service import synthesize_speech
 
+from app.exam_state import (
+    checked_answers, current_tasks, exam_clock, owned_exam, public_exam, save_draft, task_snapshot,
+)
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -127,6 +133,7 @@ def _assemble_mock_exam_tasks(
     subject: str,
     exam_type: str,
     mode: str = "quick",
+    *, publication_mode: str | None = None,
 ) -> tuple[list[Task], dict[str, Topic]]:
     topics = list(
         db.scalars(
@@ -146,24 +153,21 @@ def _assemble_mock_exam_tasks(
     topic_pick_counts: dict[str, int] = {t.id: 0 for t in topics}
     global_cursor = 0
 
+    # One candidate query instead of a topic x difficulty N+1 scan. The full
+    # rights gate runs lazily on each candidate before it can enter the exam.
+    rows = list(db.scalars(apply_task_publishable_sql_filter(
+        select(Task).where(Task.topic_id.in_(topic_map), Task.difficulty.in_((1, 2, 3))),
+        channel="exam", mode=publication_mode).order_by(Task.id)))
+    roots = preview_leaf_versions(db, rows)
+    grouped: dict[tuple[int, str], list[Task]] = {}
+    for row in rows:
+        grouped.setdefault((row.difficulty, row.topic_id), []).append(row)
+    rng = secrets.SystemRandom()
+    for pool in grouped.values():
+        rng.shuffle(pool)
+
     for diff, needed in plan_counts:
-        buckets: dict[str, list[Task]] = {}
-        for t in topics:
-            rows = list(
-                db.scalars(
-                    apply_task_publishable_sql_filter(
-                        select(Task).where(
-                            Task.topic_id == t.id,
-                            Task.difficulty == diff,
-                        ), channel="exam"
-                    ).order_by(Task.id)
-                )
-            )
-            secrets.SystemRandom().shuffle(rows)
-            buckets[t.id] = [
-                r for r in rows
-                if r.id not in chosen_ids and is_task_publishable(db, r, channel="exam")[0]
-            ]
+        buckets = {t.id: grouped.get((diff, t.id), []) for t in topics}
 
         picked_for_diff = 0
         safety = 0
@@ -178,9 +182,10 @@ def _assemble_mock_exam_tasks(
             for idx in ordered_topics:
                 topic = topics[idx]
                 pool = buckets[topic.id]
-                if pool:
-                    task = pool.pop(0)
-                    if task.id in chosen_ids:
+                while pool:
+                    task = pool.pop()
+                    if task.id in chosen_ids or not is_task_publishable(
+                            db, task, channel="exam", mode=publication_mode, _clean_roots=roots)[0]:
                         continue
                     chosen.append(task)
                     chosen_ids.add(task.id)
@@ -188,6 +193,8 @@ def _assemble_mock_exam_tasks(
                     global_cursor = (idx + 1) % len(topics)
                     picked_for_diff += 1
                     picked_this_round = True
+                    break
+                if picked_this_round:
                     break
             if not picked_this_round:
                 raise HTTPException(status_code=409, detail="Пока недостаточно заданий для выбранного варианта.")
@@ -231,6 +238,8 @@ def start_mock_exam(
         exam_type=payload.exam_type,
         status="in_progress",
         task_ids=[t.id for t in tasks],
+        mode=payload.mode,
+        issued_snapshots=[task_snapshot(t) for t in tasks],
         time_limit_sec=time_limit,
         total=len(tasks),
         started_at=now,
@@ -239,29 +248,7 @@ def start_mock_exam(
     db.commit()
     db.refresh(exam)
 
-    return {
-        "exam_id": exam.id,
-        "subject": exam.subject,
-        "exam_type": exam.exam_type,
-        "skill_matrix_version": "2026-v2",
-        "score_kind": "training_percent",
-        "covered_topics_count": len({t.topic_id for t in tasks}),
-        "time_limit_sec": exam.time_limit_sec,
-        "started_at": exam.started_at.isoformat(),
-        "tasks": [
-            {
-                "id": t.id,
-                "topic_id": t.topic_id,
-                "topic_title": topic_map[t.topic_id].title if t.topic_id in topic_map else t.topic_id,
-                "kim_number": t.kim_number,
-                "difficulty": t.difficulty,
-                "answer_type": effective_answer_type(t),
-                "content_version_id": t.content_version_id,
-                "statement_md": t.statement_md,
-            }
-            for t in tasks
-        ],
-    }
+    return public_exam(db, exam)
 
 
 @router.post("/api/exams/{exam_id}/submit")
@@ -271,11 +258,20 @@ def submit_mock_exam(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    exam = db.get(MockExam, exam_id)
-    if not exam:
-        raise HTTPException(status_code=404, detail="Пробный экзамен не найден.")
-    if exam.user_id != user.id:
-        raise HTTPException(status_code=403, detail="Нет доступа к этому пробному экзамену.")
+    exam = owned_exam(db, exam_id, user)
+    if exam.status == "in_progress":
+        # Atomic write claim: concurrent submitters wait, then observe finished state.
+        claimed = db.execute(update(MockExam).where(
+            MockExam.id == exam.id, MockExam.user_id == user.id,
+            MockExam.status == "in_progress",
+        ).values(status="grading").execution_options(synchronize_session=False))
+        db.refresh(exam)
+        if claimed.rowcount == 1:
+            current_tasks(db, exam)
+        elif exam.status != "finished":
+            raise HTTPException(409, "Попытка уже обрабатывается.")
+    elif exam.status != "finished":
+        raise HTTPException(409, "Попытка завершена без оценки.")
 
     topic_map = {t.id: t for t in db.scalars(select(Topic))}
 
@@ -308,7 +304,7 @@ def submit_mock_exam(
             "scaled_score": exam.scaled_score,
             "score_kind": "training_percent",
             "grade_oge": exam.grade_oge,
-            "elapsed_sec": max(0, elapsed),
+            "elapsed_sec": min(exam.time_limit_sec, max(0, elapsed)),
             "weak_topics": weak_topics,
             "bonus_awarded": 0,
             "mascot_summary": _build_mock_exam_mascot_summary(
@@ -318,7 +314,17 @@ def submit_mock_exam(
             "items": visible_items,
         }
 
-    answer_map = {a.task_id: (a.answer or "").strip() for a in payload.answers}
+    clock = exam_clock(exam)
+    if payload.expected_revision is not None and payload.expected_revision != exam.draft_revision:
+        db.rollback()
+        raise HTTPException(409, "Ответы изменены в другой вкладке. Загрузите сохранённую версию.")
+    received = checked_answers(exam, payload.answers)
+    # Late requests may finish an exam, but cannot add/change answers after the deadline.
+    draft = dict(exam.answer_draft or {})
+    if not clock["expired"]:
+        draft.update(received)
+    answer_map = {int(key): value for key, value in draft.items()}
+    exam.answer_draft = draft
     items: list[dict[str, Any]] = []
     correct_count = 0
     weak_topic_ids: list[str] = []
@@ -413,11 +419,7 @@ def submit_mock_exam(
     _unlock_achievement(db, user.id, "first_mock_exam")
     _touch_streak(user)
 
-    elapsed_sec = (
-        max(0, min(exam.time_limit_sec * 4, int(payload.elapsed_sec)))
-        if payload.elapsed_sec is not None
-        else max(0, int((now - exam.started_at).total_seconds()))
-    )
+    elapsed_sec = clock["elapsed_sec"]
 
     exam.status = "finished"
     exam.correct_count = correct_count
@@ -430,11 +432,7 @@ def submit_mock_exam(
     exam.finished_at = now
 
     subj_label = "Математика" if exam.subject == "math" else "Информатика"
-    score_desc = (
-        f"ориентир {scaled_score}/100"
-        if exam.exam_type == "ege"
-        else f"{scaled_score}% верных ({primary_score}/{total})"
-    )
+    score_desc = f"{scaled_score}% верных в тренировке ({primary_score}/{total}); не официальный балл"
     _create_notification(
         db,
         user.id,
@@ -469,6 +467,7 @@ def submit_mock_exam(
         "score_kind": "training_percent",
         "grade_oge": grade_oge,
         "elapsed_sec": elapsed_sec,
+        "expired": clock["expired"],
         "weak_topics": weak_topics,
         "bonus_awarded": bonus_awarded,
         "mascot_summary": _build_mock_exam_mascot_summary(
@@ -510,3 +509,32 @@ def list_mock_exam_history(
         }
         for e in exams
     ]
+
+
+@router.get("/api/exams/active")
+def list_active_exams(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    exams = db.scalars(select(MockExam).where(MockExam.user_id == user.id,
+                       MockExam.status == "in_progress").order_by(desc(MockExam.id))).all()
+    return {"items": [{"exam_id": e.id, "subject": e.subject, "exam_type": e.exam_type,
+                       "mode": e.mode, "answered_count": sum(bool(v) for v in (e.answer_draft or {}).values()),
+                       "total": e.total, **exam_clock(e)} for e in exams]}
+
+
+@router.get("/api/exams/{exam_id}")
+def resume_mock_exam(exam_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return public_exam(db, owned_exam(db, exam_id, user))
+
+
+@router.put("/api/exams/{exam_id}/draft")
+def save_mock_exam_draft(exam_id: int, payload: MockExamDraftIn,
+                         user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return save_draft(db, owned_exam(db, exam_id, user), payload.answers, payload.expected_revision)
+
+
+@router.post("/api/exams/{exam_id}/abandon")
+def abandon_mock_exam(exam_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    exam = owned_exam(db, exam_id, user)
+    db.execute(update(MockExam).where(MockExam.id == exam.id, MockExam.status == "in_progress")
+               .values(status="abandoned", finished_at=utcnow(), answer_draft={}))
+    db.commit()
+    return {"exam_id": exam.id, "abandoned": exam.status == "abandoned"}

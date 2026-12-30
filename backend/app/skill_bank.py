@@ -273,12 +273,14 @@ def _variants(topic, generator, version):
 def seed_skills(db, topics):
     if get_publication_mode() != "development":
         return
-    existing = set(db.scalars(select(Task.norm_hash)))
-    families = set(db.scalars(select(Task.family_id).where(Task.template_version == VERSION)))
+    # A previous release may have identical statements. It must not suppress
+    # insertion of a new canonical version. Keep historical rows and grants
+    # untouched; reconciliation only fills missing *current* draft rows.
+    existing = set(db.scalars(select(Task.norm_hash).where(Task.template_version == VERSION)))
     for topic in topics:
         tid = topic["id"]
         family = f"skill:{tid}"
-        if family in families or is_family_withdrawn(db, tid, family):
+        if is_family_withdrawn(db, tid, family):
             continue
         for item in variants(topic):
             if item["norm_hash"] in existing:

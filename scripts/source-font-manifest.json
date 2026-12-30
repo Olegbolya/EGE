@@ -1,0 +1,192 @@
+[
+  {
+    "path": "site/vendor/fonts/manrope/cyrillic-700-normal.woff2",
+    "sha256": "f5a8425525f9ddef4d47d98379517c79c1056ccc0ac2fa0cdfeef1bbaeec8a4c",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/latin-400-normal.woff2",
+    "sha256": "463fd434ad53bc5796edc5b39081c50c50af11e317ba4fe361bdb5313efbcf4d",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/cyrillic-600-normal.woff2",
+    "sha256": "f34d1731a8a61c78671308753c3be521a4946955e3bef48e80e370cab62dd8f7",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/cyrillic-500-normal.woff2",
+    "sha256": "e6c2487e01be3e979c0978cebe0a1c8f0d3f8be96451cd8b00fa45a8afc20cb8",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/latin-700-normal.woff2",
+    "sha256": "37385e2895792faf23d0554ef420b2cd06dd043cb455bf63462e292bcd2eac54",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/latin-600-normal.woff2",
+    "sha256": "42f57bf19e3306e11323d76f19811eaf3cd20998220e0004e41bb208e4c048ff",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/latin-500-normal.woff2",
+    "sha256": "cd98ce1a554099df550ee3dc19f2919b405c3257c378b9787fd8fd99829f2ab5",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/cyrillic-800-normal.woff2",
+    "sha256": "53a37cae29f9e6b5a50c6988227beeaaa4e9896719438d6a06f4fa6b783ba424",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/cyrillic-400-normal.woff2",
+    "sha256": "8cb6c1a2b4e7377cf7ae3c4f69d4ba4b6a67045eb502776fbf3f15a048daa794",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/manrope/latin-800-normal.woff2",
+    "sha256": "b5ec27ebf81113e73b9909e7c7f6740c70419c73cc0294dfd8c95c713d684ef6",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/unbounded/cyrillic-700-normal.woff2",
+    "sha256": "fdc2a84527e81dd450c7476e982306ac083d72a800018716073cf3526d453641",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/unbounded/latin-700-normal.woff2",
+    "sha256": "477fa23002517a32f232316d859e7b672a044f20073babec8ed3dbcfdb8e041a",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/unbounded/cyrillic-800-normal.woff2",
+    "sha256": "a535053f07dcb5d168ecea735d37ff7e49e8bbc0666cb62763dc58f5df12ff47",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/unbounded/latin-800-normal.woff2",
+    "sha256": "fe6d4ea7ed9647abf1e100a703786338d7898d56d0bedcdfdbc325e8fb02c834",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/jetbrains-mono/latin-400-normal.woff2",
+    "sha256": "14425ba9c695763c1547f48a206b7aa60350a33ae23de09f0407877f3fcd89eb",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/jetbrains-mono/cyrillic-600-normal.woff2",
+    "sha256": "b450f960a0d29846370fc050b6183727d2075a2bcb1c5595c99374bf083b5a83",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/jetbrains-mono/latin-600-normal.woff2",
+    "sha256": "400c6bfda18d5d14acad1c15d6dcb9f8e13c015e7286317e0b9a482539bef147",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/vendor/fonts/jetbrains-mono/cyrillic-400-normal.woff2",
+    "sha256": "522f5827308102a9c0ea7860b5a11306043610ecf03d150ba32056a06e8c56e2",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Main-Bold.woff2",
+    "sha256": "0f60d1b897938ec918c8ce073092411baf9438f6739465693ff18b0f9d20b021",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Size4-Regular.woff2",
+    "sha256": "a4af7d414440a1c1790825cfb700cf9cf43b0f2c4b04f0ebc523011ad9853ec0",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Size3-Regular.woff2",
+    "sha256": "73d591271b1604960cb10bb90fee021670af7297017e0e98480b332d11f51995",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_SansSerif-Regular.woff2",
+    "sha256": "68e8c73ef42afd3ccec58bf0fba302cce448938e7fc020a5e31f8a952eee1342",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2",
+    "sha256": "71d517d67827787cfabdf186914cc3358eda539e37931941f2b2fd4a21f68c0b",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff2",
+    "sha256": "de7701e42cf1f4cf0b766c03fb27977207eee2f4fd5d76fa82188406da43ea4c",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_SansSerif-Bold.woff2",
+    "sha256": "e99ae51144bf1232efcc1bfe5add36262c6866b0faab24fa75740e1b98577a62",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Math-BoldItalic.woff2",
+    "sha256": "dc47344dbb6cb5b655c8460d561f4df5f501b90c804ad3c6cec65fe322351ab1",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Script-Regular.woff2",
+    "sha256": "036d4e95149b69ff9bcc0cd55771efeb25ffa3947293e69acd78d5ac328c684b",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_SansSerif-Italic.woff2",
+    "sha256": "00b26ac825e2095056396e0553b8ac26d3f8ad158c3826e28b4c45b385c4714a",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Main-Regular.woff2",
+    "sha256": "c2342cd8b869e01752a9321dc17213fc40d4d04c79688c1d43f2cf316abd7866",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff2",
+    "sha256": "5d53e70ad607c2352162dec9e0923fb54ecdafaccbf604cd8dcf7d00facb989b",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
+    "sha256": "d04c54219f9eaec6d4d4fd42dfb28785975a4794d6b2fc71e566b9cd6db842dd",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
+    "sha256": "6b47c40166b6dbe21a5dfca7718413f2147fd2399be1ba605d8ad39cedf25dfe",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Main-BoldItalic.woff2",
+    "sha256": "99cd42a3c072d918f2f44984a807cf7aa16e13545fd0875fc07c6c65f99e715b",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Fraktur-Bold.woff2",
+    "sha256": "74444efd593c005e3f4573b44524704c0af0a937fe911cca9e94068d0d140d3f",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Fraktur-Regular.woff2",
+    "sha256": "51814d270d06ff0255dba0799994fa4d8c84d11f09951d47595f4abb1f3602dc",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Math-Italic.woff2",
+    "sha256": "7af58c5ec8f132a2ddde9027c6d7814decce4d3b822a11192a42a20e2e973264",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
+    "sha256": "0cdd387c9590a1a9f9794560022dbb59654a7d86f187aa0c81495ad42d3a7308",
+    "included_in_delivery": false
+  },
+  {
+    "path": "site/app/vendor/katex/fonts/KaTeX_Main-Italic.woff2",
+    "sha256": "97479ca6cce906abc961ecac96faa5f9ca2e61b8e7670d475826bcdee9a7c267",
+    "included_in_delivery": false
+  }
+]

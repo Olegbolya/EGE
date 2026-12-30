@@ -1,3 +1,4 @@
+import {loadContentReview, renderContentReview, contentAction, contentSubmit} from './modules/content_review.js';
 import { MASCOTS, mascotSVG, normalizeMascot, mascotQuote } from './mascots.js';
 import {
   ICONS, EXAM_TRACKS, esc, _toLatexSimple, renderMathHTML, fireConfetti,
@@ -171,6 +172,9 @@ const state = {
   examMemo: null,
   part2PhotoB64: null,
   part2PhotoName: '',
+  part2Draft: {statement:'', solution:'', max_points:2},
+  part2FromOcr: false,
+  part2OcrConfirmed: false,
   // Personal route & AI transition guard
   routeEditOpen: false,
   routeSwapStepId: null,
@@ -213,6 +217,9 @@ const state = {
   testResult: null,
   // Mock exams
   examHistory: [],
+  examOpen: [],
+  examSaveStatus: "",
+  examDraftConflict: false,
   activeExam: null,
   examAnswers: {},
   examCurrentIdx: 0,
@@ -352,6 +359,91 @@ function _attachLipSync(audioEl) {
 }
 
 let examTimerId = null;
+let examSaveTimer = null;
+let examSavePromise = null;
+
+function examElapsedNow() {
+  const exam = state.activeExam;
+  if (!exam) return 0;
+  return Math.min(Number(exam.time_limit_sec), (exam._elapsedBase || 0) +
+    Math.floor(Math.max(0, performance.now() - (exam._clockBase || performance.now())) / 1000));
+}
+
+function updateExamSaveStatus(message) {
+  state.examSaveStatus = message;
+  const label = document.getElementById('exam-save-status');
+  if (label) label.textContent = message;
+}
+
+function cacheExamDraft() {
+  if (!state.activeExam) return;
+  _saveDraftMap(`bsp_exam_draft_${state.activeExam.exam_id}`, {
+    revision: state.activeExam.draft_revision, answers: state.examAnswers
+  });
+}
+
+async function persistExamDraft() {
+  clearTimeout(examSaveTimer);
+  if (examSavePromise) { await examSavePromise; return persistExamDraft(); }
+  const exam = state.activeExam;
+  if (!exam || state.examResult || state.examDraftConflict) return false;
+  if (examElapsedNow() >= exam.time_limit_sec) return true;
+  const snapshot = JSON.stringify(state.examAnswers);
+  const answers = (exam.tasks || []).map(t => ({task_id: t.id, answer: String(state.examAnswers[t.id] || '')}));
+  updateExamSaveStatus('Сохраняем ответы…');
+  examSavePromise = api(`/api/exams/${exam.exam_id}/draft`, {method: 'PUT', body: {
+    answers, expected_revision: exam.draft_revision
+  }}).then(data => {
+    if (state.activeExam !== exam) return false;
+    exam.draft_revision = data.draft_revision;
+    exam._elapsedBase = data.elapsed_sec; exam._clockBase = performance.now();
+    cacheExamDraft();
+    updateExamSaveStatus('Ответы сохранены на сервере');
+    if (JSON.stringify(state.examAnswers) !== snapshot) scheduleExamSave();
+    return true;
+  }).catch(error => {
+    if (state.activeExam !== exam) return false;
+    state.examDraftConflict = error.status === 409;
+    updateExamSaveStatus(error.status === 409
+      ? 'Конфликт или истекло время. Нажмите «Загрузить сохранённое».'
+      : 'Нет связи: ответы пока только в этой вкладке. Нажмите «Повторить сохранение».');
+    return false;
+  }).finally(() => { examSavePromise = null; });
+  return examSavePromise;
+}
+
+function scheduleExamSave() {
+  cacheExamDraft();
+  updateExamSaveStatus('Есть несохранённые изменения');
+  clearTimeout(examSaveTimer);
+  examSaveTimer = setTimeout(() => persistExamDraft(), 400);
+}
+
+function activateExam(data, useLocal = true) {
+  stopSpeech(); stopExamTimer(); clearTimeout(examSaveTimer);
+  state.activeExam = {...data, _elapsedBase: data.elapsed_sec || 0, _clockBase: performance.now()};
+  state.examAnswers = {...(data.answers || {})};
+  const local = useLocal ? _loadDraftMap(`bsp_exam_draft_${data.exam_id}`) : {};
+  const sameRevision = local.revision === data.draft_revision && local.answers;
+  if (sameRevision && !data.expired) state.examAnswers = {...state.examAnswers, ...local.answers};
+  state.examElapsedSec = data.elapsed_sec || 0;
+  state.examCurrentIdx = 0; state.examSubmitting = false; state.examResult = null;
+  state.examDraftConflict = false; state.tab = 'exams';
+  state.examSaveStatus = data.expired
+    ? 'Время вышло: будут проверены только ответы, сохранённые до окончания времени.'
+    : 'Восстановлены ответы и время с сервера';
+  render(); startExamTimer();
+  if (sameRevision && !data.expired) scheduleExamSave();
+}
+
+async function resumeMockExam(id, useLocal = true) {
+  try { activateExam(await api(`/api/exams/${encodeURIComponent(id)}`), useLocal); }
+  catch (error) { toast(error.message || 'Не удалось восстановить пробник', 'error'); }
+}
+
+window.addEventListener('online', () => {
+  if (state.activeExam && !state.examResult && !state.examDraftConflict) persistExamDraft();
+});
 
 function stopExamTimer() {
   if (examTimerId !== null) {
@@ -381,7 +473,7 @@ function startExamTimer() {
       return;
     }
     const limit = Number(state.activeExam.time_limit_sec) || 1800;
-    state.examElapsedSec = Math.min(limit, state.examElapsedSec + 1);
+    state.examElapsedSec = examElapsedNow();
     updateExamTimerDOM();
     if (limit - state.examElapsedSec <= 0) {
       stopExamTimer();
@@ -532,6 +624,14 @@ function saveSession(token, user) {
 }
 
 function clearSession() {
+  if(state.idOptions?.beta && state.user?.id) {
+    const marker=`:beta:${state.user.id}:`;
+    for(const store of [localStorage,sessionStorage]) {
+      try {for(const key of Object.keys(store))if(key.includes(marker))store.removeItem(key);}catch(_e){}
+    }
+  }
+  clearTimeout(examSaveTimer);
+  state.examOpen = [];
   state.bankTasks = [];
   state.bankAttempts = {};
   state.bankDrafts = {};
@@ -553,12 +653,15 @@ function clearSession() {
   state.examSubmitting = false;
   state.examResult = null;
   state.examHistory = [];
+  state.part2Draft = {statement:'', solution:'', max_points:2};
+  state.part2PhotoB64 = null; state.part2PhotoPreview = null; state.part2Result = null;
+  state.part2FromOcr = false; state.part2OcrConfirmed = false; state.part2Busy = false;
   localStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(TOKEN_KEY);
   state.children = []; state.familyRequests = []; state.notifications = []; state.unreadNotifs = 0;
   state.tutorHistory = []; state.bookmarks = []; state.bookmarkKeys = []; state.bankSeries = null;
   state.testAnswers = {}; state.bonuses = null; state.adminLeads = []; state.adminOverview = null;
-  state.betaAccounts = []; state.betaInvites = []; state.betaSpend = null; state.betaIssuedCode = null;
+  state.betaAccounts = []; state.betaInvites = []; state.betaSpend = null; state.betaErasures = []; state.betaOperations = null; state.betaIssuedCode = null; state.betaRecoveryCode = null;
   state.onboardingDismissed = false; state.onboardingOpen = false; state.transitionModal = null;
   state.assistantOpen = false; state.notifOpen = false;
   document.getElementById('context-feedback')?.remove();
@@ -2333,7 +2436,7 @@ function updateMascotDOM() {
 // =========================================================================
 // Data Loading
 // =========================================================================
-const VALID_TABS = new Set(['today', 'lectures', 'bank', 'mistakes', 'bookmarks', 'exams', 'tutor', 'progress', 'achievements', 'billing', 'profile', 'parent', 'admin', 'beta-admin']);
+const VALID_TABS = new Set(['today', 'lectures', 'bank', 'mistakes', 'bookmarks', 'exams', 'tutor', 'progress', 'achievements', 'billing', 'profile', 'parent', 'admin', 'beta-admin', 'content-review']);
 
 function syncHashFromState() {
   if (!state.token || !state.user) return;
@@ -2356,7 +2459,7 @@ async function applyHashRoute() {
   const tab = parts[0];
   if (!VALID_TABS.has(tab) || (state.idOptions?.beta && !getNavItems().some(item => item.id === tab))) return false;
   const role = String(state.user?.role || 'student').toLowerCase();
-  if (tab === 'admin' && role !== 'admin' && role !== 'methodist') return false;
+  if (['admin','content-review','beta-admin'].includes(tab) && role !== 'admin' && role !== 'methodist') return false;
   if (tab === 'parent' && role !== 'parent' && role !== 'admin') return false;
   state.tab = tab;
   if (tab === 'lectures' && parts[1]) {
@@ -2468,55 +2571,31 @@ async function startDiagnostic(examType) {
   }
 }
 
+function observedPercent(value) {
+  return value == null || !Number.isFinite(Number(value)) ? '—' : `${Number(value)}%`;
+}
+
 function renderParentDynamicsSVG(weeks) {
-  if (!Array.isArray(weeks) || !weeks.length) {
-    return `<p class="xs muted">Недостаточно данных для графика динамики.</p>`;
+  if (!Array.isArray(weeks) || !weeks.some(w => w.score_math != null || w.score_inf != null)) {
+    return `<p class="xs muted">Пока нет ответов для графика. Недели без данных не заменяются нулём или прогнозом.</p>`;
   }
-  const W = 420;
-  const H = 148;
-  const padL = 32;
-  const padR = 38;
-  const padT = 16;
-  const padB = 34;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-  const allVals = weeks.flatMap((w) => [Number(w.score_math || 0), Number(w.score_inf || 0)]);
-  const minV = Math.max(0, Math.floor((Math.min(...allVals, 40) - 5) / 10) * 10);
-  const maxV = Math.min(100, Math.ceil((Math.max(...allVals, 80) + 5) / 10) * 10);
-  const span = Math.max(10, maxV - minV);
-  const sx = (i) => padL + (weeks.length === 1 ? plotW / 2 : (i / (weeks.length - 1)) * plotW);
-  const sy = (v) => padT + plotH - ((v - minV) / span) * plotH;
-  const mathPts = weeks.map((w, i) => `${sx(i).toFixed(1)},${sy(Number(w.score_math || 0)).toFixed(1)}`).join(' ');
-  const infPts = weeks.map((w, i) => `${sx(i).toFixed(1)},${sy(Number(w.score_inf || 0)).toFixed(1)}`).join(' ');
-  const gridVals = [minV, Math.round((minV + maxV) / 2), maxV];
-  return `
-  <div class="parent-dyn-box">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">
-      <b class="small">Динамика прогноза за 4 недели</b>
-      <span class="xs muted" style="display:flex;gap:10px;align-items:center">
-        <span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--blue);margin-right:4px"></i>Математика</span>
-        <span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--violet);margin-right:4px"></i>Информатика</span>
-      </span>
-    </div>
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Динамика прогноза балла за 4 недели">
-      ${gridVals.map((gv) => {
-        const y = sy(gv).toFixed(1);
-        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(15,23,42,.08)" stroke-dasharray="3 3"/>
-                <text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" font-size="10" fill="#64748b">${gv}</text>`;
-      }).join('')}
-      <polyline points="${mathPts}" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <polyline points="${infPts}" fill="none" stroke="var(--violet)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      ${weeks.map((w, i) => {
-        const x = sx(i).toFixed(1);
-        const ym = sy(Number(w.score_math || 0)).toFixed(1);
-        const yi = sy(Number(w.score_inf || 0)).toFixed(1);
-        return `<circle cx="${x}" cy="${ym}" r="3.8" fill="var(--blue)"/>
-                <circle cx="${x}" cy="${yi}" r="3.8" fill="var(--violet)"/>
-                <text x="${x}" y="${H - 16}" text-anchor="middle" font-size="10" fill="#475569">${esc(w.label)}</text>
-                <text x="${x}" y="${H - 4}" text-anchor="middle" font-size="9" fill="#94a3b8">${w.attempts || 0} поп. · ${w.accuracy_pct || 0}%</text>`;
-      }).join('')}
-    </svg>
-  </div>`;
+  const W = 420, H = 158, left = 32, top = 14, width = 352, height = 100;
+  const x = i => left + i * width / Math.max(1, weeks.length - 1);
+  const y = v => top + height - Number(v) * height / 100;
+  const series = (key, color) => weeks.map((w, i) => {
+    if (w[key] == null) return '';
+    const line = i > 0 && weeks[i - 1][key] != null
+      ? `<line x1="${x(i-1)}" y1="${y(weeks[i-1][key])}" x2="${x(i)}" y2="${y(w[key])}" stroke="${color}" stroke-width="2"/>` : '';
+    return `${line}<circle cx="${x(i)}" cy="${y(w[key])}" r="4" fill="${color}"><title>${esc(w.label)}: ${observedPercent(w[key])}</title></circle>`;
+  }).join('');
+  return `<div class="parent-dyn-box">
+    <b class="small">Фактическая точность за 4 недели</b>
+    <p class="xs muted">Математика — синий; информатика — фиолетовый. Текущий экзамен, UTC. Это не экзаменационный балл.</p>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Доля верных учебных ответов за четыре недели; пропуски означают отсутствие данных">
+      ${[0,50,100].map(v=>`<line x1="${left}" x2="${left+width}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(15,23,42,.1)"/><text x="26" y="${y(v)+4}" text-anchor="end" font-size="10">${v}%</text>`).join('')}
+      ${series('score_math','var(--blue)')}${series('score_inf','var(--violet)')}
+      ${weeks.map((w,i)=>`<text x="${x(i)}" y="134" text-anchor="middle" font-size="9">${esc(w.label)}</text><text x="${x(i)}" y="149" text-anchor="middle" font-size="9">${w.attempts || 0} поп.</text>`).join('')}
+    </svg></div>`;
 }
 
 async function loadCurrentTabData() {
@@ -2560,10 +2639,12 @@ async function loadCurrentTabData() {
       state.topics = Array.isArray(topicsRes) ? topicsRes : (topicsRes.items || topicsRes.topics || []);
       state.bankTasks = tasksRes;
     } else if (t === 'exams') {
-      const [res, memoRes] = await Promise.all([
+      const [res, memoRes, activeRes] = await Promise.all([
         api('/api/exams/history').catch(() => []),
-        api('/api/exam-memo').catch(() => null)
+        api('/api/exam-memo').catch(() => null),
+        api('/api/exams/active').catch(() => ({items: []}))
       ]);
+      state.examOpen = activeRes.items || [];
       state.examHistory = Array.isArray(res) ? res : (res?.items || res?.history || []);
       state.examMemo = memoRes;
     } else if (t === 'tutor') {
@@ -2595,9 +2676,12 @@ async function loadCurrentTabData() {
       const me = await api('/api/auth/me').catch(() => null);
       if (me) state.user = me.user || me;
       if (state.idOptions?.beta && ['student','parent'].includes(state.user?.role)) state.familyRequests = (await api('/api/beta/family')).items;
+    } else if (t === 'content-review') {
+      await loadContentReview(state, api);
     } else if (t === 'beta-admin') {
-      const [a,i,b] = await Promise.all([api('/api/beta/accounts'),api('/api/beta/invitations'),api('/api/beta/spend')]);
-      state.betaAccounts=a.items; state.betaInvites=i.items; state.betaSpend=b;
+      state.betaReadiness = null;
+      const [a,i,b,r,e,o] = await Promise.all([api('/api/beta/accounts'),api('/api/beta/invitations'),api('/api/beta/spend'),api('/api/beta/readiness'),api('/api/beta/erasure-requests'),api('/api/beta/operations')]);
+      state.betaAccounts=a.items; state.betaInvites=i.items; state.betaSpend=b; state.betaReadiness=r; state.betaErasures=e.items; state.betaOperations=o;
     } else if (t === 'parent') {
       const res = await api('/api/parent/children').catch(() => []);
       state.children = Array.isArray(res) ? res : (res.children || res.items || []);
@@ -2723,6 +2807,7 @@ async function startTopicTest(topicId, practiceOnly = false) {
     state.activeTest = {
       topicId,
       assessmentId: data.assessment_id ?? null,
+      isSpacedReview: Boolean(data.is_spaced_review),
       isGraded: data.is_graded !== false,
       practiceOnly: Boolean(data.practice_only || practiceOnly),
       expectedCount: data.expected_count ?? 9,
@@ -2750,22 +2835,7 @@ async function startMockExam(subject, examType, mode) {
       method: 'POST',
       body: { subject, exam_type: examType, mode: useMode }
     });
-    state.activeExam = {
-      exam_id: data.exam_id,
-      subject: data.subject || subject,
-      exam_type: data.exam_type || examType,
-      time_limit_sec: Number(data.time_limit_sec) || 1800,
-      started_at: data.started_at || new Date().toISOString(),
-      tasks: Array.isArray(data.tasks) ? data.tasks : []
-    };
-    state.examAnswers = _loadDraftMap(`bsp_exam_draft_${data.exam_id}`);
-    state.examCurrentIdx = 0;
-    state.examElapsedSec = 0;
-    state.examSubmitting = false;
-    state.examResult = null;
-    state.tab = 'exams';
-    render();
-    startExamTimer();
+    activateExam(data);
   } catch (err) {
     toast(err.message || 'Не удалось запустить пробник', 'error');
   }
@@ -2773,6 +2843,8 @@ async function startMockExam(subject, examType, mode) {
 
 async function submitActiveExam(auto = false) {
   if (!state.activeExam || state.examSubmitting) return;
+  if (examSavePromise) await examSavePromise;
+  clearTimeout(examSaveTimer);
   stopExamTimer();
   state.examSubmitting = true;
   render();
@@ -2784,7 +2856,7 @@ async function submitActiveExam(auto = false) {
   try {
     const res = await api(`/api/exams/${encodeURIComponent(exam.exam_id)}/submit`, {
       method: 'POST',
-      body: { answers, elapsed_sec: Math.max(0, Math.round(state.examElapsedSec)) }
+      body: { answers, expected_revision: exam.draft_revision }
     });
     state.examResult = res;
     _clearDraftMap(`bsp_exam_draft_${exam.exam_id}`);
@@ -2798,7 +2870,7 @@ async function submitActiveExam(auto = false) {
     if (histRes) {
       state.examHistory = Array.isArray(histRes) ? histRes : (histRes?.items || histRes?.history || []);
     }
-    toast(auto ? 'Время вышло! Пробник автоматически отправлен на проверку.' : 'Пробник проверен! Посмотри подробный разбор.', auto ? 'warning' : 'success');
+    toast(auto ? 'Время вышло. Проверены ответы, сохранённые до окончания времени.' : 'Пробник проверен! Посмотри подробный разбор.', auto ? 'warning' : 'success');
   } catch (err) {
     toast(err.message || 'Не удалось проверить пробник', 'error');
     const limit = Number(exam.time_limit_sec) || 1800;
@@ -2979,6 +3051,7 @@ function renderBetaAuthView() {
         <button type="submit" class="btn btn-primary btn-lg btn-block">${reg?'Создать аккаунт':'Войти'}</button>
       </form>
       ${opts.registration_open ? `<button type="button" class="btn btn-ghost btn-block" data-auth-mode="${reg?'login':'register'}">${reg?'Уже есть аккаунт':'У меня есть приглашение'}</button>` : ''}
+      <details><summary>\u0423 \u043c\u0435\u043d\u044f \u0435\u0441\u0442\u044c \u043a\u043e\u0434 \u0432\u043e\u0441\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u044f</summary><form id="beta-recovery-form"><div class="field"><label>Email<input name="email" type="email" required maxlength="255" autocomplete="username"></label></div><div class="field"><label>\u041e\u0434\u043d\u043e\u0440\u0430\u0437\u043e\u0432\u044b\u0439 \u043a\u043e\u0434<input name="code" required minlength="20" maxlength="128" autocomplete="off"></label></div><div class="field"><label>\u041d\u043e\u0432\u044b\u0439 \u043f\u0430\u0440\u043e\u043b\u044c<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label></div><button class="btn btn-primary" type="submit">\u0421\u043c\u0435\u043d\u0438\u0442\u044c \u043f\u0430\u0440\u043e\u043b\u044c</button></form></details>
       <p class="xs muted">Для восстановления доступа обратитесь к владельцу беты. Демо-вход и внешние провайдеры отключены.</p>
     </section></div></div>`;
 }
@@ -3148,6 +3221,7 @@ function getNavItems() {
   }
   if (role === 'admin' || role === 'methodist') {
     return [
+      {id:'content-review',label:'Выпуск лекций',icon:ICONS.book},
       { id: 'admin', label: 'Админка методиста', icon: ICONS.shield },
       ...(state.idOptions?.beta && state.user?.is_owner ? [{id:'beta-admin',label:'Управление бетой',icon:ICONS.users}] : []),
       { id: 'lectures', label: 'Лекции (предпросмотр)', icon: ICONS.play },
@@ -3200,7 +3274,7 @@ function renderShell(contentHtml) {
         <div class="sb-ava">${esc(initials(state.user?.name))}</div>
         <div class="sb-uinfo">
           <b>${esc(state.user?.name || 'Пользователь')}</b>
-          <span>${esc(roleLabel(state.user?.role))}${state.user?.exam_type ? ` · ${String(state.user.exam_type).toUpperCase()}` : ''}</span>
+          <span>${esc((state.user?.is_owner ? 'Владелец' : roleLabel(state.user?.role)))}${state.user?.exam_type ? ` · ${String(state.user.exam_type).toUpperCase()}` : ''}</span>
         </div>
       </div>
       <nav class="sb-nav">
@@ -3229,7 +3303,7 @@ function renderShell(contentHtml) {
             <span class="tb-stat streak">🔥 <b>${streak}</b> <span class="lbl">дн.</span></span>
             <span class="tb-stat bonus">★ <b>${bonus}</b> <span class="lbl">бонус</span></span>
           ` : `
-            <span class="chip chip-blue">${esc(roleLabel(state.user?.role))}</span>
+            <span class="chip chip-blue">${esc((state.user?.is_owner ? 'Владелец' : roleLabel(state.user?.role)))}</span>
           `}
           <div class="notif-wrap">
             <button type="button" id="btn-notif-bell" class="notif-btn" data-toggle-notifs aria-label="Уведомления на сайте">
@@ -3532,7 +3606,7 @@ function renderTodayTab() {
           <b class="teal">${bonus}</b>
         </div>
       </div>
-      <p class="xs muted" style="margin-top:4px">${(showMath && mathUntested) || (showInf && infUntested) ? 'Прогноз появится после первых решённых задач или диагностики.' : state.idOptions?.beta ? 'Бонусы отмечают учебные достижения.' : '1 бонус = 1 ₽ скидки на подписку (до 15%).'}</p>
+      <p class="xs muted" style="margin-top:4px">${(showMath && mathUntested) || (showInf && infUntested) ? 'Данные появятся после первых ответов. Учебная точность — не официальный экзаменационный балл.' : state.idOptions?.beta ? 'Бонусы отмечают учебные достижения.' : '1 бонус = 1 ₽ скидки на подписку (до 15%).'}</p>
       <button type="button" class="btn btn-soft btn-sm today-ov-btn" data-tab="progress">Вся успеваемость →</button>
     </section>
 
@@ -3989,7 +4063,7 @@ function lectureQuestionHTML() {
         </form>
         <div aria-live="polite">
         ${state.qaLoading ? `<div class="qa-answer">Думаю над объяснением…</div>` : ''}
-        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${fmtMd(state.qaAnswer)} <div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-speak-qa>🔊 Прослушать ответ</button></div></div>` : ''}
+        ${state.qaAnswer ? `<div class="qa-answer"><b>${esc(mascot.shortName)}:</b> ${fmtMd(state.qaAnswer)} <div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm" data-speak-qa>🔊 Прослушать ответ</button>${state.idOptions?.beta && state.qaMessageId ? `<button type="button" class="btn btn-ghost btn-sm" data-beta-feedback="tutor" data-message="${esc(state.qaMessageId)}">Отметить ошибку</button>` : ''}</div></div>` : ''}
         </div>
         <div class="qa-quick">
           <button type="button" class="btn btn-soft btn-sm" data-qa-alt="simpler">Объяснить проще (0 ₽)</button>
@@ -4055,6 +4129,7 @@ function resetLectureQuestion() {
   }
   state.qaLoading = false;
   state.qaAnswer = null;
+  state.qaMessageId = null;
   state.qaOpen = false;
 }
 
@@ -4865,7 +4940,7 @@ function renderControlTestView() {
       <button type="button" class="btn btn-ghost btn-sm" data-exit-test>${ICONS.arrowL} Назад к лекции</button>
       <span class="chip ${test.isGraded === false ? 'chip-amber' : 'chip-blue'}">${test.isGraded === false ? `Тренировка без оценки (${test.tasks.length} из ${test.expectedCount || 9})` : `9 задач: 4 + 3 + 2 · порог ${test.passThreshold || 70}%`}</span>
     </div>
-    ${test.isGraded === false ? `<div class="notice notice-warn" style="margin-bottom:12px"><span>${esc(test.incompleteNotice || 'Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.')}</span></div>` : ''}
+    ${test.isGraded === false || test.isSpacedReview ? `<div class="notice notice-warn" style="margin-bottom:12px"><span>${esc(test.incompleteNotice || 'Пока не хватает новых задач для зачёта. Можно потренироваться без оценки. Твой прогресс сохранится.')}</span></div>` : ''}
     <form id="control-test-form">
       ${test.tasks.map((task, idx) => `
         <div class="test-item">
@@ -4899,6 +4974,16 @@ function renderExamsTab() {
       <button type="button" class="${isFull ? 'on' : ''}" data-exam-mode="full">Расширенная (18 · 90м)</button>
     </div>
   </div>
+
+  ${(state.examOpen || []).length ? `<section class="card" id="exam-resume-list">
+    <h3>Незавершённые пробники</h3>
+    <p class="small muted">Перерыв не останавливает таймер. Ответы сохраняются автоматически при наличии связи.</p>
+    ${(state.examOpen || []).map(e => `<div class="notice" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span>${esc(examTypeLabel(e.exam_type))} · ${esc(subjLabel(e.subject))} · ${e.answered_count}/${e.total} ответов · ${e.expired ? 'время вышло' : fmtTimer(e.remaining_sec)}</span>
+      <button class="btn btn-primary btn-sm" data-exam-resume="${e.exam_id}">Продолжить</button>
+      <button class="btn btn-ghost btn-sm" data-exam-abandon="${e.exam_id}">Завершить без оценки</button>
+    </div>`).join('')}
+  </section>` : ''}
 
   <div class="exam-tracks-grid">
     ${EXAM_TRACKS.map((tr) => {
@@ -5012,9 +5097,14 @@ function renderActiveExamView() {
         <div class="exam-timer ${timerCls}" id="exam-timer-box">${ICONS.timer}<span id="exam-timer-val">${fmtTimer(remaining)}</span></div>
         <span class="chip chip-blue" id="exam-answered-count">Отвечено ${answeredCount} / ${total}</span>
       </div>
-      <button type="button" class="btn btn-danger btn-sm" data-exam-exit ${state.examSubmitting ? 'disabled' : ''}>Выйти без сохранения</button>
+      <button type="button" class="btn btn-danger btn-sm" data-exam-exit ${state.examSubmitting ? 'disabled' : ''}>Сохранить и выйти</button>
     </div>
 
+    <div class="notice notice-info" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <span id="exam-save-status" role="status" aria-live="polite">${esc(state.examSaveStatus || '')}</span>
+      <button class="btn btn-ghost btn-sm" data-exam-save>Повторить сохранение</button>
+      <button class="btn btn-ghost btn-sm" data-exam-reload>Загрузить сохранённое</button>
+    </div>
     <div class="exam-nav-strip" role="navigation" aria-label="Номера заданий">
       ${tasks.map((t, i) => {
         const isAnswered = String(state.examAnswers[t.id] || '').trim().length > 0;
@@ -5335,7 +5425,7 @@ function renderTutorTab() {
         return `
         <div class="chat-msg ${isUser ? 'user' : 'assistant'} ${!isUser && isRefusal ? 'refusal' : ''}">
           ${!isUser ? mascotSVG(kind, isRefusal ? 'strict' : (speaking ? 'speaking' : 'idle'), 34) : ''}
-          <div class="chat-bub">${fmtMd(m.content || m.text || m.reply || '')}${!isUser ? `<div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm tutor-speak-btn" data-speak-tutor="${mIdx}">${speaking ? '⏹ Стоп' : '🔊 Озвучить'}</button></div>` : ''}${m.created_at ? `<span class="chat-meta">${fmtDateTime(m.created_at)}${m.tier ? ` · ${esc(m.tier)}` : ''}</span>` : ''}</div>
+          <div class="chat-bub">${fmtMd(m.content || m.text || m.reply || '')}${!isUser ? `<div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm tutor-speak-btn" data-speak-tutor="${mIdx}">${speaking ? '⏹ Стоп' : '🔊 Озвучить'}</button>${state.idOptions?.beta && m.id ? `<button type="button" class="btn btn-ghost btn-sm" data-beta-feedback="tutor" data-message="${esc(m.id)}">Отметить ошибку</button>` : ''}</div>` : ''}${m.created_at ? `<span class="chat-meta">${fmtDateTime(m.created_at)}${m.tier ? ` · ${esc(m.tier)}` : ''}</span>` : ''}</div>
         </div>`;
       }).join('') : `
         <div class="chat-msg assistant">
@@ -5375,13 +5465,13 @@ function renderTutorTab() {
           ).map(([val, lbl]) => `<option value="${val}" ${state.part2Kim === val ? 'selected' : ''}>${lbl}</option>`).join('')}
         </select>
         <select name="max_points" class="select" style="width:auto;min-width:120px">
-          <option value="2">Макс. 2 балла</option>
-          <option value="3">Макс. 3 балла</option>
-          <option value="4">Макс. 4 балла</option>
+          <option value="2" ${state.part2Draft.max_points===2 ? "selected" : ""}>Макс. 2 балла</option>
+          <option value="3" ${state.part2Draft.max_points===3 ? "selected" : ""}>Макс. 3 балла</option>
+          <option value="4" ${state.part2Draft.max_points===4 ? "selected" : ""}>Макс. 4 балла</option>
         </select>
       </div>
-      <textarea name="statement" class="py-editor" style="min-height:64px;background:var(--bg);color:var(--ink);border-color:var(--line);font-family:var(--fb)" placeholder="Условие задачи (необязательно, но помогает точнее проверить)…"></textarea>
-      <textarea name="solution" class="py-editor" style="min-height:110px;background:var(--bg);color:var(--ink);border-color:var(--line);font-family:var(--fm)" placeholder="Твоё решение по шагам, ОДЗ и строка «Ответ: …» (или приложи фото ниже)"></textarea>
+      <textarea name="statement" class="py-editor" style="min-height:64px;background:var(--bg);color:var(--ink);border-color:var(--line);font-family:var(--fb)" placeholder="Условие задачи (необязательно, но помогает точнее проверить)…">${esc(state.part2Draft.statement)}</textarea>
+      <textarea name="solution" class="py-editor" style="min-height:110px;background:var(--bg);color:var(--ink);border-color:var(--line);font-family:var(--fm)" placeholder="Твоё решение по шагам, ОДЗ и строка «Ответ: …» (или приложи фото ниже)">${esc(state.part2Draft.solution)}</textarea>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <label class="btn btn-soft btn-sm" style="cursor:pointer">
           📷 Фото тетради
@@ -5393,11 +5483,12 @@ function renderTutorTab() {
             <span class="xs muted">${esc(state.part2PhotoName || 'photo.jpg')}</span>
             <button type="button" class="btn btn-ghost btn-sm" data-clear-part2-photo>✕</button>
           </div>
-        ` : `<span class="xs muted">Обрежь снимок до условия. Убери имя, школу и другие личные данные. Снимок передаётся в Yandex Vision OCR для распознавания текста и не сохраняется в общий банк (JPG/PNG/WEBP до 5 МБ).</span>`}
+        ` : `<span class="xs muted">Обрежь снимок до условия. Убери имя, школу и другие личные данные. ${state.idOptions?.beta ? "Снимок обрабатывается внутренним сервисом беты и не отправляется облачному ИИ. Сначала проверь текст распознавания." : "Распознавание выполняется настроенным OCR-провайдером."} Фото не сохраняется в общий банк (JPG/PNG/WEBP до 5 МБ).</span>`}
       </div>
+      ${state.part2FromOcr && !state.part2PhotoB64 ? `<label class="small"><input type="checkbox" name="ocr_confirmed" required ${state.part2OcrConfirmed ? 'checked' : ''}> Я проверил текст, исправил числа и математические знаки.</label>` : ''}
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <button type="submit" class="btn btn-primary btn-sm" ${state.part2Loading ? 'disabled' : ''}>${state.part2Loading ? 'Проверяю по критериям…' : 'Получить разбор'}</button>
-        <span class="xs muted">Перед отправкой ФИО/email/телефоны обезличиваются (152-ФЗ).</span>
+        <button type="submit" class="btn btn-primary btn-sm" ${state.part2Loading ? 'disabled' : ''}>${state.part2Loading ? 'Обрабатываю…' : state.part2PhotoB64 ? 'Распознать и проверить текст' : 'Получить разбор'}</button>
+        <span class="xs muted">Не отправляй личные данные. Автоматическое удаление контактов не гарантирует полного обезличивания.</span>
       </div>
     </form>
     ${state.part2Result ? (() => {
@@ -5407,8 +5498,8 @@ function renderTutorTab() {
       <div class="attempt-box ${p2.blocked_cheatsheet ? 'bad' : isUnavailable ? '' : p2.score >= p2.max_points ? 'ok' : ''}" style="margin-top:12px">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
           ${isUnavailable
-            ? `<span class="chip chip-amber">⏳ Проверили оформление ответа. Правильность рассуждения ещё не оценена (квота не списана).</span>`
-            : `<span class="chip ${p2.score >= p2.max_points ? 'chip-teal' : p2.score > 0 ? 'chip-amber' : 'chip-coral'}">Балл: ${p2.score} / ${p2.max_points}</span>`}
+            ? `<span class="chip chip-amber">Правильность решения не оценена. Балл не выставлен, квота не списана.</span>`
+            : `<span class="chip ${p2.score >= p2.max_points ? 'chip-teal' : p2.score > 0 ? 'chip-amber' : 'chip-coral'}">${p2.verification_status === 'model_feedback' ? 'Предварительная оценка модели' : 'Балл'}: ${p2.score} / ${p2.max_points}</span>`}
           <b>${esc(p2.verdict || (isUnavailable ? 'Проверка правильности временно недоступна' : ''))}</b>
           ${p2.free_demo ? '<span class="chip chip-blue">Демо-проверка</span>' : ''}
         </div>
@@ -5438,13 +5529,13 @@ function renderProgressTab() {
 
   return `
   <div class="kpi-grid">
-    <div class="kpi"><span class="kpi-label">Прогноз · Математика</span><span class="kpi-val blue">${mathUntested ? '—' : math}</span><span class="kpi-sub">${mathUntested ? 'Ещё не проверено — пройди диагностику' : 'из 100 баллов'}</span></div>
-    <div class="kpi"><span class="kpi-label">Прогноз · Информатика</span><span class="kpi-val violet">${infUntested ? '—' : inf}</span><span class="kpi-sub">${infUntested ? 'Ещё не проверено — пройди диагностику' : 'из 100 баллов'}</span></div>
+    <div class="kpi"><span class="kpi-label">${state.idOptions?.beta ? 'Точность' : 'Прогноз'} · Математика</span><span class="kpi-val blue">${mathUntested ? '—' : math}</span><span class="kpi-sub">${mathUntested ? 'Ещё не проверено — пройди диагностику' : state.idOptions?.beta ? '% верных учебных ответов' : 'из 100 баллов'}</span></div>
+    <div class="kpi"><span class="kpi-label">${state.idOptions?.beta ? 'Точность' : 'Прогноз'} · Информатика</span><span class="kpi-val violet">${infUntested ? '—' : inf}</span><span class="kpi-sub">${infUntested ? 'Ещё не проверено — пройди диагностику' : state.idOptions?.beta ? '% верных учебных ответов' : 'из 100 баллов'}</span></div>
     <div class="kpi"><span class="kpi-label">Точность</span><span class="kpi-val teal">${Math.round(accuracy)}%</span><span class="kpi-sub">верных попыток</span></div>
     <div class="kpi"><span class="kpi-label">Решено задач</span><span class="kpi-val">${solved}</span><span class="kpi-sub">в банке и контрольных</span></div>
   </div>
 
-  ${ins ? (() => {
+  ${ins && !state.idOptions?.beta ? (() => {
     const bySubj = ins.by_subject && typeof ins.by_subject === 'object' ? Object.entries(ins.by_subject) : [];
     if (bySubj.length) {
       return `
@@ -5512,7 +5603,7 @@ function renderProgressTab() {
 
   <div class="grid-2">
     <section class="card">
-      <h3 class="card-title" style="margin-bottom:12px">Динамика прогноза за 4 недели</h3>
+      <h3 class="card-title" style="margin-bottom:12px">Фактическая точность за 4 недели</h3>
       ${ins?.weekly_dynamics ? renderParentDynamicsSVG(ins.weekly_dynamics) : `<p class="small muted">Решай задачи, чтобы построить график роста.</p>`}
     </section>
     <section class="card">
@@ -5819,23 +5910,30 @@ function feedbackTaskButton(task,topicId) {
 function openContextFeedback(btn) {
   if(document.getElementById('context-feedback'))return;
   const lecture=btn.dataset.betaFeedback==='lecture';
+  const tutor=btn.dataset.betaFeedback==='tutor';
   const topic=state.activeTopic;
   const seg=lecture&&topic?getSegments(topic)[state.activeSegmentIdx]:null;
-  const context=lecture?{area:'lectures',topic_id:topic?.id,segment_id:seg?.id,second:Math.round(getLectureTimeline().segTime*10)/10,content_version_id:seg?.content_version_id||null}:{area:'tasks',topic_id:btn.dataset.topic||null,task_id:Number(btn.dataset.task),content_version_id:Number(btn.dataset.version)||null};
+  const context=tutor?{area:'tutor',tutor_message_id:Number(btn.dataset.message)}:lecture?{area:'lectures',topic_id:topic?.id,segment_id:seg?.id,second:Math.round(getLectureTimeline().segTime*10)/10,content_version_id:seg?.content_version_id||null}:{area:'tasks',topic_id:btn.dataset.topic||null,task_id:Number(btn.dataset.task),content_version_id:Number(btn.dataset.version)||null};
   state.feedbackContext=context;
   const dialog=document.createElement('dialog');dialog.id='context-feedback';dialog.className='beta-dialog';
-  dialog.innerHTML=`<form id="context-feedback-form"><h3>Сообщить о проблеме</h3><p class="small muted">Будут переданы только технические данные: ${esc(context.topic_id||'')}${lecture?` · ${esc(context.segment_id||'')} · ${context.second} сек`:` · задача №${context.task_id}${context.content_version_id?` · версия ${context.content_version_id}`:''}`}, версия приложения. Переписка и ответы автоматически не отправляются.</p><div class="field"><label>Оценка<select name="rating">${[1,2,3,4,5].map(n=>`<option ${n===3?'selected':''}>${n}</option>`).join('')}</select></label></div><div class="field"><label>Комментарий<textarea name="message" required minlength="3" maxlength="2000" rows="4" placeholder="Не указывайте имя, контакты, школу или другие личные данные"></textarea></label></div><button type="submit" class="btn btn-primary">Отправить</button> <button type="button" class="btn btn-ghost" data-close-feedback>Отмена</button></form>`;
+  dialog.innerHTML=`<form id="context-feedback-form"><h3>Сообщить о проблеме</h3><p class="small muted">Будут переданы только технические данные: ${esc(context.topic_id||'')}${tutor?` · ответ №${context.tutor_message_id}`:lecture?` · ${esc(context.segment_id||'')} · ${context.second} сек`:` · задача №${context.task_id}${context.content_version_id?` · версия ${context.content_version_id}`:''}`}, версия приложения. ${tutor?'Нажимая «Отправить», ты передашь на разбор только этот ответ помощника. Твои сообщения и остальной чат не передаются.':'Переписка и ответы автоматически не отправляются.'}</p><div class="field"><label>Оценка<select name="rating">${[1,2,3,4,5].map(n=>`<option ${n===3?'selected':''}>${n}</option>`).join('')}</select></label></div><div class="field"><label>Комментарий<textarea name="message" required minlength="3" maxlength="2000" rows="4" placeholder="Не указывайте имя, контакты, школу или другие личные данные"></textarea></label></div><button type="submit" class="btn btn-primary">Отправить</button> <button type="button" class="btn btn-ghost" data-close-feedback>Отмена</button></form>`;
   document.body.append(dialog);dialog.querySelector('[data-close-feedback]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.remove();state.feedbackContext=null;},{once:true});dialog.showModal();
 }
 function renderBetaAdminTab(){
   if(!state.user?.is_owner)return '<p>Требуются права владельца.</p>';
   const spend=state.betaSpend||{}, ready=state.betaReadiness;
-  return `<section class="card"><h3>Индивидуальное приглашение</h3><p class="small muted">Код показывается один раз. Для несовершеннолетних владелец заранее проверяет полномочия представителя и хранит подтверждение отдельно; укажите только идентификатор документа.</p>
-    <form id="beta-invite-form"><div class="field"><label>Email участника<input name="email" type="email" required></label></div><div class="field-row"><div class="field"><label>Роль<select name="role"><option value="student">Ученик</option><option value="parent">Родитель</option><option value="admin">Администратор</option></select></label></div><div class="field"><label>Возраст<select name="age_category"><option value="adult_18_plus">18+</option><option value="age_14_17">14–17</option></select></label></div></div>
-    <div class="field"><label>Email подтверждённого представителя (14–17 лет)<input name="guardian_email" type="email"></label></div><div class="field"><label>Ссылка/ID подтверждённого согласия (14–17 лет)<input name="consent_ref" maxlength="120"></label></div><div class="field-row"><div class="field"><label>Срок доступа, дней<input type="number" name="access_days" min="1" max="180" value="30" required></label></div><div class="field"><label>Срок кода, дней<input type="number" name="invitation_days" min="1" max="30" value="7" required></label></div></div><button class="btn btn-primary" type="submit">Создать приглашение</button></form>
+  const inviteAllowed=!!ready && !!(ready.synthetic_only || (ready.release_acknowledged && ready.content?.ready)) && !ready.emergency?.invitations_paused && !ready.critical_issues?.length;
+  const gate = `<section class="card" id="beta-release-gate"><h3>Владелец / Допуск беты</h3><p>${inviteAllowed?'Приглашения доступны':'Приглашения закрыты'}</p><p class="small muted">${!ready?'Готовность не подтверждена':ready.synthetic_only?'Только синтетические данные':!ready.release_acknowledged?'Нет подтверждения выпуска владельцем':''}</p>${ready?.content?`<p>Заблокировано тем: ${ready.content.blocked_topics.length}. Пробников готово: ${(ready.content.exams||[]).filter(e=>e.ready).length}/8.</p>`:''}<button class="btn btn-soft" data-tab="content-review">К проверке материалов</button><button class="btn btn-ghost" data-beta-action="readiness">Обновить проверку</button>${ready?`<details><summary>Причины блокировки</summary><pre class="content-review-pre">${esc(JSON.stringify(ready.content,null,2))}</pre></details>`:''}</section>`;
+  const controls = `<section class="card"><h3>\u0410\u0432\u0430\u0440\u0438\u0439\u043d\u0430\u044f \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430</h3><p class="small muted">\u041d\u043e\u0432\u044b\u0435 \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u0438 \u0431\u043b\u043e\u043a\u0438\u0440\u0443\u044e\u0442\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u043a\u0430. \u0423\u0436\u0435 \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043d\u044b\u0435 \u0437\u0430\u043f\u0440\u043e\u0441\u044b \u043d\u0435 \u043e\u0442\u043c\u0435\u043d\u044f\u044e\u0442\u0441\u044f.</p><form id="beta-controls-form"><fieldset ${ready?'':'disabled'} style="border:0;min-width:0"><label class="content-review-check"><input type="checkbox" name="invitations_paused" ${ready?.emergency?.invitations_paused?'checked':''}>\u041f\u0440\u0438\u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u043f\u0440\u0438\u0433\u043b\u0430\u0448\u0435\u043d\u0438\u044f</label><label class="content-review-check"><input type="checkbox" name="external_calls_paused" ${ready?.emergency?.external_calls_paused?'checked':''}>\u041f\u0440\u0438\u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u0432\u043d\u0435\u0448\u043d\u0438\u0435 \u0418\u0418/\u0430\u0443\u0434\u0438\u043e\u0432\u044b\u0437\u043e\u0432\u044b</label><div class="field"><label>\u041f\u0440\u0438\u0447\u0438\u043d\u0430<input name="reason" minlength="3" maxlength="1000" required></label></div><button class="btn btn-primary" type="submit">\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c</button></fieldset></form></section>`;
+  const operations=state.betaOperations;
+  const operationsCard=`<section class="card" id="beta-operations"><h3>Состояние системы</h3><p class="small muted">Локальная диагностика. Проверка доступности извне и доставка внешних уведомлений настраиваются отдельно.</p>${operations?`<p>${operations.ok?'Локальные проверки пройдены':'Есть замечания'}</p><ul>${operations.checks.map(c=>`<li><b>${esc(c.label)}</b>: ${esc(c.status)} — ${esc(c.detail)}</li>`).join('')}</ul><p class="small muted">UTC: ${esc(operations.checked_at)}</p>`:'<p>Нет свежих данных.</p>'}<button class="btn btn-soft" data-beta-action="operations">Проверить и уведомить владельца</button></section>`;
+  const erasureCard=`<section class="card" id="beta-erasure-requests"><h3>Запросы на удаление данных</h3><p class="small muted">Не путайте со сбросом прогресса. Выполнение удаляет аккаунт, его учебные записи, чат, обращения и управляемые файлы. Журналы внешних сервисов и сроки копий требуют утверждённой политики.</p>${(state.betaErasures||[]).map(r=>`<div class="beta-admin-row"><span><code>${esc(r.id)}</code> · ${esc(r.state)}${r.user_id?` · участник #${r.user_id}`:''}${r.error_code?` · ${esc(r.error_code)}`:''}</span>${r.state!=='completed'?`<button class="btn btn-ghost btn-sm" data-beta-action="erasure" data-id="${esc(r.id)}">Проверить личность и удалить</button>`:`<details><summary>Квитанция</summary><pre class="content-review-pre">${esc(JSON.stringify(r.receipt,null,2))}</pre></details>`}</div>`).join('')||'<p class="muted">Запросов нет.</p>'}</section>`;
+  return `${gate}${controls}${operationsCard}${erasureCard}${state.betaRecoveryCode?`<section class="card" id="beta-recovery-issued"><h3>\u041e\u0434\u043d\u043e\u0440\u0430\u0437\u043e\u0432\u044b\u0439 \u043a\u043e\u0434 \u0432\u043e\u0441\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u044f</h3><p style="overflow-wrap:anywhere"><code>${esc(state.betaRecoveryCode.code)}</code></p><p>\u0423\u0447\u0430\u0441\u0442\u043d\u0438\u043a #${state.betaRecoveryCode.user_id}; \u0441\u0440\u043e\u043a UTC: ${esc(state.betaRecoveryCode.expires_at)}</p><p>\u041f\u0435\u0440\u0435\u0434\u0430\u0439\u0442\u0435 \u043a\u043e\u0434 \u043b\u0438\u0447\u043d\u043e \u0447\u0435\u0440\u0435\u0437 \u043f\u0440\u043e\u0432\u0435\u0440\u0435\u043d\u043d\u044b\u0439 \u043a\u0430\u043d\u0430\u043b, \u043d\u0435 \u0432 \u043e\u0431\u0449\u0438\u0439 \u0447\u0430\u0442.</p></section>`:''}<section class="card"><h3>Индивидуальное приглашение</h3><p class="small muted">Код показывается один раз. Для несовершеннолетних владелец заранее проверяет полномочия представителя и хранит подтверждение отдельно; укажите только идентификатор документа.</p>
+    <form id="beta-invite-form"><fieldset ${inviteAllowed?'':'disabled'} style="border:0;padding:0;min-width:0"><div class="field"><label>Email участника<input name="email" type="email" required></label></div><div class="field-row"><div class="field"><label>Роль<select name="role"><option value="student">Ученик</option><option value="parent">Родитель</option><option value="admin">Администратор</option></select></label></div><div class="field"><label>Возраст<select name="age_category"><option value="adult_18_plus">18+</option><option value="age_14_17">14–17</option></select></label></div></div>
+    <div class="field"><label>Email подтверждённого представителя (14–17 лет)<input name="guardian_email" type="email"></label></div><div class="field"><label>Ссылка/ID подтверждённого согласия (14–17 лет)<input name="consent_ref" maxlength="120"></label></div><div class="field-row"><div class="field"><label>Срок доступа, дней<input type="number" name="access_days" min="1" max="180" value="30" required></label></div><div class="field"><label>Срок кода, дней<input type="number" name="invitation_days" min="1" max="30" value="7" required></label></div></div><button class="btn btn-primary" type="submit">Создать приглашение</button></fieldset></form>
     ${state.betaIssuedCode?`<div class="notice notice-ok" style="overflow-wrap:anywhere"><b>Код:</b> <code>${esc(state.betaIssuedCode.code)}</code> <button class="btn btn-soft btn-sm" data-copy="${esc(state.betaIssuedCode.code)}">Копировать</button></div>`:''}</section>
     <section class="card"><h3>Приглашения</h3>${(state.betaInvites||[]).map(r=>`<div class="beta-admin-row"><span>${esc(r.email)} · ${esc(r.role)} · ${esc(r.status)} · до ${esc(fmtDate(r.expires_at))}</span>${r.status==='pending'?`<button class="btn btn-ghost btn-sm" data-beta-action="invite-revoke" data-id="${r.id}">Отозвать</button>`:''}</div>`).join('')||'<p class="muted">Нет приглашений.</p>'}</section>
-    <section class="card"><h3>Аккаунты</h3>${(state.betaAccounts||[]).map(u=>`<div class="beta-admin-row"><span>${esc(u.email)} · ${u.is_owner?'владелец':esc(u.role)} · ${u.access_allowed?'доступен':'нет доступа'}</span>${u.is_owner?'':`<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-soft btn-sm" data-beta-action="access" data-id="${u.id}" data-active="${!u.is_active}">${u.is_active?'Отключить':'Включить'}</button><button class="btn btn-ghost btn-sm" data-beta-action="sessions" data-id="${u.id}">Отозвать сессии</button>${u.role==='student'&&!u.is_active?`<button class="btn btn-ghost btn-sm" data-beta-action="reset" data-id="${u.id}">Сбросить прогресс</button>`:''}</div>`}</div>`).join('')}</section>
+    <section class="card"><h3>Аккаунты</h3>${(state.betaAccounts||[]).map(u=>`<div class="beta-admin-row"><span>${esc(u.email)} · ${u.is_owner?'владелец':esc(u.role)} · ${u.access_allowed?'доступен':'нет доступа'}</span>${u.is_owner?'':`<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-soft btn-sm" data-beta-action="access" data-id="${u.id}" data-active="${!u.is_active}">${u.is_active?'Отключить':'Включить'}</button>${u.is_active?`<button class="btn btn-ghost btn-sm" data-beta-action="recovery" data-id="${u.id}">\u0412\u043e\u0441\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u0432\u0445\u043e\u0434</button>`:''}<button class="btn btn-ghost btn-sm" data-beta-action="sessions" data-id="${u.id}">Отозвать сессии</button>${u.role==='student'&&!u.is_active?`<button class="btn btn-ghost btn-sm" data-beta-action="reset" data-id="${u.id}">Сбросить прогресс</button>`:''}</div>`}</div>`).join('')}</section>
     <section class="card"><h3>Лимиты расходов (UTC)</h3><p>ИИ-репетитор: ${spend.external_llm_enabled?"облачный с лимитом":"локальный"}. Распознавание фото без внешней отправки. Озвучка: ${spend.tts_enabled?'включена':'выключена'}. Лимит: ${(spend.daily_limit_kopeks||0)/100} ₽ в день; на участника ${(spend.user_daily_limit_kopeks||0)/100} ₽.</p>${(spend.items||[]).map(r=>`<p>${r.user_id===0?'Всего':`Участник #${r.user_id}`}: резерв ${(r.reserved_kopeks/100).toFixed(2)} ₽ · ${r.calls} вызовов</p>`).join('')}</section>
     <section class="card"><h3>Проверка готовности материалов</h3><button class="btn btn-soft" data-beta-action="readiness">Проверить выпуск</button>${ready?`<p>${ready.content.ready?'Набор прошёл автоматическую проверку':'Выпуск заблокирован: тем с недостающими материалами '+ready.content.blocked_topics.length}. ${ready.synthetic_only?'Синтетический стенд.':''}</p><details><summary>Подробности</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(ready.content,null,2))}</pre></details>`:''}</section>`;
 }
@@ -5891,7 +5989,7 @@ function renderProfileTab() {
       <p class="small muted" style="margin-bottom:14px">${state.idOptions?.beta ? "Передай код родителю. После запроса отдельно подтверди конкретную связь и показ статистики." : "Передай этот код родителю, чтобы он видел твой прогресс, прогноз баллов и еженедельные отчёты."} Переписка с ИИ-помощником остаётся приватной.</p>
       ${inviteCode ? `
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border:1.5px dashed var(--blue);border-radius:13px;padding:12px 14px">
-          <code style="font-size:1.1rem;font-weight:800;color:var(--blue)">${esc(inviteCode)}</code>
+          <code style="font-size:1.1rem;font-weight:800;color:var(--blue);min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal">${esc(inviteCode)}</code>
           <button type="button" class="btn btn-soft btn-sm" data-copy="${esc(inviteCode)}">${ICONS.copy} Скопировать</button>
         </div>
       ` : `<p class="small muted">Код приглашения генерируется сервером в профиле ученика.</p>`}
@@ -5909,6 +6007,10 @@ function renderProfileTab() {
       ${state.idOptions?.beta ? `<button type="button" class="btn btn-soft btn-sm" data-family-rotate>Обновить код</button>${renderFamilyRequests(true)}` : ""}
     </section>` : ""}
 
+    ${state.idOptions?.beta && ['student','parent'].includes(u.role) ? `<section class="card" style="grid-column:1/-1" id="privacy-erasure">
+      <h3>Удаление аккаунта и данных</h3><p>Это не сброс прогресса: после проверки владельцем будут удалены аккаунт, учебные результаты, переписка, обращения и управляемые файлы. Данные другого участника семьи не удаляются. Срок очистки резервных копий и внешних журналов уточняется у владельца.</p>
+      <form id="privacy-erasure-form"><div class="field"><label>Текущий пароль<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label></div><label class="check-line"><input type="checkbox" name="confirm_erasure" required>Понимаю, что запрос относится к удалению аккаунта, а не только прогресса.</label><button class="btn btn-ghost" type="submit">Запросить удаление данных</button></form><button class="btn btn-soft btn-sm" type="button" data-privacy-status>Проверить статус запроса</button><p id="privacy-erasure-status" role="status" aria-live="polite"></p>
+    </section>` : ''}
     <section class="card" style="grid-column:1/-1">
       <h3 class="card-title" style="margin-bottom:8px">💬 Оставить отзыв бета-теста</h3>
       <p class="small muted" style="margin-bottom:10px">Что вызвало «вау», а что стоит улучшить? Отзыв сразу попадёт в админку команды.</p>
@@ -5982,11 +6084,11 @@ function renderParentTab() {
           ` : `
           <div class="kpi" style="box-shadow:none;background:var(--bg)">
             <span class="kpi-label">Математика</span>
-            <span class="kpi-val blue">${c.stats?.predicted_scores?.math ?? 0}</span>
+            <span class="kpi-val blue">${observedPercent(c.stats?.training_accuracy?.math)}</span>
           </div>
           <div class="kpi" style="box-shadow:none;background:var(--bg)">
             <span class="kpi-label">Информатика</span>
-            <span class="kpi-val violet">${c.stats?.predicted_scores?.inf ?? 0}</span>
+            <span class="kpi-val violet">${observedPercent(c.stats?.training_accuracy?.inf)}</span>
           </div>`}
         </div>
         ${weak.length ? `
@@ -6067,7 +6169,7 @@ function renderParentTab() {
           </div>
         ` : ''}
         ${Array.isArray(c.weekly_dynamics) && c.weekly_dynamics.length ? renderParentDynamicsSVG(c.weekly_dynamics) : ''}
-        <div class="parent-exam-list">
+        <p class="xs muted">Показана точность учебных ответов, не официальный балл или оценка экзамена.</p><div class="parent-exam-list">
           <b class="small" style="display:block;margin-bottom:6px">История пробников</b>
           ${Array.isArray(c.mock_exams) && c.mock_exams.length ? c.mock_exams.slice(0, 6).map((ex) => `
             <div class="parent-exam-row">
@@ -6075,7 +6177,7 @@ function renderParentTab() {
                 <b class="xs">${esc(String(ex.exam_type || 'ege').toUpperCase())} · ${esc(subjLabel(ex.subject))}</b>
                 <div class="xs muted">${fmtDate(ex.finished_at)} · верных ${ex.correct_count ?? 0}/${ex.total ?? 10}</div>
               </div>
-              <span class="chip ${isInf(ex.subject) ? 'chip-violet' : 'chip-blue'}">${ex.exam_type === 'oge' ? `Оценка ${ex.grade_oge ?? '—'}` : `${ex.scaled_score ?? 0}/100`}</span>
+              <span class="chip ${isInf(ex.subject) ? 'chip-violet' : 'chip-blue'}">${observedPercent(ex.training_percent ?? ex.scaled_score)} верных</span>
             </div>
           `).join('') : `<p class="xs muted">Пробники пока не сдавались.</p>`}
         </div>
@@ -6383,6 +6485,21 @@ function renderAdminTab() {
     </section>
   ` : ''}
 
+  ${state.idOptions?.beta && state.adminFunnel?.tracks ? `<section class="card" id="beta-track-analytics" style="margin-bottom:16px">
+    <h3 class="card-title">Четыре направления · наблюдаемые данные</h3>
+    <p class="small muted">Только ученики текущей когорты, без сотрудников. Открытая без завершения лекция и последний этап не доказывают уход ученика. Расходы — верхняя граница резерва за сохранённую историю, не счёт провайдера.</p>
+    <div class="grid-2">${state.adminFunnel.tracks.map(t=>`<div class="card" style="background:var(--bg);box-shadow:none">
+      <h4>${esc(t.exam_type.toUpperCase())} · ${t.subject==='math'?'Математика':'Информатика'}</h4>
+      <p class="small">Участников с действиями: ${t.active_students}. Диагностика: ${t.diagnostics_opened} открытий / ${t.diagnostics_completed} завершений.</p>
+      <p class="small">Лекции: ${t.lectures_opened_unique} открытых пар ученик–тема / ${t.lectures_completed} завершённых. Без завершения: ${t.lectures_open_without_completion}.</p>
+      <p class="small">Контрольные: ${t.controls_started} / ${t.controls_completed}; повторения: ${t.reviews_completed}. Пробники: ${t.mocks_started} / ${t.mocks_finished}.</p>
+      <p class="small">Попытки: ${t.practice_attempts}; ошибки: ${t.incorrect_attempts}; отзывы: ${t.feedback_total}.</p>
+      <p class="small">Резерв ИИ: ${(t.llm_reserved_kopeks/100).toFixed(2)} ₽; озвучки: ${(t.tts_reserved_kopeks/100).toFixed(2)} ₽.</p>
+      <p class="xs muted">Последний этап: ${Object.entries(t.last_observed_stage||{}).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')||'Нет данных'}.</p>
+    </div>`).join('')}</div>
+    <p class="xs muted">Без достоверной привязки к направлению: ${state.adminFunnel.unassigned_events} событий. Исторический контекст не придумывается.</p>
+  </section>` : ''}
+
   ${state.adminInventory ? `
     <section class="card" style="margin-bottom:16px">
       <div class="card-head">
@@ -6519,7 +6636,7 @@ function renderAdminTab() {
                 <td class="xs">${fmtDateTime(l.created_at)}</td>
                 <td><b>${esc(l.email || l.contact || '—')}</b>${l.name ? `<div class="xs muted">${esc(l.name)}</div>` : ''}</td>
                 <td><span class="chip">${esc(l.topic || l.source || 'landing')}</span></td>
-                <td>${esc(l.message || l.comment || '')}</td>
+                <td>${esc(l.message || l.comment || '')}${state.idOptions?.beta?`<details><summary>${esc(l.ticket_number)} / ${esc(l.status)}</summary><pre class="content-review-pre">${esc(JSON.stringify(l.meta,null,2))}</pre><form data-feedback-triage="${l.id}"><div class="field"><label>Шаги воспроизведения<textarea name="reproduction_steps" minlength="3" maxlength="2000" required>${esc(l.meta?.triage?.reproduction_steps||'')}</textarea></label></div><div class="field"><label>ID ответственного администратора<input name="assignee_id" type="number" min="1" required value="${esc(l.meta?.triage?.assignee_id||state.user.id)}"></label></div><label>\u0421\u0442\u0430\u0442\u0443\u0441<select name="status"><option value="in_progress">\u0412 \u0440\u0430\u0431\u043e\u0442\u0435 / \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e</option><option value="fixed">\u0418\u0441\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043e</option><option value="verified">\u041f\u0435\u0440\u0435\u043f\u0440\u043e\u0432\u0435\u0440\u0435\u043d\u043e</option></select></label><label>\u041f\u0440\u0438\u043e\u0440\u0438\u0442\u0435\u0442<select name="priority">${['normal','high','critical','low'].map(p=>`<option ${p===l.meta?.triage?.priority?'selected':''}>${p}</option>`).join('')}</select></label><div class="field"><label>\u041e\u0441\u043d\u043e\u0432\u0430\u043d\u0438\u0435<textarea name="reason" minlength="3" maxlength="1000" required></textarea></label></div><div class="field"><label>\u0421\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u0438\u0441\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435<input name="fix_ref" maxlength="255"></label></div><div class="field"><label>\u0420\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442 \u043f\u0435\u0440\u0435\u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438<textarea name="verification" maxlength="1000"></textarea></label></div><button class="btn btn-soft" type="submit">\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c</button></form></details>`:''}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -7125,7 +7242,7 @@ function openParentPrintReport(child) {
   const wrSummary = typeof child.weekly_report === 'string' ? child.weekly_report : (wr.summary_text || '');
   const weak = (child.weak_topics || []).map((w) => esc(typeof w === 'string' ? w : w.title)).join(', ') || 'не выявлены';
   const examsHtml = (child.mock_exams || []).slice(0, 6).map((ex) =>
-    `<tr><td>${esc(fmtDate(ex.finished_at))}</td><td>${esc(String(ex.exam_type || 'ege').toUpperCase())} · ${esc(subjLabel(ex.subject))}</td><td>${ex.correct_count ?? 0}/${ex.total ?? 10}</td><td><b>${ex.exam_type === 'oge' ? `Оценка ${ex.grade_oge ?? '—'}` : `${ex.scaled_score ?? 0}/100`}</b></td></tr>`
+    `<tr><td>${esc(fmtDate(ex.finished_at))}</td><td>${esc(String(ex.exam_type || 'ege').toUpperCase())} · ${esc(subjLabel(ex.subject))}</td><td>${ex.correct_count ?? 0}/${ex.total ?? 10}</td><td><b>${observedPercent(ex.training_percent ?? ex.scaled_score)} верных</b></td></tr>`
   ).join('') || '<tr><td colspan="4">Пробники пока не сдавались</td></tr>';
   const html = `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>Отчёт — ${esc(child.name)}</title>
     <style>
@@ -7145,12 +7262,12 @@ function openParentPrintReport(child) {
       <button onclick="window.print()">🖨️ Печать / PDF</button>
     </div>
     <div class="kpis">
-      <div class="kpi"><span class="mut">Математика</span><b>${child.stats?.predicted_scores?.math ?? 0}/100</b></div>
-      <div class="kpi"><span class="mut">Информатика</span><b>${child.stats?.predicted_scores?.inf ?? 0}/100</b></div>
+      <div class="kpi"><span class="mut">Математика</span><b>${observedPercent(child.stats?.training_accuracy?.math)}</b></div>
+      <div class="kpi"><span class="mut">Информатика</span><b>${observedPercent(child.stats?.training_accuracy?.inf)}</b></div>
       <div class="kpi"><span class="mut">Точность</span><b>${child.stats?.accuracy_pct ?? 0}%</b></div>
       <div class="kpi"><span class="mut">Серия дней</span><b>${child.stats?.streak_days ?? 0}</b></div>
     </div>
-    <p><b>Еженедельная сводка:</b> ${esc(wrSummary)}</p>
+    <p class="mut">Проценты учебных ответов не являются официальным баллом или оценкой экзамена.</p><p><b>Еженедельная сводка:</b> ${esc(wrSummary)}</p>
     ${child.pace_status ? `<p><b>Темп подготовки:</b> ${esc(child.pace_status.label)} — ${esc(child.pace_status.hint)}</p>` : ''}
     <p><b>Слабые темы:</b> ${weak}</p>
     <h3 style="margin-top:18px;font-size:15px">История пробников</h3>
@@ -7190,6 +7307,7 @@ function render() {
       case 'achievements': view = renderAchievementsTab(); break;
       case 'billing': view = state.idOptions?.beta ? '<p>Учебный доступ уже включён в бету.</p>' : renderBillingTab(); break;
       case 'beta-admin': view = renderBetaAdminTab(); break;
+      case 'content-review': view = renderContentReview(state, esc, renderLectureVisualBoard); break;
       case 'profile': view = renderProfileTab(); break;
       case 'parent': view = renderParentTab(); break;
       case 'admin': view = renderAdminTab(); break;
@@ -7493,7 +7611,7 @@ document.addEventListener('click', async (e) => {
       const wr = child.weekly_report || {};
       const lines = [
         `📊 «без Шпор» · Недельный отчёт (${child.name})`,
-        `Прогноз: Математика ${child.stats?.predicted_scores?.math ?? 0} · Информатика ${child.stats?.predicted_scores?.inf ?? 0}`,
+        `Точность учебных ответов: Математика ${observedPercent(child.stats?.training_accuracy?.math)} · Информатика ${observedPercent(child.stats?.training_accuracy?.inf)}. Не экзаменационный балл.`,
         `Точность: ${child.stats?.accuracy_pct ?? 0}% · Серия: ${child.stats?.streak_days ?? 0} дн.`,
         typeof wr === 'string' ? wr : (wr.summary_text || ''),
         '(Личная переписка с ИИ-репетитором скрыта для приватности ученика.)',
@@ -7996,10 +8114,32 @@ document.addEventListener('click', async (e) => {
 
   const fb = target.closest('[data-beta-feedback]');
   if (fb) { openContextFeedback(fb); return; }
+  const contentButton=target.closest('[data-content-action]');
+  if(contentButton){
+    contentButton.disabled=true;
+    try { await contentAction(contentButton,state,api); render(); }
+    catch(err){toast(err.message,'error');}
+    finally {contentButton.disabled=false;}
+    return;
+  }
+  if(target.closest('[data-privacy-status]')) {
+    try {const r=await api('/api/privacy/erasure'); const el=document.getElementById('privacy-erasure-status'); if(el)el.textContent=r.request_id?`Запрос ${r.request_id}: ${r.state}`:'Запрос не подан.';}
+    catch(err){toast(err.message,'error');}return;
+  }
   const betaAction=target.closest('[data-beta-action]');
   if(betaAction){
     const id=betaAction.dataset.id, action=betaAction.dataset.betaAction;
     try {
+      if(action==='operations') {state.betaOperations=await api('/api/beta/operations/check',{method:'POST'});render();return;}
+      if(action==='erasure') {
+        if(prompt('Личность заявителя проверена отдельно? Для необратимого удаления его аккаунта и данных введите DELETE:')!=='DELETE')return;
+        await api(`/api/beta/erasure-requests/${id}/execute`,{method:'POST',body:{identity_verified:true,confirmation:'DELETE'}});
+      }
+      if(action==='recovery') {
+        const reason=prompt('\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043b\u0438\u0447\u043d\u043e\u0441\u0442\u044c \u0437\u0430\u044f\u0432\u0438\u0442\u0435\u043b\u044f. \u0423\u043a\u0430\u0436\u0438\u0442\u0435 \u043e\u0441\u043d\u043e\u0432\u0430\u043d\u0438\u0435 \u0431\u0435\u0437 \u043b\u0438\u0448\u043d\u0438\u0445 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u043b\u044c\u043d\u044b\u0445 \u0434\u0430\u043d\u043d\u044b\u0445:');
+        if(!reason || reason.trim().length<3)return;
+        state.betaRecoveryCode=await api(`/api/beta/accounts/${id}/password-reset`,{method:'POST',body:{identity_verified:true,reason:reason.trim()}});
+      }
       if(action==='access') { if(!confirm('Изменить доступ участника? Все его текущие сессии будут отозваны.'))return; await api(`/api/beta/accounts/${id}`,{method:'PATCH',body:{active:betaAction.dataset.active==='true'}}); }
       if(action==='sessions') { await api(`/api/beta/accounts/${id}/revoke-sessions`,{method:'POST'}); }
       if(action==='reset') { if(!confirm('Сбросить учебный прогресс только этого ученика? Отменить нельзя.'))return; await api(`/api/beta/accounts/${id}/reset-progress`,{method:'POST',body:{confirm:true}}); }
@@ -8112,6 +8252,23 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (target.closest('[data-exam-resume]')) {
+    await resumeMockExam(target.closest('[data-exam-resume]').dataset.examResume); return;
+  }
+  if (target.closest('[data-exam-reload]') && state.activeExam) {
+    if (confirm('Заменить ответы в этой вкладке сохранённой серверной версией?'))
+      await resumeMockExam(state.activeExam.exam_id, false);
+    return;
+  }
+  if (target.closest('[data-exam-save]')) { await persistExamDraft(); return; }
+  if (target.closest('[data-exam-abandon]')) {
+    const id = target.closest('[data-exam-abandon]').dataset.examAbandon;
+    if (!confirm('Завершить этот пробник без оценки? Ответы будут удалены.')) return;
+    try { await api(`/api/exams/${id}/abandon`, {method:'POST', body:{}}); await loadCurrentTabData(); }
+    catch (error) { toast(error.message, 'error'); }
+    return;
+  }
+
   // Mock exams controls
   const examStartBtn = target.closest('[data-exam-start]');
   if (examStartBtn) {
@@ -8150,16 +8307,12 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (target.closest('[data-exam-exit]')) {
-    stopExamTimer();
-    if (state.activeExam?.exam_id) _clearDraftMap(`bsp_exam_draft_${state.activeExam.exam_id}`);
-    state.activeExam = null;
-    state.examAnswers = {};
-    state.examCurrentIdx = 0;
-    state.examElapsedSec = 0;
+    const saved = await persistExamDraft();
+    if (!saved) { toast('Ответы ещё не сохранены. Повторите сохранение после восстановления связи.', 'warning'); return; }
+    stopExamTimer(); clearTimeout(examSaveTimer);
+    state.activeExam = null; state.examAnswers = {}; state.examResult = null;
     state.examSubmitting = false;
-    state.examResult = null;
-    toast('Вы вышли из пробника без сохранения', 'info');
-    render();
+    await loadCurrentTabData();
     return;
   }
   if (target.closest('[data-exam-back-list]')) {
@@ -8380,6 +8533,7 @@ document.addEventListener('click', async (e) => {
     if (sig === 'why_formula') {
       state.qaOpen = true;
       state.qaAnswer = `Откуда формула: ${seg?.why_formula || altSimpler}`;
+      state.qaMessageId = null;
       state.mascotState = 'thinking';
       updateLectureQuestion();
     } else if (sig === 'steps' || sig === 'where_number') {
@@ -8388,16 +8542,19 @@ document.addEventListener('click', async (e) => {
         : (seg?.concrete_example || altExample);
       state.qaOpen = true;
       state.qaAnswer = checkBeforeAttempt(seg) ? (seg.check.step_hint || seg.check.hint || altSimpler) : `Промежуточные шаги:\n${stepsTxt}`;
+      state.qaMessageId = null;
       state.mascotState = 'thinking';
       updateLectureQuestion();
     } else if (sig === 'example' || sig === 'show_visual') {
       state.qaOpen = true;
       state.qaAnswer = `Конкретный пример: ${seg?.concrete_example || altExample}`;
+      state.qaMessageId = null;
       state.mascotState = 'happy';
       updateLectureQuestion();
     } else if (sig === 'simpler') {
       state.qaOpen = true;
       state.qaAnswer = seg?.plain_explanation || altSimpler;
+      state.qaMessageId = null;
       state.mascotState = 'happy';
       updateLectureQuestion();
     }
@@ -8457,6 +8614,7 @@ document.addEventListener('click', async (e) => {
     const mode = qaAlt.getAttribute('data-qa-alt');
     const txt = document.getElementById(mode === 'simpler' ? 'qa-alt-simpler-text' : 'qa-alt-example-text')?.value || '';
     state.qaAnswer = txt;
+    state.qaMessageId = null;
     state.mascotState = 'happy';
     updateLectureQuestion();
     if (!state.lectureMuted && txt) speakQaText(txt);
@@ -8519,6 +8677,7 @@ document.addEventListener('click', async (e) => {
     const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
     const f = (seg.faq || seg.faqs || [])[fi];
     state.qaAnswer = f?.a || f?.answer || '';
+    state.qaMessageId = null;
     state.mascotState = 'happy';
     updateLectureQuestion();
     return;
@@ -9285,7 +9444,7 @@ document.addEventListener('input', (e) => {
   if (t.matches('[data-exam-answer]')) {
     const tid = t.getAttribute('data-exam-answer');
     state.examAnswers[tid] = t.value;
-    if (state.activeExam?.exam_id) _saveDraftMap(`bsp_exam_draft_${state.activeExam.exam_id}`, state.examAnswers);
+    if (state.activeExam?.exam_id) scheduleExamSave();
     const isAnswered = String(t.value || '').trim().length > 0;
     const navBtns = document.querySelectorAll('[data-exam-q]');
     navBtns.forEach((btn) => {
@@ -9457,6 +9616,7 @@ async function sendTutorMessage(text) {
     });
     const reply = res.reply || res.message || res.content || mascotQuote(state.tutorSubject, 'refusal');
     state.tutorHistory.push({
+      id: res.message_id,
       role: 'assistant',
       content: reply,
       tier: res.tier || res.model_tier,
@@ -9488,6 +9648,30 @@ document.addEventListener('submit', async (e) => {
   const form = e.target;
 
 
+  if (['content-filter-form','content-decision-form','content-rights-form'].includes(form.id)) {
+    e.preventDefault(); const btn=e.submitter; if(btn)btn.disabled=true;
+    try { await contentSubmit(form,btn,state,api); render(); }
+    catch(err){toast(err.message,'error');}
+    finally {if(btn)btn.disabled=false;}
+    return;
+  }
+  if (form.matches('form[data-feedback-triage]')) {
+    e.preventDefault(); const fd=new FormData(form), btn=e.submitter; if(btn)btn.disabled=true;
+    const body=Object.fromEntries(fd.entries()); body.assignee_id=Number(body.assignee_id); for(const k of ['fix_ref','verification']) if(!body[k]?.trim())body[k]=null;
+    try { await api('/api/admin/feedback/'+form.dataset.feedbackTriage,{method:'PATCH',body}); await loadCurrentTabData(); }
+    catch(err){toast(err.message,'error');}
+    finally{if(btn)btn.disabled=false;}
+    return;
+  }
+  if (form.id === 'beta-recovery-form') {
+    e.preventDefault(); const fd=new FormData(form), btn=e.submitter; if(btn)btn.disabled=true;
+    try {
+      await api('/api/beta/password-reset',{method:'POST',ignoreAuth:true,body:{email:String(fd.get('email')||'').trim(),code:String(fd.get('code')||'').trim(),password:String(fd.get('password')||'')}});
+      form.reset(); toast('\u041f\u0430\u0440\u043e\u043b\u044c \u0438\u0437\u043c\u0435\u043d\u0451\u043d. \u0412\u043e\u0439\u0434\u0438\u0442\u0435 \u0441 \u043d\u043e\u0432\u044b\u043c \u043f\u0430\u0440\u043e\u043b\u0435\u043c.','success');
+    } catch(err){toast(err.message,'error');}
+    finally {if(btn)btn.disabled=false;}
+    return;
+  }
   if (form.id === 'beta-auth-form') {
     e.preventDefault();
     const fd = new FormData(form), reg = form.dataset.mode === 'register';
@@ -9505,8 +9689,18 @@ document.addEventListener('submit', async (e) => {
     finally { btn.disabled=false; }
     return;
   }
+  if (form.id === 'beta-controls-form') {
+    e.preventDefault(); const fd=new FormData(form); const btn=e.submitter; if(btn)btn.disabled=true;
+    try {
+      await api('/api/beta/controls',{method:'PATCH',body:{invitations_paused:fd.has('invitations_paused'),external_calls_paused:fd.has('external_calls_paused'),reason:String(fd.get('reason')||'').trim()}});
+      await loadCurrentTabData(); render();
+    } catch(err){toast(err.message,'error');}
+    finally {if(btn)btn.disabled=false;}
+    return;
+  }
   if (form.id === 'beta-invite-form') {
     e.preventDefault();
+    if(!state.betaReadiness || !(state.betaReadiness.synthetic_only || (state.betaReadiness.release_acknowledged && state.betaReadiness.content?.ready)) || state.betaReadiness.emergency?.invitations_paused)return;
     const fd=new FormData(form), body=Object.fromEntries(fd.entries());
     body.access_days=Number(body.access_days); body.invitation_days=Number(body.invitation_days);
     body.guardian_email=body.guardian_email.trim()||null; body.consent_ref=body.consent_ref.trim()||null;
@@ -9606,6 +9800,7 @@ document.addEventListener('submit', async (e) => {
     const requestId = ++qaRequestId;
     _stopQaAudio();
     state.qaAnswer = null;
+    state.qaMessageId = null;
     const q = new FormData(form).get('question');
     const seg = getSegments(state.activeTopic)[state.activeSegmentIdx];
     state.qaLoading = true;
@@ -9617,15 +9812,18 @@ document.addEventListener('submit', async (e) => {
         body: {
           subject: isInf(state.activeTopic.subject) ? 'inf' : 'math',
           message: String(q || '').trim(),
-          lecture_segment_id: seg.id
+          lecture_segment_id: seg.id,
+          topic_id: state.activeTopic.id
         }
       });
       if (requestId !== qaRequestId) return;
       state.qaAnswer = res.reply || res.message || res.content || '';
+      state.qaMessageId = res.message_id || null;
       state.mascotState = /без шпор|не выдаю|не дам/i.test(state.qaAnswer) ? 'strict' : 'happy';
     } catch (err) {
       if (requestId !== qaRequestId) return;
       state.qaAnswer = `Не удалось получить ответ: ${err.message}`;
+      state.qaMessageId = null;
       state.mascotState = 'strict';
     } finally {
       if (requestId !== qaRequestId) return;
@@ -9783,6 +9981,9 @@ document.addEventListener('submit', async (e) => {
     const statement = String(fd.get('statement') || '').trim();
     const solution = String(fd.get('solution') || '').trim();
     state.part2Kim = kim;
+    state.part2Draft = {statement,solution,max_points:maxPts};
+    state.part2OcrConfirmed = fd.has('ocr_confirmed');
+    if (!state.part2PhotoB64 && solution.length > 4000) { toast('В решении больше 4000 символов. Сократи его вручную; черновик сохранён на экране.'); return; }
     state.part2Loading = true;
     state.part2Result = null;
     render();
@@ -9795,10 +9996,17 @@ document.addEventListener('submit', async (e) => {
           statement,
           solution,
           image_base64: state.part2PhotoB64 || undefined,
+          from_ocr: state.part2FromOcr,
+          ocr_confirmed: state.part2OcrConfirmed,
           max_points: maxPts,
         },
       });
       state.part2Result = res;
+      if (res.requires_confirmation && res.recognized_text) {
+        state.part2Draft.solution = [solution, res.recognized_text].filter(Boolean).join('\n\n');
+        state.part2FromOcr = true; state.part2OcrConfirmed = false;
+        state.part2PhotoB64 = null; state.part2PhotoName = '';
+      }
       if (res.ocr_note) toast(res.ocr_note, res.ocr_provider && res.ocr_provider.startsWith('yandex-ocr') ? 'success' : 'warning');
       if (res.quota !== undefined) state.tutorQuota = res.quota;
     } catch (err) {
@@ -9819,6 +10027,13 @@ document.addEventListener('submit', async (e) => {
     return;
   }
 
+  if (form.id === 'privacy-erasure-form') {
+    e.preventDefault(); const fd=new FormData(form),btn=e.submitter;if(!fd.has('confirm_erasure'))return;
+    if(!confirm('Передать владельцу запрос на удаление вашего аккаунта и данных? Это не сброс прогресса.'))return;
+    if(btn)btn.disabled=true;
+    try {const r=await api('/api/privacy/erasure',{method:'POST',body:{password:String(fd.get('password')||''),confirmation:'DELETE'}});form.reset();const el=document.getElementById('privacy-erasure-status');if(el)el.textContent=`${r.message} Номер: ${r.request_id}`;toast('Запрос зарегистрирован','success');}
+    catch(err){toast(err.message,'error');}finally{if(btn)btn.disabled=false;}return;
+  }
   if (form.id === 'profile-form') {
     e.preventDefault();
     const fd = new FormData(form);
@@ -10333,3 +10548,13 @@ window.addEventListener('hashchange', async () => {
 
 // Boot
 bootstrap();
+
+// Solution drafts stay in memory only, never localStorage or analytics.
+document.addEventListener('input', event => {
+  const el=event.target;
+  if(el?.closest?.('#part2-form')) {
+    if(el.name==='solution'||el.name==='statement')state.part2Draft[el.name]=el.value;
+    if(el.name==='max_points')state.part2Draft.max_points=Number(el.value);
+    if(el.name==='ocr_confirmed')state.part2OcrConfirmed=el.checked;
+  }
+});

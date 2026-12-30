@@ -20,8 +20,7 @@ def stage(db):
     topics = set(db.scalars(select(m.Topic.id)))
     if not topics.issuperset(t["id"] for t in TOPICS_SEED):
         raise RuntimeError("Initialize the API database before staging")
-    hashes = set(db.scalars(select(m.Task.norm_hash)))
-    families = set(db.execute(select(m.Task.template_version, m.Task.family_id)))
+    hashes = set(db.execute(select(m.Task.template_version, m.Task.norm_hash)))
     refs = set(db.scalars(select(m.ContentItem.ref_key)))
     added = {"tasks": 0, "segments": 0}
     for topic in TOPICS_SEED:
@@ -30,7 +29,7 @@ def stage(db):
         for bank in (skill_bank, check_bank):
             for row in bank.variants(topic):
                 family = row["family_id"]
-                if (bank.VERSION, family) in families or row["norm_hash"] in hashes:
+                if (bank.VERSION, row["norm_hash"]) in hashes:
                     continue
                 if family not in withdrawn:
                     withdrawn[family] = is_family_withdrawn(db, tid, family)
@@ -42,7 +41,7 @@ def stage(db):
                 db.add(task)
                 db.flush()
                 register_task_governance(db, task)
-                hashes.add(task.norm_hash)
+                hashes.add((bank.VERSION, task.norm_hash))
                 added["tasks"] += 1
         for segment in get_lecture(tid)["segments"]:
             ref = "lecture_seg:" + segment["id"]

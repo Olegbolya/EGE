@@ -176,9 +176,15 @@ class MockExamStartIn(BaseModel):
     mode: Literal["quick", "full"] = "quick"
 
 
+class MockExamDraftIn(BaseModel):
+    answers: list[TestAnswerItem] = Field(default_factory=list, max_length=18)
+    expected_revision: int = Field(ge=0)
+
+
 class MockExamSubmitIn(BaseModel):
-    answers: list[TestAnswerItem]
-    elapsed_sec: int | None = None
+    answers: list[TestAnswerItem] = Field(default_factory=list, max_length=18)
+    elapsed_sec: int | None = None  # Compatibility only; the server clock is authoritative.
+    expected_revision: int | None = Field(default=None, ge=0)
 
 
 class TutorChatIn(BaseModel):
@@ -421,6 +427,8 @@ class Part2CheckIn(BaseModel):
     statement: str = Field(default="", max_length=2000)
     solution: str = Field(default="", max_length=4000)
     image_base64: str | None = Field(default=None, max_length=7_500_000)
+    from_ocr: bool = False
+    ocr_confirmed: bool = False
     max_points: int = Field(default=2, ge=1, le=4)
 
 
@@ -445,6 +453,7 @@ class SprintSubmitIn(BaseModel):
 
 
 class BetaFeedbackIn(BaseModel):
+    tutor_message_id: int | None = Field(default=None, ge=1)
     topic_id: str | None = Field(default=None, max_length=40)
     segment_id: str | None = Field(default=None, max_length=64)
     second: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
