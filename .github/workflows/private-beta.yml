@@ -63,6 +63,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Environment variables become available only after the job starts.
+      - name: Missing BETA_BACKUP_ENABLED
+        if: vars.BETA_BACKUP_ENABLED == ''
+        run: echo "::warning::Set BETA_BACKUP_ENABLED in closed-beta before scheduling backups."
       - name: Check backup policy
         env:
           ENABLED: ${{ vars.BETA_BACKUP_ENABLED }}
@@ -71,6 +74,26 @@ jobs:
             echo "::error::BETA_BACKUP_ENABLED must be true. No backup was made."
             exit 1
           fi
+      - name: Check DEPLOY_HOST
+        if: always() && !cancelled() && inputs.operation == 'check'
+        env:
+          PRESENT: ${{ vars.DEPLOY_HOST != '' }}
+        run: test "$PRESENT" = true
+      - name: Check DEPLOY_USER
+        if: always() && !cancelled() && inputs.operation == 'check'
+        env:
+          PRESENT: ${{ vars.DEPLOY_USER != '' }}
+        run: test "$PRESENT" = true
+      - name: Check DEPLOY_KNOWN_HOSTS
+        if: always() && !cancelled() && inputs.operation == 'check'
+        env:
+          PRESENT: ${{ secrets.DEPLOY_KNOWN_HOSTS != '' }}
+        run: test "$PRESENT" = true
+      - name: Check DEPLOY_SSH_KEY
+        if: always() && !cancelled() && inputs.operation == 'check'
+        env:
+          PRESENT: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+        run: test "$PRESENT" = true
       - name: Verify configuration or back up existing beta
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}

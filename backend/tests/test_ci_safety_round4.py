@@ -42,7 +42,7 @@ def test_scheduled_backup_checks_environment_after_job_start():
     assert backup.index('environment: closed-beta') < backup.index('vars.BETA_BACKUP_ENABLED')
     assert "github.event_name == 'schedule' && 'backup' || inputs.operation" in backup
     assert 'check|backup)' in backup and 'ci_beta_remote.sh deploy' not in backup
-    policy = backup.split('run: |', 1)[1].split('      - name:', 1)[0]
+    policy = backup.split('name: Check backup policy', 1)[1].split('run: |', 1)[1].split('      - name:', 1)[0]
     for flag in ('', 'false', 'true'):
         result = subprocess.run(['bash', '-c', policy], env={'ENABLED': flag}, capture_output=True)
         assert (result.returncode == 0) == (flag == 'true')
