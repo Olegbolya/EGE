@@ -2,6 +2,12 @@ name: Private beta
 on:
   workflow_dispatch:
     inputs:
+      operation:
+        description: 'Проверка настроек, резервная копия или выпуск'
+        type: choice
+        options: [check, backup, deploy]
+        required: true
+        default: check
       confirm_private_beta:
         description: 'Deploy only after owner review of legal, content and infrastructure gates'
         type: boolean
@@ -16,11 +22,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_private_beta && vars.BETA_DEPLOY_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'deploy' && inputs.confirm_private_beta && vars.BETA_DEPLOY_ENABLED == 'true'
     uses: ./.github/workflows/deploy.yml
   deploy:
     needs: verify
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_private_beta && vars.BETA_DEPLOY_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'deploy' && inputs.confirm_private_beta && vars.BETA_DEPLOY_ENABLED == 'true'
     environment: closed-beta
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -50,17 +56,31 @@ jobs:
           PORT: ${{ vars.DEPLOY_PORT || '22' }}
         run: bash scripts/ci_beta_remote.sh deploy
   backup:
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && vars.BETA_BACKUP_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'check' || inputs.operation == 'backup')))
     environment: closed-beta
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Existing private beta backup only
+      # Environment variables become available only after the job starts.
+      - name: Check backup policy
+        env:
+          ENABLED: ${{ vars.BETA_BACKUP_ENABLED }}
+        run: |
+          if [[ "$ENABLED" != true ]]; then
+            echo "::error::BETA_BACKUP_ENABLED must be true. No backup was made."
+            exit 1
+          fi
+      - name: Verify configuration or back up existing beta
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           HOST: ${{ vars.DEPLOY_HOST }}
           LOGIN: ${{ vars.DEPLOY_USER }}
           PORT: ${{ vars.DEPLOY_PORT || '22' }}
-        run: bash scripts/ci_beta_remote.sh backup
+          MODE: ${{ github.event_name == 'schedule' && 'backup' || inputs.operation }}
+        run: |
+          case "$MODE" in
+            check|backup) bash scripts/ci_beta_remote.sh "$MODE" ;;
+            *) exit 2 ;;
+          esac

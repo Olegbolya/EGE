@@ -2,7 +2,7 @@
 # This script makes real remote changes. Never invoke it during a local audit.
 set -euo pipefail
 mode="${1:-}"
-[[ "$mode" = deploy || "$mode" = backup ]] || { echo 'Expected deploy or backup' >&2; exit 2; }
+[[ "$mode" = deploy || "$mode" = backup || "$mode" = check ]] || { echo 'Expected deploy, backup or check' >&2; exit 2; }
 : "${KEY:?Missing SSH key}" "${KNOWN_HOSTS:?Missing independently verified known_hosts}" "${HOST:?Missing explicit host}" "${LOGIN:?Missing explicit login}" "${RUNNER_TEMP:?Missing private runner temp root}"
 PORT="${PORT:-22}"
 [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ ]] || exit 2
@@ -14,7 +14,21 @@ trap 'rm -rf -- "$sshdir"' EXIT
 printf '%s\n' "$KEY" > "$sshdir/key"
 printf '%s\n' "$KNOWN_HOSTS" > "$sshdir/known_hosts"
 unset KEY KNOWN_HOSTS
-remote=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$sshdir/known_hosts" -o ConnectTimeout=20 -i "$sshdir/key" -p "$PORT" "$LOGIN@$HOST")
+host_key_name="$HOST"
+if (( 10#$PORT != 22 )); then host_key_name="[$HOST]:$((10#$PORT))"; fi
+ssh-keygen -F "$host_key_name" -f "$sshdir/known_hosts" >/dev/null || {
+  echo "No pinned host entry for configured host and port" >&2
+  exit 2
+}
+ssh-keygen -y -P '' -f "$sshdir/key" >/dev/null 2>&1 || {
+  echo "Cannot load DEPLOY_SSH_KEY for unattended use" >&2
+  exit 2
+}
+if [[ "$mode" = check ]]; then
+  echo "Local configuration checked. No server connection or backup attempted."
+  exit 0
+fi
+remote=(ssh -F /dev/null -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$sshdir/known_hosts" -o ConnectTimeout=20 -i "$sshdir/key" -p "$PORT" "$LOGIN@$HOST")
 if [[ "$mode" = backup ]]; then
   "${remote[@]}" 'cd "$HOME/ege-beta/current" && BACKUP_DIR="$HOME/ege-beta/backups" BETA_DB_USER=ege_beta BETA_DB_NAME=ege_beta bash scripts/beta_backup.sh'
   exit 0
