@@ -238,3 +238,29 @@ def test_new_revision_preserves_known_dependency_graph(env):
     dep = db.scalar(select(m.ContentDependency).where(m.ContentDependency.version_id == current.id))
     assert dep.component_version_id == source_id and dep.required and dep.relation == 'embeds'
     assert not db.scalars(select(m.ContentPermission).where(m.ContentPermission.version_id == current.id)).all()
+
+
+def test_private_owner_preview_is_read_only_and_version_bound(env, monkeypatch):
+    client, db, actor, _ = env
+    path = ROOT + '/preview/oge-math-1'
+    assert client.get(path).status_code == 403
+    monkeypatch.setattr(settings, 'BETA_MODE', True)
+    assert client.get(path).status_code == 409
+    segments = get_lecture('oge-math-1')['segments']
+    for segment in segments:
+        _, vid = stage(client, segment['id'])
+    response = client.get(path)
+    assert response.status_code == 200 and 'no-store' in response.headers['cache-control']
+    assert response.json()['segments'] == segments
+    assert not db.scalar(select(func.count()).select_from(m.ContentRelease))
+    actor.is_owner = False
+    assert client.get(path).status_code == 403
+    actor.is_owner = True
+    version = db.get(m.ContentVersion, vid)
+    version.withdrawn = True
+    db.commit()
+    assert client.get(path).status_code == 409
+    version.withdrawn = False
+    version.payload = dict(version.payload, speech='Другая редакция')
+    db.commit()
+    assert client.get(path).status_code == 409

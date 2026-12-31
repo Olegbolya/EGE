@@ -624,6 +624,7 @@ function saveSession(token, user) {
 }
 
 function clearSession() {
+  document.getElementById('guest-player')?.close();
   if(state.idOptions?.beta && state.user?.id) {
     const marker=`:beta:${state.user.id}:`;
     for(const store of [localStorage,sessionStorage]) {
@@ -2885,16 +2886,15 @@ async function submitActiveExam(auto = false) {
 // Auth Screen Renderer
 // =========================================================================
 // A guest gets no token or server account. The selected file lives only in this dialog.
-function openGuestPlayer() {
-  if (!state.idOptions || state.idOptions.beta) return;
-  if (state.token || document.getElementById('guest-player')) return;
+function openLocalSlides(library, setupGuestFile = null) {
+  if (document.getElementById('guest-player')) return;
   const dialog = document.createElement('dialog');
   dialog.id = 'guest-player';
   dialog.innerHTML = `
-    <div class="guest-row"><b>Демо ученика</b><button class="btn btn-ghost" data-exit>Выйти</button></div>
-    <p>Примеры без регистрации. Для личной проверки можно открыть файл лекций с устройства. Он не отправляется на сервер.</p>
+    <div class="guest-row"><b>${setupGuestFile ? 'Демо ученика' : 'Черновик · Только для владельца'}</b><button class="btn btn-ghost" data-exit>Выйти</button></div>
+    <p>${setupGuestFile ? 'Примеры без регистрации. Для личной проверки можно открыть файл лекций с устройства. Он не отправляется на сервер.' : 'Внутренняя проверка без публикации. Голос устройства может отличаться от диктора.'}</p>
     <div class="guest-row"><select aria-label="Тема"></select><select aria-label="Блок"></select>
-      <label class="btn btn-soft">Открыть файл лекций<input type="file" accept=".json" hidden></label></div>
+      ${setupGuestFile ? '<label class="btn btn-soft">Открыть файл лекций<input type="file" accept=".json" hidden></label>' : ''}</div>
     <div class="guest-board"></div>
     <input type="range" min="0" max="100" step="0.1" value="0" aria-label="Позиция в блоке">
     <div class="guest-row"><button class="btn btn-primary" data-read>Озвучить</button>
@@ -2906,19 +2906,6 @@ function openGuestPlayer() {
   const get = selector => dialog.querySelector(selector);
   const seek = get('input[type=range]');
   const message = get('[role=status]');
-  let library = [{
-    title:'Математика · Вычисления', subject:'math', segments:[
-      {id:'guest-sum', title:'Сложение дробей', formula_or_code:'$1/4 + 1/2$\n$1/4 + 2/4$\n$3/4$',
-       speech:'Сложим одну четвёртую и одну вторую. Заменим одну вторую двумя четвёртыми. Получаем три четвёртых.',
-       line_anchors:['сложим','заменим','получаем'].map(x=>({phrases:[x]}))},
-      {id:'guest-percent', title:'Проценты', formula_or_code:'$15\\% = 15/100$\n$80 \\cdot 15/100 = 12$',
-       speech:'Пятнадцать процентов это пятнадцать сотых. Умножаем восемьдесят на пятнадцать сотых и получаем двенадцать.',
-       line_anchors:[{phrases:['пятнадцать']},{phrases:['умножаем']}]}
-    ]}, {title:'Информатика · Логика', subject:'inf', segments:[
-      {id:'guest-logic', title:'Отрицание', formula_or_code:'a = True\nprint(not a)',
-       speech:'Присвоим переменной а значение истина. Выведем отрицание этой переменной. Получим ложь.',
-       line_anchors:[{phrases:['присвоим']},{phrases:['выведем']}]}
-    ]}];
   let utter = null;
   function stop() {
     if (utter) { utter = null; window.speechSynthesis.cancel(); }
@@ -2955,32 +2942,7 @@ function openGuestPlayer() {
     course.replaceChildren(...library.map(t=>new Option(t.title)));
     selectTopic();
   }
-  get('input[type=file]').onchange = async e => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      if (file.size > 8000000) throw Error();
-      const raw = JSON.parse(await file.text());
-      if (!dialog.open) return;
-      if (!Array.isArray(raw) || !raw.length || raw.length>100) throw Error();
-      const str = v => {
-        if (typeof v !== 'string' || !v.trim() || v.length>6000) throw Error();
-        return v;
-      };
-      const topics = raw.map(t=>{
-        if (!Array.isArray(t.segments) || !t.segments.length || t.segments.length>100) throw Error();
-        return {subject:t.subject==='inf'?'inf':'math',title:str(t.title),segments:t.segments.map(s=>({
-          id:str(s.id), title:str(s.title), speech:str(s.speech), narration_text:s.narration_text ? str(s.narration_text) : null, formula_or_code:str(s.formula_or_code),
-          line_anchors:s.line_anchors.slice(0,100).map(a=>({
-            phrases:a.phrases.slice(0,8).map(str),
-            ...('narration' in a ? {narration:a.narration === null ? null : str(a.narration)} : {})
-          }))
-        }))};
-      });
-      library = topics;
-      load();
-    } catch { message.textContent='Не удалось открыть файл. Выберите JSON с лекциями.'; }
-  };
+  if (setupGuestFile) setupGuestFile(get, message, topics => { library = topics; load(); });
   dialog.onkeydown = e => e.stopPropagation();
   dialog.onclick = e => {
     e.stopPropagation();
@@ -3025,6 +2987,51 @@ function openGuestPlayer() {
   };
   dialog.showModal();
   load();
+}
+
+function openGuestPlayer() {
+  if (!state.idOptions || state.idOptions.beta) return;
+  if (state.token || document.getElementById('guest-player')) return;
+  let library = [{
+    title:'Математика · Вычисления', subject:'math', segments:[
+      {id:'guest-sum', title:'Сложение дробей', formula_or_code:'$1/4 + 1/2$\n$1/4 + 2/4$\n$3/4$',
+       speech:'Сложим одну четвёртую и одну вторую. Заменим одну вторую двумя четвёртыми. Получаем три четвёртых.',
+       line_anchors:['сложим','заменим','получаем'].map(x=>({phrases:[x]}))},
+      {id:'guest-percent', title:'Проценты', formula_or_code:'$15\\% = 15/100$\n$80 \\cdot 15/100 = 12$',
+       speech:'Пятнадцать процентов это пятнадцать сотых. Умножаем восемьдесят на пятнадцать сотых и получаем двенадцать.',
+       line_anchors:[{phrases:['пятнадцать']},{phrases:['умножаем']}]}
+    ]}, {title:'Информатика · Логика', subject:'inf', segments:[
+      {id:'guest-logic', title:'Отрицание', formula_or_code:'a = True\nprint(not a)',
+       speech:'Присвоим переменной а значение истина. Выведем отрицание этой переменной. Получим ложь.',
+       line_anchors:[{phrases:['присвоим']},{phrases:['выведем']}]}
+    ]}];
+  openLocalSlides(library, (get, message, replaceLibrary) => {
+    get('input[type=file]').onchange = async e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        if (file.size > 8000000) throw Error();
+        const raw = JSON.parse(await file.text());
+        if (!dialog.open) return;
+        if (!Array.isArray(raw) || !raw.length || raw.length>100) throw Error();
+        const str = v => {
+          if (typeof v !== 'string' || !v.trim() || v.length>6000) throw Error();
+          return v;
+        };
+        const topics = raw.map(t=>{
+          if (!Array.isArray(t.segments) || !t.segments.length || t.segments.length>100) throw Error();
+          return {subject:t.subject==='inf'?'inf':'math',title:str(t.title),segments:t.segments.map(s=>({
+            id:str(s.id), title:str(s.title), speech:str(s.speech), narration_text:s.narration_text ? str(s.narration_text) : null, formula_or_code:str(s.formula_or_code),
+            line_anchors:s.line_anchors.slice(0,100).map(a=>({
+              phrases:a.phrases.slice(0,8).map(str),
+              ...('narration' in a ? {narration:a.narration === null ? null : str(a.narration)} : {})
+            }))
+          }))};
+        });
+        replaceLibrary(topics);
+      } catch { message.textContent='Не удалось открыть файл. Выберите JSON с лекциями.'; }
+    };
+  });
 }
 
 function renderBetaAuthView() {
@@ -3665,6 +3672,7 @@ function renderLecturesTab() {
   if (state.activeTest) return renderControlTestView();
   if (state.activeTopic) return renderLecturePlayerView();
 
+  const ownerPreview = state.idOptions?.beta && state.user?.is_owner;
   const allTopics = state.topics || [];
   const fExam = String(state.lectureFilters?.exam_type || '').toLowerCase();
   const fSubj = String(state.lectureFilters?.subject || '').toLowerCase();
@@ -3740,7 +3748,7 @@ function renderLecturesTab() {
               <div class="xs muted">${esc(examTypeLabel(t.exam_type))} · ${esc(subjLabel(t.subject))}${t.kim_number ? ` · КИМ №${esc(t.kim_number)}` : ''}</div>
               <div class="prog-bar ${inf ? 'inf' : ''}" style="margin:2px 0"><i style="width:${pct}%"></i></div>
               <div style="display:flex;gap:6px;margin-top:4px">
-                <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-sm" style="flex:1;padding:6px 10px" data-open-topic="${esc(tid)}">${ICONS.play} ${paidLocked ? 'Тариф' : 'Лекция'}</button>
+                <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-sm" style="flex:1;padding:6px 10px" ${ownerPreview ? 'data-preview-draft' : 'data-open-topic'}="${esc(tid)}">${ICONS.play} ${ownerPreview ? 'Черновик' : paidLocked ? 'Тариф' : 'Лекция'}</button>
                 <button type="button" class="btn btn-ghost btn-sm" style="padding:6px 10px" data-start-test="${esc(tid)}">Проверка</button>
               </div>
             </div>`;
@@ -3769,7 +3777,7 @@ function renderLecturesTab() {
           <div class="prog-bar ${inf ? 'inf' : ''}"><i style="width:${pct}%"></i></div>
         </div>
         <div class="topic-actions">
-          <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-sm" data-open-topic="${esc(tid)}">${ICONS.play} Лекция</button>
+          <button type="button" class="btn ${inf ? 'btn-violet' : 'btn-primary'} btn-sm" ${ownerPreview ? 'data-preview-draft' : 'data-open-topic'}="${esc(tid)}">${ICONS.play} ${ownerPreview ? 'Черновик' : 'Лекция'}</button>
           <button type="button" class="btn btn-ghost btn-sm" data-start-test="${esc(tid)}">Контрольная (9)</button>
         </div>
       </article>`;
@@ -8329,6 +8337,19 @@ document.addEventListener('click', async (e) => {
   }
 
   // Lecture open / close / segments
+  const preview = target.closest('[data-preview-draft]');
+  if (preview) {
+    const token = state.token;
+    preview.disabled = true;
+    try {
+      const topic = await api('/api/admin/lectures/preview/' + encodeURIComponent(preview.dataset.previewDraft));
+      if (token && token === state.token && state.user?.is_owner && state.tab === 'lectures' &&
+          !state.activeTopic && !state.activeTest && preview.isConnected) openLocalSlides([topic]);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally { preview.disabled = false; }
+    return;
+  }
   const openTopic = target.closest('[data-open-topic]');
   if (openTopic) {
     await openTopicLecture(openTopic.getAttribute('data-open-topic'));

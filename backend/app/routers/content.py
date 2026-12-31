@@ -184,3 +184,26 @@ def withdraw(version_id: int, form: Decision, actor: m.User = Depends(require_ad
     db.commit()
     result['cache'] = invalidate_audio_cache()
     return result
+
+
+@router.get('/preview/{topic_id}')
+def preview_topic(topic_id: str, actor: m.User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Read-only owner preview. Never create releases or call a speech provider."""
+    from fastapi.responses import JSONResponse
+    from app.config import settings
+    from app.lecture_release import latest_version
+
+    if not settings.BETA_MODE or not actor.is_owner or actor.role != 'admin':
+        raise HTTPException(403, 'Предпросмотр доступен только владельцу закрытой беты.')
+    topic = db.get(m.Topic, topic_id)
+    segments = (get_lecture(topic_id) or {}).get('segments', []) if topic else []
+    if not segments:
+        raise HTTPException(404, 'Тема не найдена.')
+    for segment in segments:
+        version = latest_version(db, segment['id'])
+        if (not version or version.withdrawn or version.payload != segment
+                or version.raw_hash != compute_segment_hash(segment)
+                or db.get(m.ContentItem, version.item_id).topic_id != topic_id):
+            raise HTTPException(409, 'Проверьте редакцию блока ' + segment['id'] + ' в разделе «Выпуск лекций».')
+    return JSONResponse({'id': topic.id, 'title': topic.title, 'subject': topic.subject,
+                         'segments': segments}, headers={'Cache-Control': 'private, no-store'})

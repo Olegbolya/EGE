@@ -94,6 +94,23 @@ with tempfile.TemporaryDirectory(prefix='ege-browser-') as tmp:
             if evidence:
                 evidence.mkdir(parents=True,exist_ok=True)
                 o.screenshot(path=str(evidence/'owner-emergency-desktop.png'),full_page=True)
+            from app.lectures import get_lecture
+            from app.lecture_release import latest_version, sync_segment
+            with SessionLocal.begin() as db:
+                for seg in get_lecture('math-1')['segments']:
+                    previous = latest_version(db, seg['id'])
+                    sync_segment(db, seg['id'], None, previous.id if previous else None, 'Synthetic preview')
+            o.locator('[data-tab=lectures]').first.click()
+            o.locator('[data-preview-draft=math-1]:visible').first.click(timeout=5000)
+            modal = o.locator('#guest-player')
+            modal.wait_for(timeout=5000)
+            assert modal.locator('input[type=file]').count() == 0
+            before = modal.locator('[data-text]').inner_text()
+            modal.locator('[data-next]').click()
+            assert before and modal.locator('[data-text]').inner_text() != before
+            modal.locator('[data-exit]').click()
+            modal.wait_for(state='detached')
+            print('PASS owner draft slides and navigation', flush=True)
             o.locator('[data-tab=content-review]').first.click()
             o.locator('#content-filter-form').wait_for()
             o.locator('#content-filter-form select').select_option('oge-math-1')
