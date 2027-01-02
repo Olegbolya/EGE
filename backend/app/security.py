@@ -63,6 +63,10 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(actual_hex, expected_hex)
 
 
+def _session_key() -> jwt.Key:
+    return jwt.Key.load(settings.JWT_SECRET, settings.JWT_ALGORITHM)
+
+
 def create_access_token(user_id: int, role: str, session_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     payload = {
@@ -73,12 +77,12 @@ def create_access_token(user_id: int, role: str, session_version: int = 0) -> st
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=settings.JWT_EXPIRE_HOURS)).timestamp()),
     }
-    return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+    return jwt.encode(payload, _session_key(), algorithm=settings.JWT_ALGORITHM)
 
 
 def decode_access_token(token: str) -> dict:
     try:
-        return jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+        return jwt.decode(token, _session_key(), algorithms=[settings.JWT_ALGORITHM])
     except jwt.ExpiredSignatureError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
