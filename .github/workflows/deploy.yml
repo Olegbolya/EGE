@@ -27,6 +27,18 @@ jobs:
       - name: Backend regression tests
         working-directory: backend
         run: PYTHONPATH=. python -m pytest -q -W error --junitxml=../delivery/ci/pytest.xml
+      - name: Report failed test names without exposing test data
+        if: failure() && hashFiles('delivery/ci/pytest.xml') != ''
+        run: |
+          python - <<'PYTHON'
+          import re
+          from xml.etree import ElementTree
+          for case in ElementTree.parse("delivery/ci/pytest.xml").iter("testcase"):
+              if case.find("failure") is None and case.find("error") is None:
+                  continue
+              name = case.get("classname", "") + "." + case.get("name", "").split("[")[0]
+              print("::error::" + re.sub(r"[^a-zA-Z0-9_.]", "_", name))
+          PYTHON
       - name: Version-bound lecture audit
         run: python scripts/audit_lectures_round4.py --output delivery/ci/lectures
       - name: Finite task bank audit
